@@ -118,6 +118,8 @@ test('what each step says (the brief, Behaviour 2)', () => {
   assert.match(keys?.join(' ') ?? '', /a show done sessions/);
   // F44: the line of the list's keys has `w park` after `d done`; issue #166 then `r restart`.
   assert.match(keys?.[2] ?? '', /d done · w park · r restart$/);
+  // S2 12.4: `u mark unread` after the filter's line (the line of the list's keys is full).
+  assert.match(keys?.at(-1) ?? '', /a show done sessions · u mark unread$/);
   assert.match(around?.join(' ') ?? '', /Switch… \(Ctrl\+Shift\+P\)/);
   assert.match(around?.join(' ') ?? '', /Ctrl\+Shift\+1…9/);
   assert.match(around?.join(' ') ?? '', /new session/);
@@ -285,4 +287,24 @@ test('the panel goes to the right of a region, else its left, else below, else a
     placeNear({ left: 0, top: 0, width: 400, height: 300 }, panel, { width: 400, height: 300 }),
     { left: 40, top: 60 },
   );
+});
+
+test("issue #199: the right side's step names Ctrl+Shift+S, in both modes, as a key of the window", () => {
+  for (const mode of MODES) {
+    const right = tourSteps(mode)[1];
+    assert.ok(right !== undefined && right.region === 'right', mode);
+    assert.equal(
+      textOf(right).at(-1),
+      'Ctrl+Shift+S opens a shell under the terminal, in the session’s folder.',
+      mode,
+    );
+    assert.deepEqual(right.lines.at(-1)?.[0], { key: 'Ctrl+Shift+S', zone: 'window' }, mode);
+  }
+  // No single key of the list opens a shell (ruled): no step names `s` as a key.
+  for (const mode of MODES) {
+    assert.ok(
+      !keysOf(tourSteps(mode)).some((part) => part.key.toLowerCase() === 's'),
+      `${mode}: no single key s`,
+    );
+  }
 });

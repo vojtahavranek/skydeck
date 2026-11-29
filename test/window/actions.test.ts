@@ -141,6 +141,10 @@ function harness(
     changed?: () => void;
     /** Called at each prs.fetch(), after it is recorded in `told`. */
     fetch?: () => void;
+    /** S2 12.4's `mark` dep; absent: the kinds `unread` and `read` have none. */
+    mark?: ActionDeps['mark'];
+    /** S2 12.4's `doneUnread` dep. */
+    doneUnread?: ActionDeps['doneUnread'];
   } = {},
 ): Harness {
   const events: Events = [];
@@ -178,6 +182,8 @@ function harness(
       },
       refresh: (sessionId) => told.push(`refresh ${sessionId}`),
     },
+    ...(options.mark === undefined ? {} : { mark: options.mark }),
+    ...(options.doneUnread === undefined ? {} : { doneUnread: options.doneUnread }),
   });
   return {
     d,
@@ -1508,6 +1514,78 @@ describe('done and undone (S2 12.10)', () => {
   });
 });
 
+describe('unread and read (S2 12.4)', () => {
+  test("each goes to `mark` with the session's row as loadRows has it, and answers what it says; no changed() of step 1's", async (t) => {
+    const d = testDeck(t);
+    knownSession(d);
+    const calls: string[] = [];
+    const h = harness(d, {
+      mark: (row, kind) => {
+        calls.push(`${kind} ${row.id} ${row.state}`);
+        return kind === 'unread' ? { ok: true } : { ok: false, error: 'it asks something' };
+      },
+    });
+    assert.deepEqual(await h.act({ t: 'act', id: 60, kind: 'unread', sessionId: S1 }), ok(60));
+    assert.deepEqual(
+      await h.act({ t: 'act', id: 61, kind: 'read', sessionId: S1 }),
+      refused(61, 'it asks something'),
+    );
+    assert.deepEqual(calls, [`unread ${S1} not-running`, `read ${S1} not-running`]);
+    assert.deepEqual(h.told, []);
+  });
+
+  test('a session the store does not know, the session of a `new` terminal not started yet (its own words), and a server without the dep', async (t) => {
+    const d = testDeck(t);
+    knownSession(d);
+    const marked: string[] = [];
+    const h = harness(d, {
+      terminals: [
+        info('t-new', 'starting', { kind: 'new', expectedSessionId: NEW_ID, sessionId: null }),
+      ],
+      mark: (row) => {
+        marked.push(row.id);
+        return { ok: true };
+      },
+    });
+    for (const kind of ['unread', 'read'] as const) {
+      assert.deepEqual(
+        await h.act({ t: 'act', id: 62, kind, sessionId: S3 }),
+        refused(62, `no session matches '${S3}'`),
+      );
+      assert.deepEqual(
+        await h.act({ t: 'act', id: 63, kind, sessionId: NEW_ID }),
+        refused(63, 'this session has not started yet; mark it once it runs'),
+      );
+      assert.deepEqual(
+        await harness(d).act({ t: 'act', id: 64, kind, sessionId: S1 }),
+        refused(64, 'skydeck cannot do that action'),
+      );
+    }
+    assert.deepEqual(marked, []);
+  });
+});
+
+describe('done clears the mark unread (S2 12.4)', () => {
+  test('`done` calls doneUnread with the session after it marked it done; `undone`, a refused done and the other kinds do not', async (t) => {
+    const d = testDeck(t);
+    knownSession(d);
+    const cleared: string[] = [];
+    const h = harness(d, {
+      doneUnread: (sessionId) => {
+        cleared.push(
+          `${sessionId} done ${String(d.deck.store.meta(sessionId)?.doneAtNs !== null)}`,
+        );
+      },
+    });
+    assert.deepEqual(await h.act({ t: 'act', id: 70, kind: 'done', sessionId: S1 }), ok(70));
+    assert.deepEqual(cleared, [`${S1} done true`]);
+    assert.deepEqual(await h.act({ t: 'act', id: 71, kind: 'undone', sessionId: S1 }), ok(71));
+    await h.act({ t: 'act', id: 72, kind: 'park', sessionId: S1 });
+    await h.act({ t: 'act', id: 73, kind: 'done', sessionId: S3 });
+    assert.deepEqual(cleared, [`${S1} done true`]);
+  });
+});
+
 describe('park and unpark (S2 12.15, design 7.1)', () => {
   test('park writes the parking time and clears done in one write; a second park answers ok and writes nothing; unpark clears it; changed() for each write only', async (t) => {
     const d = testDeck(t);
@@ -2059,6 +2137,7 @@ describe("F38's update acts (S2 16.5)", () => {
     fetchedAtNs: '1',
     failure: null,
     applying: null,
+    version: '0.9.16',
     log: '/state/update.log',
     result: null,
   };
@@ -2091,7 +2170,7 @@ describe("F38's update acts (S2 16.5)", () => {
           calls.push(`apply ${to}`);
           return Promise.resolve(
             to === TO
-              ? { ok: true, update: { ...STATE, applying: { to, sinceNs: '3' } } }
+              ? { ok: true, update: { ...STATE, applying: { to, sinceNs: '3', name: '0.9.17' } } }
               : { ok: false, error: 'an update is already running', update: STATE },
           );
         },
@@ -2118,7 +2197,7 @@ describe("F38's update acts (S2 16.5)", () => {
     assert.deepEqual(looked, { ...ok(42), update: STATE });
     assert.deepEqual(applied, {
       ...ok(43),
-      update: { ...STATE, applying: { to: TO, sinceNs: '3' } },
+      update: { ...STATE, applying: { to: TO, sinceNs: '3', name: '0.9.17' } },
     });
     assert.deepEqual(refusedApply, {
       ...refused(44, 'an update is already running'),
@@ -2307,5 +2386,88 @@ describe('carry-over and dismiss-carry-over (F40, design 7.1)', () => {
     const again = withCarry(d, { dismiss: () => ({ ok: true, changed: false }) });
     assert.deepEqual(await again.act(dismiss), ok(52));
     assert.deepEqual(again.told, []);
+  });
+});
+
+describe("issue #199's shell reaches its dep (S2 7.10)", () => {
+  /** The harness with `shells.open` that records its calls and answers `answer`. */
+  function withShells(
+    d: TestDeck,
+    answer: () => Promise<{ ok: true } | { ok: false; error: string }>,
+  ): { act: Harness['act']; calls: string[]; logs: string[]; told: string[] } {
+    const h = harness(d);
+    const calls: string[] = [];
+    const actions = createActions({
+      deck: d.deck,
+      hub: h.hub,
+      terminalFor: () => {
+        throw new Error('no terminal is built for a shell act');
+      },
+      openLink: async () => true,
+      log: (line) => h.logs.push(line),
+      changed: () => h.told.push('changed'),
+      prs: { fetch: () => undefined, refresh: () => undefined },
+      shells: {
+        open(term, size) {
+          calls.push(`open ${term} ${size.cols}x${size.rows}`);
+          return answer();
+        },
+      },
+    });
+    return { act: (action) => actions.act(PAGE, action), calls, logs: h.logs, told: h.told };
+  }
+  const SHELL_ACT = {
+    t: 'act',
+    id: 41,
+    kind: 'shell',
+    term: '0123456789ab',
+    cols: 100,
+    rows: 13,
+  } as ActMessage;
+
+  test('it calls open once with the terminal and the size; ok answers ok with no lines and no session', async (t) => {
+    const d = testDeck(t);
+    const h = withShells(d, async () => ({ ok: true }));
+
+    assert.deepEqual(await h.act(SHELL_ACT), ok(41));
+    assert.deepEqual(h.calls, ['open 0123456789ab 100x13']);
+    assert.deepEqual(h.logs, []);
+    assert.deepEqual(h.told, [], "the act writes nothing: the registry's change tells the lists");
+  });
+
+  test("each refusal is open's words, sanitised, as the result's one line", async (t) => {
+    const d = testDeck(t);
+    const words = [
+      "the window's server is stopping",
+      'this session has no terminal in the window: open the session first',
+      'this session has ended: resume it first',
+      'this session has not started yet: open a shell once it runs',
+      'skydeck is restarting this session',
+      'this terminal was started by a newer skydeck; run skydeck window --restart',
+      "the session's folder is not there any more",
+      'a terminal of this window does not answer; a shell cannot be opened until it does',
+      'the shell did not start',
+      'the shell did not start within 5 seconds',
+      'the shell ended at once (status 3)',
+    ];
+    for (const error of words) {
+      const h = withShells(d, async () => ({ ok: false, error: `${error}\x1b[2J` }));
+      assert.deepEqual(await h.act(SHELL_ACT), refused(41, error));
+    }
+  });
+
+  test('without the dep: skydeck cannot do that action; a malformed shell act never reaches it', async (t) => {
+    const d = testDeck(t);
+    const h = harness(d);
+    assert.deepEqual(await h.act(SHELL_ACT), refused(41, 'skydeck cannot do that action'));
+    const s = withShells(d, async () => ({ ok: true }));
+    for (const action of [
+      { ...SHELL_ACT, program: '/bin/bash' },
+      { ...SHELL_ACT, term: 'not-a-terminal' },
+      { ...SHELL_ACT, cols: 0 },
+    ] as unknown as ActMessage[]) {
+      assert.deepEqual(await s.act(action), refused(41, 'skydeck cannot do that action'));
+    }
+    assert.deepEqual(s.calls, []);
   });
 });

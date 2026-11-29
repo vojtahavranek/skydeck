@@ -39,6 +39,10 @@ const SECTIONS = [
         'the quick switcher: every session, done ones too — type to narrow; in it ↑ ↓ move, Enter switches to the session or resumes it, Esc closes',
       ],
       [['Ctrl+Shift+J'], 'the next session that needs you; again goes on'],
+      [
+        ['Ctrl+Shift+S'],
+        'a shell under the session’s terminal, in its folder; again hides it (it keeps running)',
+      ],
     ],
   },
   {
@@ -79,6 +83,10 @@ const SECTIONS = [
       [
         ['w'],
         'park: the session waits under Parked until you send it a prompt; one running in a terminal of this window asks first whether to end it; on a parked one, unpark (an Undo follows a park)',
+      ],
+      [
+        ['u'],
+        'unread: the session needs you again until you come back to it (select it again, or type into it); on one marked unread, finished or ended, mark it read',
       ],
       [
         ['r'],

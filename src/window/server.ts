@@ -23,6 +23,7 @@ import { SkydeckError } from '../platform/errors.ts';
 import type { HttpListener, Ns, Platform } from '../platform/types.ts';
 import { openDeck } from '../sessions/deck.ts';
 import type { Deck } from '../sessions/deck.ts';
+import type { ListRow } from '../sessions/list.ts';
 import { migratedLine } from '../store/store.ts';
 import type { LaunchSpec, Terminal } from '../terminals/types.ts';
 import { sanitize } from '../text/sanitize.ts';
@@ -75,6 +76,7 @@ import {
 import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
+import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
 import { decideFoundKeeper } from './starts.ts';
@@ -95,6 +97,7 @@ import { createTick } from './tick.ts';
 import { createUpdates } from './updates.ts';
 import type { Tick } from './tick.ts';
 import { buildListMessage, keptNow, openRows } from './view/build.ts';
+import { withoutUnread } from './view/attention.ts';
 import { restoreOffer } from './view/search/switcher.ts';
 import { windowTerminal } from './window-terminal.ts';
 import { loadXterm } from './xterm.ts';
@@ -116,6 +119,10 @@ export interface ServerOptions {
    *  slots before its transaction; a throw of it is that write's failure, and no other write's.
    *  `serve` never sets it. */
   beforeSlotsWrite?: () => void;
+  /** Issue #199, a seam for tests: how long after its start a shell's end counts as "at once"
+   *  (`ENDED_AT_ONCE_MS` when absent), so that a page test on a loaded machine is not raced by
+   *  it. `serve` never sets it. */
+  shellEndedAtOnceMs?: number;
 }
 
 export interface RunningServer {
@@ -207,11 +214,14 @@ export function keepAliveNotices(): (state: KeepAlivePayload) => {
 const NOTIFIER_VIEW = { filter: '', unfolded: ['earlier'], showDone: false, selected: null };
 
 /** Stage B's parts of the server (plan B 2.7): what `runServer` wires into the tick and the pages. */
-interface AttentionParts {
+export interface AttentionParts {
   seen: Seen;
   attention: Attention;
   /** The tick's `attention`: each call followed by the notifier's check. */
   tick: Pick<Attention, 'look' | 'refreshed'>;
+  /** S2 12.4: the user's `unread` or `read` (Attention.mark); the lists pushed and the notifier's
+   *  check made when it changed the facts. */
+  mark(row: ListRow, kind: 'unread' | 'read'): { ok: true } | { ok: false; error: string };
 }
 
 /**
@@ -221,7 +231,7 @@ interface AttentionParts {
  * check never stops the tick (contract 2.6: it throws what its deps throw): a failure is logged by
  * kind, once until a check works again.
  */
-function attentionParts(deps: {
+export function attentionParts(deps: {
   deck: Deck;
   hub: TerminalHub;
   tick: () => Tick | null;
@@ -251,7 +261,8 @@ function attentionParts(deps: {
       view: NOTIFIER_VIEW,
       selected: null,
       nowNs: deck.platform.clock.nowNs(),
-      attention: attention.facts(),
+      // S2 13: the user's mark unread plays no part in "starts to need you".
+      attention: withoutUnread(attention.facts()),
       openOrder: deps.openOrder(),
     });
     const rows = new Map(message.sections.flatMap((section) => section.rows).map((r) => [r.id, r]));
@@ -291,6 +302,18 @@ function attentionParts(deps: {
   return {
     seen,
     attention,
+    mark(row, kind) {
+      const outcome = attention.mark(row, kind);
+      if (!outcome.ok) return outcome;
+      if (outcome.changed) {
+        deps.pages().pushList();
+        // S2 13: a `read` makes the session stop needing you now, so that a later reason (a
+        // window end at the next refresh) starts to need you and notifies, not a reason that
+        // changed.
+        check();
+      }
+      return { ok: true };
+    },
     tick: {
       look() {
         const changed = attention.look();
@@ -579,6 +602,22 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         },
       };
     };
+    // Issue #199 (S2 7.10, 15.1): a session's shell; the act names the terminal, the rest is ours.
+    const shells = createShells({
+      registry: created,
+      files,
+      platform,
+      serverEnv: environment.env,
+      coreSoft: environment.coreSoft,
+      interop: () => interop.current(),
+      refreshInterop: async () => {
+        await interop.refresh();
+      },
+      build,
+      log,
+      stopping: () => stopBegun,
+      endedAtOnceMs: options.shellEndedAtOnceMs ?? ENDED_AT_ONCE_MS,
+    });
     // Plan D7, D8: an edit shows in every window at once; the pull-request fetches the window asks
     // for run in the background, one at a time, aborted by the stop.
     const stopPrs = new AbortController();
@@ -773,6 +812,12 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       // F37 (S2 12.9): a session of Open moved by hand, for the page's last view.
       reorder: (page, sessionId, direction) => reorder.reorder(page.view, sessionId, direction),
       carryOver,
+      // S2 12.4: the mark unread, attention's (made below, before any action can come).
+      mark: (row, kind) => attending.mark(row, kind),
+      doneUnread: (sessionId) => {
+        attending.attention.clearUnread(sessionId);
+      },
+      shells,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
     // the area the page that had focus last reported, read when the terminal is opened.
@@ -883,6 +928,15 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         // is put into deck.config, and its `changed()` sends every page its next list).
         copyOnSelect: deck.config.window.copyOnSelect,
         terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
+        // Issue #199: the sessions' shells, never rows or terminals of the list.
+        shells: created.shells().map((shell) => ({
+          id: shell.id,
+          of: shell.of,
+          state: shell.state,
+          cols: shell.cols,
+          rows: shell.rows,
+          ownsSize: false,
+        })),
       };
       // Plan E12 (task 98): stage C's offer in the switcher, from the banner just put on the list.
       if (list.switcher && typeof view.switcher === 'string') {

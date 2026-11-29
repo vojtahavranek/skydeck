@@ -16,11 +16,18 @@
   container: card-header / inline-size;
 }
 /* Issue #166: the buttons give way when the first line is short of room, none is cut (ruled).
-   Restart first: with it (and Unpark) a button is cut below 307 px of the header's width inside,
-   and the state lies under Note below 338 px; the rule, with slack for other fonts, is 382 px.
-   `r` in the list remains. */
-@container card-header (max-width: 382px) {
+   Restart first: with it, Unpark and (S2 12.4) Unread a button is cut below 372 px of the header's
+   width inside, and the state lies under Note below 403 px; the rule, with slack for other fonts,
+   is 450 px. `r` in the list remains. */
+@container card-header (max-width: 450px) {
   .header-restart {
+    display: none;
+  }
+}
+/* Then Unread / Read (S2 12.4): with Unpark and Unread a button is cut below 306 px, and the state
+   lies under Note below 338 px; the rule, with slack, is 382 px. `u` remains. */
+@container card-header (max-width: 382px) {
+  .header-unread {
     display: none;
   }
 }
@@ -29,6 +36,29 @@
    slack, is 290 px. `w` remains. */
 @container card-header (max-width: 290px) {
   .header-park {
+    display: none;
+  }
+}
+/* Issue #199: the header's Shell (a terminal of the window that runs) needs about 60 px more of
+   the line, its dot included: while it is there each button above gives way 70 px earlier, and
+   Shell, which says that a shell is open, last. `Ctrl+Shift+S` remains. */
+@container card-header (max-width: 520px) {
+  .header-top:has(.header-shell) .header-restart {
+    display: none;
+  }
+}
+@container card-header (max-width: 452px) {
+  .header-top:has(.header-shell) .header-unread {
+    display: none;
+  }
+}
+@container card-header (max-width: 360px) {
+  .header-top:has(.header-shell) .header-park {
+    display: none;
+  }
+}
+@container card-header (max-width: 290px) {
+  .header-shell {
     display: none;
   }
 }
@@ -175,6 +205,11 @@
 }
 .header-button:hover {
   border-color: var(--selline);
+}
+/* Issue #199: the dot of the header's Shell while a shell is open, shown or hidden. */
+.header-shell-mark {
+  margin-left: 4px;
+  color: var(--accent);
 }
 .header-group-edit,
 .header-group-add {

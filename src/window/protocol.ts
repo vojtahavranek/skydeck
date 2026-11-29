@@ -91,12 +91,17 @@ export interface ClosedBlock {
 export const MAX_CLOSED = 64;
 /** F15: the most favourite flags skydeck keeps (S2 12.6); `favourite-add`'s `at` is below it. */
 export const MAX_FAVOURITES = 12;
-/** Window focus, selection and the terminal area at the page's font (S2 8.2.3, 8.2.6). */
+/** Window focus, selection and the terminal area at the page's font (S2 8.2.3, 8.2.6). `byPage`
+ *  (S2 12.4, the mark unread): the selection is the page's own, not the user's — the first row a
+ *  page that loads selects by itself, or the selection a page that reconnects reports again; a
+ *  fact the page reports, from which the server judges that it is no coming back. Absent: the
+ *  user's. */
 export interface FocusMessage {
   t: 'focus';
   focused: boolean;
   selected: string | null;
   area: { cols: number; rows: number };
+  byPage?: true;
 }
 /** `term`: a terminal id, 12 lower-case hex characters (plan A21). The size is a proposal (S2 8.2.6). */
 export interface AttachMessage {
@@ -191,7 +196,20 @@ export interface ResizeMessage {
  *
  *  F44 (S2 12.15): `park` parks the session (`markParked`: nothing written when it is parked
  *  already, the time it was parked kept) and `unpark` ends its parking (`markUnparked`); each names
- *  only the session. Absolute, never a toggle: the page picks the act from its row's `parked`. */
+ *  only the session. Absolute, never a toggle: the page picks the act from its row's `parked`.
+ *
+ *  S2 12.4: `unread` marks the session unread (the next counter value, the server's clock) and
+ *  `read` marks it seen when it has a mark seeing clears (nothing written else); each names only
+ *  the session, and the page picks one from its row's `attention` (`read` while its reason is
+ *  ended, finished or unread). The server refuses both for a session that asks, one marked done
+ *  and the row of a session not started yet, in the words the page shows.
+ *
+ *  Issue #199 (S2 7.10, 15.1): `shell` opens a shell under the window's session terminal `term`,
+ *  with `cols` and `rows` its first size; `ok` also when that terminal has one already (nothing is
+ *  started then). It names only the terminal: the program (the account's login shell), its
+ *  argument, its folder (the terminal's) and its environment are the server's, and no field of
+ *  the act can carry one (src/window/shells.ts). There is no act that hides, shows or ends a
+ *  shell: shown and hidden is the page's, the end is the shell's `exit` or its session's. */
 export type ActMessage =
   | {
       t: 'act';
@@ -222,7 +240,8 @@ export type ActMessage =
   | {
       t: 'act';
       id: number;
-      kind: 'done' | 'undone' | 'park' | 'unpark' | 'pr-refresh' | 'ticket-refresh';
+      kind:
+        'done' | 'undone' | 'park' | 'unpark' | 'unread' | 'read' | 'pr-refresh' | 'ticket-refresh';
       sessionId: string;
     }
   | { t: 'act'; id: number; kind: 'pr-add' | 'pr-rm'; sessionId: string; url: string }
@@ -261,7 +280,8 @@ export type ActMessage =
       fields: CarryField[];
       done: boolean;
     }
-  | { t: 'act'; id: number; kind: 'dismiss-carry-over'; sessionId: string };
+  | { t: 'act'; id: number; kind: 'dismiss-carry-over'; sessionId: string }
+  | { t: 'act'; id: number; kind: 'shell'; term: string; cols: number; rows: number };
 /** Follow-up F13: the page's colours changed while it is open — Mode or Colour theme was picked in
  *  the settings screen (F39; before it, the title bar's switches) here or in another window of the
  *  profile, or the system's scheme changed while the page follows it. The same colours as
@@ -442,6 +462,18 @@ export interface TerminalPayload {
    *  session's next terminal: the page shows its screen without the ended bar meanwhile. */
   restarting?: true;
 }
+/** Issue #199 (S2 7.10): a session's shell, the second kind of terminal: never a row, a number or
+ *  a session. `of` is the session terminal (`TerminalPayload.id`) it belongs to now; its stream is
+ *  attached by its `id` as a terminal's is, and `ownsSize` is this page's as for a terminal. */
+export interface ShellPayload {
+  id: string;
+  of: string;
+  /** `starting`, `running` or `reconnecting`. */
+  state: string;
+  cols: number;
+  rows: number;
+  ownsSize: boolean;
+}
 /** For the selected session only: what the resume card shows (S2 12.6), and what the header and
  *  the dialogs of stage D need (plan D6). */
 export interface SelectedPayload {
@@ -552,6 +584,9 @@ export interface ListMessage {
   /** S2 12.7, the view model's (plan C9): null while nothing is offered and no restore runs. */
   banner: BannerPayload | null;
   terminals: TerminalPayload[];
+  /** Issue #199 (S2 7.10): the sessions' shells. The server always sends it; optional for the
+   *  reader: absent (a scripted list of the test helpers, a server before #199) is none. */
+  shells?: ShellPayload[];
   selected: SelectedPayload | null;
   /** Known project directories, most recent first (S2 12.6, the new form). */
   dirs: string[];
@@ -686,12 +721,12 @@ export interface BannerPayload {
   /** A restore runs in the server, from any page or command: nothing more can be started. */
   running: boolean;
 }
-/** S2 12.4's three reasons, in their order. */
-export type AttentionReason = 'asks' | 'ended' | 'finished';
+/** S2 12.4's four reasons, in their order (`unread`: the user's mark). */
+export type AttentionReason = 'asks' | 'ended' | 'finished' | 'unread';
 /** S2 12.4: why a row needs you. `detail`: for `asks` the live file's waitingFor, sanitised,
  *  trimmed and cut to 120 UTF-16 units with `…` (plan B13; null without one, or when it is blank
  *  once sanitised); else null. `sinceNs`: asks — the file's statusUpdatedAt, else updatedAt;
- *  ended — window_end_ns; finished — turn_ended_ns; null when not known. Display only (S2 10.2):
+ *  ended — window_end_ns; finished — turn_ended_ns; unread — unread_ns; null when not known. Display only (S2 10.2):
  *  the order is decided by the counter. */
 export interface AttentionPayload {
   reason: AttentionReason;
@@ -812,9 +847,9 @@ export interface NotePayload {
 }
 /**
  * F38 (S2 16.5): what the last look for a newer skydeck says. `summary`: the look's line for
- * `cannot`; `skydeck is up to date (<branch> at <id>, as <upstream>)` or `nothing new on …` for
- * `current`; `<n> new commits on <upstream>` for `available`, with `from` and `to` HEAD's and the
- * new commit's full ids, `upstream` its short name, `notes` the notes of what is new it brings
+ * `cannot`; `skydeck is up to date (<branch> at <version>, <id>, as <upstream>)` or `nothing new on
+ * …` for `current`; `<n> new commits on <upstream>` for `available`, with `from` and `to` HEAD's
+ * and the new commit's full ids, `versions` theirs, `upstream` its short name, `notes` the notes of what is new it brings
  * (newest first, at most 20) and `moreNotes` how many more, `others` the subjects of the newest
  * commits that add none (at most 20) and `otherCount` how many there are, `upgradesDatabase`
  * whether it changes the database's upgrade steps, and `blocked` why it cannot be applied as it
@@ -828,6 +863,8 @@ export type UpdateCheckPayload =
       summary: string;
       from: string;
       to: string;
+      /** The versions it goes between, `0.9.16 → 0.9.19`; null: neither is known. */
+      versions: string | null;
       upstream: string;
       notes: NotePayload[];
       moreNotes: number;
@@ -850,11 +887,14 @@ export interface UpdatePayload {
    *  clipped); null once a check ended without a failure. */
   failure: { atNs: NsText; line: string } | null;
   /** Milestone 2: an update started from a window runs — to which commit (its full id), since
-   *  when; null: none. */
-  applying: { to: string; sinceNs: NsText } | null;
+   *  when, and its name for the running form (its version, else its short id); null: none. */
+  applying: { to: string; sinceNs: NsText; name: string } | null;
+  /** The version of the server's checkout (`0.9.16`, or `0.9.16+2` past its tag), for the settings
+   *  screen: read at the server's first tick, then each look's; null until then, and without one. */
+  version: string | null;
   /** The update's log, `<stateDir>/update.log`: where a page that loses its server sends the user. */
   log: string;
-  /** How the last update from the window ended (`updated to <id>`, or why not), until a page
+  /** How the last update from the window ended (`updated to <version>`, or why not), until a page
    *  dismisses it (`update-seen`); null: nothing to say. */
   result: { ok: boolean; text: string } | null;
 }
@@ -1181,6 +1221,9 @@ const ACTS: Readonly<Record<string, Check>> = {
   // Follow-up F44: the session alone, as done and undone.
   park: object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
   unpark: object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
+  // S2 12.4: the mark unread, set and cleared by the user; the session alone, as park.
+  unread: object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
+  read: object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
   'pr-refresh': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
   'pr-add': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION, url: PATH }),
   'pr-rm': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION, url: PATH }),
@@ -1235,6 +1278,8 @@ const ACTS: Readonly<Record<string, Check>> = {
     done: BOOLEAN,
   }),
   'dismiss-carry-over': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
+  // Issue #199 (S2 15.1): a terminal and a first size, nothing else: what runs is the server's.
+  shell: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, cols: SIZE, rows: SIZE }),
 };
 
 const INPUT_SHAPE = object({ t: ANY, term: TERM, data: STRING, binary: TRUE }, ['binary']);
@@ -1271,7 +1316,10 @@ const MESSAGES: Readonly<Record<string, Check>> = {
     },
     ['chips', 'closed', 'switcher'],
   ),
-  focus: object({ t: ANY, focused: BOOLEAN, selected: nullable(SESSION), area: AREA }),
+  focus: object(
+    { t: ANY, focused: BOOLEAN, selected: nullable(SESSION), area: AREA, byPage: TRUE },
+    ['byPage'],
+  ),
   attach: object({ t: ANY, term: TERM, cols: SIZE, rows: SIZE }),
   detach: object({ t: ANY, term: TERM }),
   input: (value, where) => {

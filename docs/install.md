@@ -143,10 +143,15 @@ bin/skydeck --version
 ```
 
 It prints one line: the version, the commit the checkout is at and the date of that commit, such as
-`0.1.0 (f1fce49, 2026-11-19)`. `, modified` follows the date when files git tracks in the checkout
+`0.9.16 (f1fce49, 2026-11-25)`. `, modified` follows the date when files git tracks in the checkout
 were changed since that commit (a new file of your own does not count), and
-`0.1.0 (commit unknown)` means git could not tell (git is missing, or the folder is not a git
-checkout). Give this line when you report a problem. With a `node` older than 24.12 it prints one
+`unversioned (commit unknown)` means git could not tell (git is missing, or the folder is not a
+git checkout). The version is a tag of the repository's `main`, made at every change that is
+merged: a change you can see (one that brings a note of what is new) raises the second number
+(`0.10.0`), a fix the third (`0.9.17`); `0.9.16+2` means two commits past `0.9.16` whose own tag
+your checkout has not fetched yet. `unversioned` in place of a version means that git finds no
+version tag behind the commit (a clone made before the first tag, or one that fetches no tags);
+"The version" under "Updating" says more. Give this line when you report a problem. With a `node` older than 24.12 it prints one
 line and exits 1:
 
 ```
@@ -379,7 +384,7 @@ exit code is 0 (the window's own lines, under Window after the terminal's, are l
 
 ```
 Versions
-info     skydeck 0.1.0 (f1fce49, 2026-11-19)
+info     skydeck 0.9.16 (f1fce49, 2026-11-25)
 info     Claude Code 2.1.0
 info     system: Ubuntu 24.04.1 LTS, Linux 6.6.87.2-microsoft-standard-WSL2
 
@@ -996,7 +1001,41 @@ effect.
   the old one's place. A session under Recent or Earlier, and any session while a filter or a chip
   is set, do not move: the key bar says why. Caps Lock alone moves nothing (Shift must be held).
   `c` in the list gives the keyboard to the carry-over bar after `/clear` ("After `/clear`: carry
-  over" below).
+  over" below). **Ctrl+Shift+S** opens a shell under the selected session's
+  terminal, in its folder; again it hides it ("A shell under a session" below).
+- **A shell under a session**: when Claude Code asks you to run something yourself — open an SSH
+  tunnel, log in somewhere, run a few commands —, press **Ctrl+Shift+S** (in the list or in the
+  terminal) or `Shell` in the header: a shell opens under the session's terminal,
+  in the session's folder, with the keyboard in it, so that you read the instruction above while you
+  type below. It is your account's login shell (`/bin/sh` when none is known), started as a login
+  shell, with the environment the window's terminals get. One per session. Press the key again
+  with the keyboard in the shell and it hides: what runs in it keeps running, and a dot beside
+  `Shell` in the header says that a shell is open. With the shell hidden the key shows it again;
+  with it shown and the keyboard in the session's terminal (or the list) the key moves the keyboard
+  to the shell, and a click moves it between the two. Ctrl+Shift+F, Ctrl+Shift+C, Ctrl+V and
+  Ctrl+Shift+V act on the one that has the keyboard. The shell starts at a third of the terminal
+  area; drag the bar between the two to change its height (the pointer shows a double arrow over
+  it). The height is kept for the window, one height for every session and for the next load of
+  the page, and a double click on the bar gives the third back. Each of the two keeps at least 4
+  rows; in a window too low for both, the shell takes the whole terminal area while it is shown.
+  Each program is told its new size when the shell shows, hides or is dragged. The bar takes no
+  keyboard: a click on it leaves the keyboard where it was. Shown or hidden is each window's own: after a reload, a lost connection or a
+  restart of skydeck's server (every `skydeck update`) every shell is hidden, still running, and the
+  key shows it again with its screen. A shell opens only for a session that runs in a terminal of
+  this window: for any other the key says why and opens nothing. The shell is never a row of the
+  list, takes no number and never needs you: nothing marks or notifies anything of it but the
+  header's dot. `exit` closes it; it is ended when its session's program ends (End session, `/exit`,
+  a crash) and when you close the session's terminal: the panel closes and the session's terminal
+  takes the whole area again. The dialogs "Mark done" and "Park" say `Ending the session ends its
+  shell too.` when the session has one. A restart of the session (`r`) keeps it, under the
+  session's new terminal, and so does a restart of skydeck's server (every `skydeck update`), with
+  what runs in it. A `claude` you start inside it is a session of its own that runs in another
+  terminal, not in the window's. Limits: ending a shell is a hang-up, as closing any terminal's
+  window is, so a job started in it with `nohup`, `setsid` or `disown` goes on running after its
+  shell and its session ended. A shell does not survive a stop of WSL or a restart of the PC, and
+  is not restored. After going back to a skydeck from before the shell ("Going back" below), a
+  shell that still runs is not seen by it: it is not shown, and it runs on until its program ends
+  or WSL stops; back on this version it is found again.
 
 #### Editing a session (stage D)
 
@@ -1015,6 +1054,7 @@ header:
 | the pull requests | `p` | `Pull requests` (`+ PR` while none is attached) |
 | done, undone | `d` | `Done` (`Undone` for a session marked done) |
 | park, unpark | `w` | `Park` (`Unpark` for a parked session) |
+| unread, read ("Which sessions need you") | `u` | `Unread` (`Read` for a session marked unread, finished or ended) |
 | restart (below) | `r` | `Restart` |
 
 With no session selected, a key says `no session selected`.
@@ -1023,10 +1063,11 @@ With no session selected, a key says `no session selected`.
 is one line, cut with an ellipsis when it is long:
 
 1. the title, the group chip with its ✎ (or `+ group`), the state, `Note`, `Restart` (only for a
-   session running in a terminal of the window that is not marked done; see below), `Done` and
-   `Park`. In a narrow right side the buttons give way rather than being cut: with the list 400 px
-   wide, a window up to about 810 px wide shows no `Restart`, and one up to about 718 px no `Park`
-   or `Unpark`; `r`, `w` and `skydeck park` still work;
+   session running in a terminal of the window that is not marked done; see below), `Done`,
+   `Park` and `Unread` (or `Read`). In a narrow right side the buttons give way rather than being
+   cut: with the list 400 px wide, a window up to about 878 px wide shows no `Restart`, one up to
+   about 810 px no `Unread` or `Read`, and one up to about 718 px no `Park` or `Unpark`; `r`, `u`,
+   `w` and `skydeck park` still work;
 2. the directory (whole in its tooltip), `opened today at 14:02 · last active 3m` (`opened` while
    the window shows the session's terminal), where the title comes from (`title: your label`,
    `title: Claude Code's name`, `title: Claude Code's summary` or `title: start time and
@@ -1126,7 +1167,7 @@ After `w` in the list the selection goes to the row after it in the section it l
 before it, else none (the list does not move; Ctrl+Tab goes back to the parked session); the
 keyboard stays in the list, so `w` again parks the next one. `Park` in the header keeps the session
 selected and the list follows it under Parked. A parked session is quiet: its marks (asks,
-finished, ended) still show in its row, but it sends no desktop notification, the title bar's `need
+finished, ended, marked unread) still show in its row, but it sends no desktop notification, the title bar's `need
 you` count leaves it out and Ctrl+Shift+J skips it. Running in the window, it gives its number up
 at once: its row and terminal show none, Ctrl+Shift+1…9 never go to it, and a terminal of the
 window that waits for a number takes it at once (else the next session you start or resume does);
@@ -1575,7 +1616,7 @@ filter and the quick switcher find a session by its status' text too. `skydeck s
 
 #### Which sessions need you (stage B)
 
-A session **needs you** for one of three reasons. Its row then has a coloured bar at its left, a
+A session **needs you** for one of four reasons. Its row then has a coloured bar at its left, a
 bold title and the reason on its second line, in the reason's colour, with how long ago it began;
 an ended row that is not running has the two lines too:
 
@@ -1584,8 +1625,24 @@ an ended row that is not running has the two lines too:
 | `needs you · <detail> · 3m` (`needs you · 3m` without a detail), in the waiting colour | Claude Code asks: a permission prompt or a question is open in the session. The detail is what Claude Code says it waits for, cut at 120 characters with `…`. | when the prompt or the question is closed, wherever you answer it |
 | `finished · not seen · 2m`, in green | its turn ended while you were not looking at it, and it is idle | when you have seen it (below), when its next turn starts, or when it stops running |
 | `ended unexpectedly · not seen · 2m`, in the crash colour | the program of its terminal in the window ended, but not the normal way (as `/exit` ends it): `claude` crashed or was killed, or the terminal's keeper died | when you have seen it |
+| `marked unread · 2m`, in blue | you marked it unread (`u` or `Unread`, below), running or not | when you come back to it (below), or with `u` or `Read` |
 
-The age is left out while skydeck does not know when the reason began.
+The age is left out while skydeck does not know when the reason began. A session with several
+reasons shows the first of them in this order.
+
+**Marked unread.** You looked at a session but want to come back to it later: press `u` in the
+list (`Focus: list`) or `Unread` in the header. The toast says `Marked unread: it needs you until
+you come back to it.`, and the session needs you as for any other reason, in every window and
+after a restart of the window, until you **come back to it**: select it again from another row (a
+click, the keys, the quick switcher or Ctrl+Shift+J) and stay 1.5 seconds in a window that has the
+focus, or type into its terminal. Staying on it after marking it, the window losing and getting
+back the focus, reloading the window or opening a second one with it selected do not read it. `u`
+again, or `Read` in the header, takes the mark away (`Marked read.`); on a session that finished
+or ended unexpectedly, `u` marks it read as if you had looked at it. A session that asks keeps
+asking (the toast says `it asks something: it needs you until it is answered`), and a session
+marked done cannot be marked (done takes the mark away). A turn that ends on a session marked
+unread shows `finished`; coming back clears both. Marking a session unread sends no desktop
+notification. A parked session can be marked too: its row shows the mark, and it stays quiet.
 
 **Seen.** You have seen a session once it has been the selected one for 1.5 seconds in a skydeck
 window that has the focus (in front: the one you work in), or at once when you type into its
@@ -1611,7 +1668,7 @@ and `skydeck` while none needs you.
 
 **Ctrl+Shift+J** selects the next session that needs you: first those that ask, the one that has
 waited longest first; then those that ended unexpectedly; then those that finished, the oldest
-first. Pressed again it goes on, and after the last it starts over. As with Ctrl+Shift+1…9, the
+first; then those marked unread, the one marked first first. Pressed again it goes on, and after the last it starts over. As with Ctrl+Shift+1…9, the
 session's terminal takes the keyboard, or the list when it has none. The key bar says `no session
 needs you` when none does, and `no other session needs you` when only the selected one does (it
 stays selected). It goes only through the rows the list shows: when the filter or the folded Earlier
@@ -2288,7 +2345,7 @@ judged as before.
 | profile folder | It cannot be found and `window.profileDir` is not set. |
 | runtime directory | The directory of the server's and the keepers' sockets is not yours or not mode 700, or a socket path in it would be 108 bytes or longer. `info` when `XDG_RUNTIME_DIR` is passed over because you do not linger (`loginctl enable-linger <you>` makes it usable). |
 | vendored files | A file of `vendor/MANIFEST.json` is missing or changed: a broken checkout (`git status`). |
-| keepers | Never a problem: how many terminals run, and one line each. |
+| keepers | Never a problem: how many terminals run, and one line each. A shell opened under a session's terminal is held the same way and counted with them; its line says `a session's shell` after its keeper version. |
 
 ### Updating while the window runs
 
@@ -2303,8 +2360,8 @@ skydeck update
 stay as they are. `skydeck update` brings the checkout up to date and restarts the window's server
 for the new code, and the window stays open: it says for a few seconds that the server is not
 answering, then reloads itself for the new page and connects again, and the command waits up to 7
-seconds for it, so it opens no second window. Sessions keep running; every terminal's screen is
-rebuilt (see "Known limits"). Keepers that run keep the code they started with; new terminals get
+seconds for it, so it opens no second window. Sessions keep running, and so does a session's
+shell; every terminal's screen is rebuilt (see "Known limits"). Keepers that run keep the code they started with; new terminals get
 the new keeper. No `npm ci`, no `skydeck install`. "Updating" below says what each line means,
 when the command refuses and what to do then. The window also says by itself when there is a newer
 skydeck ("The window says when there is one" below): `Update available` in its title bar, whose
@@ -2400,7 +2457,7 @@ branch follows, and restarts the window's server for the new code. In this order
    20 commits (then `… and <n> more`):
 
    ```
-   3 new commits on origin/main (1a2b3c4..5d6e7f8):
+   3 new commits on origin/main (0.9.16 → 0.9.19, 1a2b3c4..5d6e7f8):
      5d6e7f8  the newest commit's subject
      4c5d6e7  the one before
      3b4c5d6  the oldest new one
@@ -2408,13 +2465,14 @@ branch follows, and restarts the window's server for the new code. In this order
      Parked: set a session aside
    ```
 
-   The ids are the first 7 digits of each commit's id, for reading only; the update itself uses
-   the whole id. `what is new:` and the titles under it come only when the update brings notes of
+   `0.9.16 → 0.9.19` are the versions of the commit the checkout is at and of the newest one (the
+   nearest version tag of each, as `--version` reads it; the new one's before anything is applied); the ids are the first 7
+   digits of each commit's id, for reading only; the update itself uses the whole id. `what is new:` and the titles under it come only when the update brings notes of
    what is new (the files of `docs/news/`, newest first); the window's dialog shows their text. When the new commits change `src/store/migrations.ts`, one more line says so:
    `this update changes the database's upgrade steps: it may upgrade the database, which an older
    checkout cannot open; a copy of the database as it was is kept first, and docs/install.md
    ("Going back") says how to return to 1a2b3c4`, with the commit the checkout is at (see "Going
-   back" below). With nothing new it says `skydeck is up to date (main at 1a2b3c4, as origin/main)` and does nothing
+   back" below). With nothing new it says `skydeck is up to date (main at 0.9.16, 1a2b3c4, as origin/main)` and does nothing
    else: no server is looked at, stopped or started.
 2. **`--check` ends here**, with `run skydeck update to apply it`. Its fetch has changed what a
    `git fetch` changes — the remote-tracking refs (`origin/main`), the tags it follows, and what
@@ -2430,7 +2488,7 @@ branch follows, and restarts the window's server for the new code. In this order
    (`skydeck: waiting up to 7 s for the open window to come back; …`), which reloads itself and
    connects again (`skydeck window: a window is already open`). When no window was open it starts
    nothing and says `skydeck: the window's server was stopped for the update; skydeck window starts
-   it again`. Last, `updated to 5d6e7f8`.
+   it again`. Last, `updated to 0.9.19`, the version it brought.
 
 The look and the fetch can be ended with Ctrl+C: nothing is changed. **Once the stop of the
 window's server has begun — or the fast-forward, when there is no server of this checkout to stop —
@@ -2539,9 +2597,9 @@ More ends, each with exit 1:
     git refused and wrote nothing that matters; only the look after it could not tell (a file came
     into the checkout meanwhile, or the look took too long). `git status`, move away (or commit)
     what git names — it is yours —, `skydeck window`, then `skydeck update` again. No reset.
-- `updated to <id>, but skydeck window ended with exit <n>; run skydeck window`: the update is in,
+- `updated to <version>, but skydeck window ended with exit <n>; run skydeck window`: the update is in,
   but the new `skydeck window` failed (its own lines above say why); run `skydeck window`.
-- `updated to <id>, but skydeck window could not be started or was ended by a signal; run skydeck
+- `updated to <version>, but skydeck window could not be started or was ended by a signal; run skydeck
   window`: the update is in, but the new `skydeck window` did not run to its end; run
   `skydeck window`.
 
@@ -2562,8 +2620,8 @@ after your second click (below).
   click (or Enter or Space) opens the list of their subjects; when the update brings no note, the
   line reads `3 changes` and the list is open. When the update may upgrade the database, a marked
   note says so and which commit to go back to (see "Going back" below). Small at the bottom: the
-  commit the checkout is at and the new one (`1546b37 → c75af0e on origin/main`), and `In a
-  terminal instead: skydeck update`. When the checkout cannot be updated as it is — a change to a
+  version the checkout is at and the new one, then their commits (`0.9.16 → 0.9.19 on origin/main
+  (1546b37 → c75af0e)`), and `In a terminal instead: skydeck update`. When the checkout cannot be updated as it is — a change to a
   tracked file that is not committed, commits of your own that the remote does not have — the
   dialog says why and `Once that is set right, in a WSL terminal of your own: skydeck update`;
   when the branch follows no branch of a remote any more, `skydeck cannot tell here whether there
@@ -2572,8 +2630,8 @@ after your second click (below).
 - **Settings** (the gear). The group **Updates**, after The window: the choice `Check for
   updates` (`window.updateCheck`): `Off` (`"off"`, which stops the checks at the start and by the
   clock), `Every 15 minutes` (`"15min"`), `Every hour` (`"hourly"`, the default) or `Every day`
-  (`"daily"`), saved as you pick it and used at once; then a line that says when the last
-  check ended and what it found (`Last check: 2h ago — 3 new commits on origin/main`), or, when it
+  (`"daily"`), saved as you pick it and used at once; then the version that runs (`skydeck
+  0.9.16`), a line that says when the last check ended and what it found (`Last check: 2h ago — 3 new commits on origin/main`), or, when it
   failed, when and why (`The last check failed 5m ago: git fetch from origin failed: …`) and what
   is known from the last fetch that worked (`Known from 2h ago: …`); and `Check now`, which checks
   at once, also with `Off`.
@@ -2593,14 +2651,15 @@ The dialog's `Update now` does what `skydeck update` does, in the same order, wi
 terminal: the window's server starts `skydeck update` of its own checkout in the background, which
 stops the server, fast-forwards the checkout to the commit the dialog listed (by its id — it does
 not fetch again, so nothing can ask for a passphrase), and starts the new server with the
-environment the old one had. Every window shows `skydeck is being updated to <id>. The window comes
+environment the old one had. Every window shows `skydeck is being updated to 0.9.19. The window comes
 back by itself.`, closes any other dialog it showed (a text half typed in it is dropped) and takes
 no keys or clicks meanwhile; the sessions keep running. Two clicks are always
 needed: `Update available`, then `Update now`. Once the update has stopped the window's server, the
 window is always brought back, also when the window that clicked was closed meanwhile (unlike
 `skydeck update` typed in a terminal, which opens no window that was not open).
 
-- **It worked.** The window reloads itself and a bar says `updated to <id>`; its × dismisses it in
+- **It worked.** The window reloads itself and a bar says `updated to 0.9.19` (the new version; the
+  first update into a skydeck that has versions names its commit instead); its × dismisses it in
   every window.
 - **git refused the merge** (a file of yours where the new commit puts one, say). The checkout is
   as it was and the window comes back on the old code; the bar gives git's line (`the update could
@@ -2622,11 +2681,41 @@ window is always brought back, also when the window that clicked was closed mean
 - **A window that comes back late.** If the window is not back within `skydeck window`'s waits
   and the terminal the server was started from is long closed, no second window opens, and the
   log's last line says `…, but skydeck window ended with exit 1; run skydeck window` although the
-  server runs; the window that comes back later shows `updated to <id>`. Running `skydeck window`
+  server runs; the window that comes back later shows `updated to <version>`. Running `skydeck window`
   then is harmless: it says that a window is already open.
 
 The log, `<stateDir>/update.log`, holds the update's own lines, as the terminal would have shown
 them; `skydeck uninstall --purge` removes it with the server's logs.
+
+### The version
+
+skydeck's version, `0.9.16`, is a tag of the repository, `v0.9.16`, made on `main` by one GitHub
+workflow, Version (`.github/workflows/version.yml`), at every change that is merged: the next
+minor version (`0.10.0`) when the change brings a note of what is new (`docs/news/`), else the next
+patch version (`0.9.17`). Nobody writes a version in a change; `package.json`'s `"version"` is
+`0.0.0` and means nothing. The tags reach your checkout with the fetches skydeck already makes
+(`skydeck update`, the window's check): git brings the tags that point at the commits it has.
+`skydeck --version` and doctor's first line, Settings' group Updates (`skydeck 0.9.16`), the
+update dialog's bottom line (`0.9.16 → 0.9.19 on origin/main`, with the commits after it), and
+`skydeck update` name it. A commit past the nearest version tag reads `0.9.16+2` (two commits past
+it: a change whose tag has not been fetched yet, or commits of your own). Without a version tag
+behind the commit (a clone that fetches no tags, `remote.origin.tagOpt=--no-tags`; a shallow clone
+that does not reach one) there is no version: `skydeck --version` says `unversioned`, and every
+other place shows the commits' ids as before. With `fetch.prune` and `fetch.pruneTags` set, a
+fetch also removes a tag only your checkout has.
+
+For the repository's owner, the first two numbers by hand: on GitHub, Actions > Version > Run
+workflow, on `main`, with `bump` `minor` (`0.10.0`) or `major` (`1.0.0`): it tags the head of
+`main` (it refuses when `main` moved since the run was started: start it again). Or tag the head of
+`main` yourself (`git fetch`, `git tag v1.0.0 origin/main`, `git push origin v1.0.0`): the
+workflow goes on from it. Versions never go backwards: the next one always follows the highest
+version tag of `main`'s history, wherever it stands, so a tag on an older commit of `main` takes
+effect from the next change on. The workflow never moves or deletes a tag; when the tag it would
+make stands already on another commit (a stray tag), its run fails and says which tag and commit.
+Remove that tag first (`git push --delete origin <tag>`) and push again or run the workflow by
+hand; or step past it by hand, with `minor` (with `major` when the stray tag is the next minor).
+While `main` has no version yet, only removing the stray tag helps. A commit pushed while a later
+one was tagged first gets no tag of its own (it reads as `+<n>` of the tag before it).
 
 ### Updating by hand
 
@@ -2730,11 +2819,14 @@ terminal of your own:
    ```
 
    It says `stopped skydeck's window server; 2 terminals in the window keep running` (or `the
-   window's server is not running`); your sessions keep running in their keepers. Quit the
+   window's server is not running`); your sessions keep running in their keepers. A session's
+   shell counts as one of those terminals; a skydeck from before the shell does not see a shell
+   that still runs ("A shell under a session" above), so type `exit` in it first if you want it
+   gone. Quit the
    interactive list (`skydeck` with no command) in any other terminal too: from here on no skydeck
    may have the database open.
 2. Put the checkout back at the commit the update left. `skydeck update` named it: the first id of
-   its first line (`3 new commits on origin/main (1a2b3c4..5d6e7f8):`, so `1a2b3c4`), and the line
+   its first line (`3 new commits on origin/main (0.9.16 → 0.9.19, 1a2b3c4..5d6e7f8):`, so `1a2b3c4`), and the line
    about the database's upgrade steps (`… says how to return to 1a2b3c4`); `git pull` shows it as
    `Updating 1a2b3c4..5d6e7f8`.
 

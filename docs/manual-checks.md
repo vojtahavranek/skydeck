@@ -34,7 +34,9 @@ flags"; W50 checks parking a session (follow-up F44), at "Parked"; W51 checks re
 from the window (issue #166), at "Restarting a session from the window"; W52 checks how often the
 window checks for a newer skydeck by itself (follow-up F38's choice), at "How often updates are
 checked"; W53 checks the notes of what is new in the update dialog, at "What is new in
-the update dialog".
+the update dialog"; W54 checks the version number, at "The version number"; W55 checks marking a
+session unread, at "Marked unread"; W56 checks a session's shell (issue #199), at "A session's
+shell".
 
 Setup:
 
@@ -1916,8 +1918,9 @@ stop here and write that down: the update would refuse (a change of your own to 
 and this check changes nothing of yours.
 
 1. **Look first.** Type `skydeck update --check`. Expected: one of
-   - `skydeck is up to date (main at <id>, as origin/main)` — write it down and leave step 2 out;
-   - `<n> new commits on origin/main (<old>..<new>):`, one line per commit (two spaces, a 7-digit
+   - `skydeck is up to date (main at <version>, <id>, as origin/main)` — write it down and leave
+     step 2 out;
+   - `<n> new commits on origin/main (<old version> → <new version>, <old>..<new>):`, one line per commit (two spaces, a 7-digit
      id, two spaces, its subject; at most 20, then `… and <m> more`), perhaps the line `this update
      changes the database's upgrade steps: …`, and last `run skydeck update to apply it`.
 
@@ -1931,7 +1934,7 @@ and this check changes nothing of yours.
    line `skydeck: stopped skydeck's window server; <n> terminals in the window keep running`; then
    `skydeck: waiting up to 7 s for the open window to come back; --new-window opens one now` (it
    may be missing when the window was back sooner); `skydeck window: a window is already open`;
-   and last `updated to <new>`, the id of step 1's first line. `echo $?` prints `0`. In the window,
+   and last `updated to <new version>`, the version of step 1's first line. `echo $?` prints `0`. In the window,
    meanwhile: for a few seconds `skydeck's server is not answering (since <time>)…`, then the page
    reloads itself and the list and the terminal come back. (A window whose key could not be stored
    says `this window's page is not the one skydeck's server serves, and its key could not be
@@ -2948,16 +2951,18 @@ In W: `cd ~/skydeck`, `git status --short` (write down what it prints), `git rem
 (write down the line, or that there is none).
 
 1. **Check now.** Click the gear. Expected: the short screen's fourth group, `Updates`, after
-   `The window`: the choice `Check for updates`, then one line — `Last check: <age> ago —
-   skydeck is up to date (main at <id>, as origin/main)`, or `… — <n> new commits on origin/main` —
-   and `Check now`. Click `Check now`. Expected: `Checking…` for a moment, then `Last check: 0s ago
+   `The window`: the choice `Check for updates`, then `skydeck <version>` (the version that runs,
+   as `skydeck --version` in W names it), one line — `Last check: <age> ago — skydeck is up to date
+   (main at <version>, <id>, as origin/main)`, or `… — <n> new commits on origin/main` — and `Check
+   now`. Click `Check now`. Expected: `Checking…` for a moment, then `Last check: 0s ago
    — …` (or `1s`). When it says that new commits are there, the title bar shows `Update available`
    right before `Switch…` and the gear; when it says up to date, it shows none. Press Esc: the screen closes, the keyboard is back where it was.
 2. **The dialog**, only when the title bar shows `Update available`. Click it. Expected: a dialog
    that says what is new — the notes the update brings, when it brings any (W53 looks at them
    closely), and the other changes under `▸ <n> other changes`, or `▾ <n> changes` open when it
    brings no note, whose subjects are those `skydeck update --check` lists in W —, small at the
-   bottom `<id> → <id> on origin/main` and `In a terminal instead: skydeck update`, and two
+   bottom `<version> → <version> on origin/main (<id> → <id>)` (the ids in the terminal's font) and
+   `In a terminal instead: skydeck update`, and two
    buttons, `Update now` and `Close`; `Close` has the keyboard, and Tab goes round the fold line,
    `Update now` and `Close`. Ctrl+Shift+N says `close the dialog first (Esc)`. Press Esc
    (do not press `Update now` here): it closes. Nothing was applied: `git log -1 --format=%h` prints
@@ -2997,20 +3002,22 @@ many sessions the title bar counts and which slots the Open section shows; in W,
 (write down its `problem` lines, if any) and `git log -1 --format=%h`.
 
 7. **Update now.** Click `Update available`, then `Update now`. Expected: the dialog shows
-   `skydeck is being updated to <id>. The window comes back by itself.` with no button, and
+   `skydeck is being updated to <version>. The window comes back by itself.` (the new version of
+   the dialog's bottom line) with no button, and
    Ctrl+Shift+N says `skydeck is being updated`. Within a few seconds the bar `skydeck is being
    updated (since <time>): … the update's log says why: <path of update.log> — read it first; then,
    in a WSL terminal: skydeck window` may show for a moment; then the window reloads itself and a
-   bar says `updated to <id>`, the id the dialog listed. No second window opens. Click the bar's ×:
+   bar says `updated to <version>`, the version the dialog listed. No second window opens. Click the bar's ×:
    it goes.
 8. **Everything still there.** Expected: the title bar counts the same sessions, Open shows the
    same slots, and each terminal shows its session (its screen rebuilt). In W, `git log -1
    --format=%h` prints the id of step 7, `skydeck doctor` prints no `problem` line that the setup
    of this half did not have, and its `update:` line says up to date. `tail -5
-   ~/.local/state/skydeck/update.log` ends with `updated to <id>`.
+   ~/.local/state/skydeck/update.log` ends with `updated to <version>`.
 9. **The dialog again.** Expected: no `Update available` in the title bar. In Settings' group
    `Updates`, `Check now`
-   says `Last check: 0s ago — skydeck is up to date (main at <id>, as origin/main)`.
+   says `Last check: 0s ago — skydeck is up to date (main at <version>, <id>, as origin/main)`,
+   the version of step 7.
 
 Leaves behind: the remote's address as it was, `window.updateCheck` as it was, the remote-tracking
 refs as a `git fetch` leaves them, and `kv window_update_check` with the last check. `git status
@@ -3594,7 +3601,7 @@ origin/main -- docs/news/`: it must name at least one file that is added (else w
 out: no note yet" and stop here).
 
 1. **The command line.** In W: `skydeck update --check`. Expected: the lines as before — `<n> new
-   commits on origin/main (…):` and one line per commit —, then `what is new:` and, indented, the
+   commits on origin/main (<version> → <version>, …):` and one line per commit —, then `what is new:` and, indented, the
    titles of the notes the diff above added, newest first; then the database line when there is
    one, and `run skydeck update to apply it`.
 2. **The dialog.** Click `Update available`. Expected: the notes, each its title heavier than its
@@ -3602,8 +3609,9 @@ out: no note yet" and stop here).
    word between backticks in a note (if any) in the terminal's font, without the backticks; no
    Markdown shown as markup. Then `▸ <n> other changes` (when some commits add no note), the
    database note as a block marked at its left (when step 1 printed the database line), and small
-   at the bottom `<the id you wrote down> → <id> on origin/main` and `In a terminal instead:
-   skydeck update`; the ids and `skydeck update` in the terminal's font.
+   at the bottom `<version> → <version> on origin/main (<the id you wrote down> → <id>)` (the
+   versions of step 1's first line) and `In a terminal instead: skydeck update`; the ids and
+   `skydeck update` in the terminal's font.
 3. **The fold.** Click `▸ <n> other changes`. Expected: `▾`, and under it the subjects of the
    commits that add no note, newest first. Click it again: folded. Press Tab until it has the
    keyboard (Tab goes round it, `Update now` and `Close`), then Enter: open; Space: folded. Press
@@ -3621,3 +3629,194 @@ Write down: for each step whether it went as expected, and the words where they 
 version and your colour themes; how the notes read to you.
 
 Not tried before this check was written: all of it, in Edge.
+
+## The version number
+
+The check of the version number (design.md 8, the version line; design-step-2.md 12.1, 12.13,
+16.5, 17.5; [install.md](install.md), "Check that skydeck starts" and "The version"): W54, on your
+own installation, once the workflow Version has made its first tags (the merge of this change makes
+`v0.9.0`). It applies nothing but in its last step, and only when the dialog lists commits. The
+tests make tags on throwaway repositories in the sandbox and read the workflow file as text; only
+here do the workflow's runs on GitHub, your remote's tags and your clone meet. Commands are typed
+in W, a WSL terminal of your own (never a `!` command inside Claude Code).
+
+## W54. The version number
+
+Setup: skydeck updated to a commit that has the version number (`skydeck update`, W32; an update
+into it from the window ends with `updated to <id>`, once: the window before it named no version);
+the window open. On GitHub, the repository's Actions: the workflow `Version` ran for the merge of
+this change and is green; its log names the tag it made. In W: `cd ~/skydeck`, then `git fetch
+--quiet origin`, `git tag --list 'v*'` (write the tags down) and `git log --first-parent --format=%h
+-n 3` (write down the ids).
+
+1. **The version line.** In W: `skydeck --version`. Expected: one line, `<version> (<id>, <date>)`:
+   the id the first of the setup's three, the date that commit's; the version the highest tag of
+   that commit (`0.9.0` for the merge of this change), or `<tag>+<n>` when HEAD is n commits past
+   the nearest tagged commit; `, modified` only when `git status --short` lists a tracked file. When
+   the setup's list of tags is empty, write that down: then it says `unversioned (…)`, which is
+   right for a clone without tags. `git status --short` prints what it printed before (the version
+   is read, nothing is written).
+2. **doctor.** In W: `skydeck doctor`. Expected: its first line `info     skydeck` and the line of
+   step 1, word for word.
+3. **Settings.** Click the gear. Expected: the group `Updates` shows `skydeck <version>`, the
+   version of step 1, above its `Last check: …` line. Click `Check now`: the version line then
+   names HEAD's version as the check found it — the same as `skydeck --version` in W prints now,
+   also when the check's fetch brought HEAD's own tag (then `skydeck <tag>`, no `+<n>` any more).
+4. **The dialog**, only when the title bar shows `Update available` (else write down "left out:
+   up to date" and leave steps 4 and 5 out). In W: `skydeck update --check`. Expected: its first
+   line `<k> new commits on origin/main (<version> → <version>, <id>..<id>):`, the new version
+   the highest tag of the newest commit (`+<n>` when its own tag has not been made yet) — the next
+   minor when a listed commit brings a note (`what is new:` lists it), else the next patch —; the
+   other lines as in W32. Click `Update available`. Expected: small at the bottom `<version> →
+   <version> on origin/main (<id> → <id>)`, the same versions and ids, the ids in the terminal's
+   font.
+5. **Update now**, only when you want the update now. Click `Update now`. Expected: `skydeck is
+   being updated to <new version>. The window comes back by itself.`, then the reload and the bar
+   `updated to <new version>`. In W, `skydeck --version` names it, and Settings' group `Updates`
+   says `skydeck <new version>`.
+6. **The workflow**, after a merge of your own that brings a note (or the next one that does).
+   Expected: in GitHub's Actions a green `Version` run for it, and in W, after `git fetch --quiet
+   origin`, `git tag --points-at origin/main` prints the next minor tag; after a merge without a
+   note, the next patch tag. Nothing else in the repository changed (no branch, no other tag).
+
+Leaves behind: the checkout as it was (or, after step 5, at the new commit), the remote-tracking
+refs and tags as `git fetch` leaves them.
+
+Write down: for each step whether it went as expected, and the words where they differ; the
+setup's tags; whether the versions read well to you beside the ids.
+
+Not tried before this check was written: all of it, on your installation and on GitHub.
+
+## Marked unread
+
+The check of the mark unread (design-step-2.md 10.2, 12.4, 12.5, 12.9, 13;
+[install.md](install.md), "Using the window", its paragraph "Marked unread"): W55, in your window,
+with real Claude Code, on throwaway sessions in the throwaway folder. The tests mark sessions of the
+stand-in program in headless Chromium against a test server; only here do the keys meet Edge and
+your layouts, the window's focus is Windows', and Windows shows (or does not show) a desktop
+notification.
+
+## W55. Throwaway sessions marked unread and read again (real claude)
+
+Setup: skydeck updated to a commit that has the mark unread (`skydeck update`, W32), then the
+window open (`skydeck window`); the throwaway folder there (`mkdir -p ~/skydeck-try`). Throughout:
+type a word only where the step says the keyboard is (the key bar names the zone, `Focus: list` or
+`Focus: terminal`; Ctrl+Shift+L switches it). In the list a letter is a key: `u` marks unread or
+read, `d` marks done.
+
+1. **Two throwaway sessions.** Twice: Ctrl+Shift+N, the throwaway folder's full path in the
+   directory field (`/home/<you>/skydeck-try`), a label `unread-1`, then `unread-2`, Enter. In each,
+   once Claude Code's prompt shows, type `Reply with the single word ok.` and Enter, and wait for
+   the answer.
+2. **`u` and the toast.** Click `unread-1`, wait 2 seconds, Ctrl+Shift+L until `Focus: list`, then
+   `u`. Expected: its row gets a blue bar at its left, a bold title and
+   the line `marked unread · 0s` (later `1m`); the toast says `Marked unread: it needs you until you
+   come back to it.` with no Undo; the title bar starts with `1 needs you`, the taskbar's title is
+   `(1) skydeck`; the header's button after `Park` says `Read`. No desktop notification.
+3. **Staying on it.** Wait 10 seconds with `unread-1` selected and the window in front. Click
+   another Windows program, wait 5 seconds, click the window again and wait 5 seconds. Press F5
+   (`Focus: list`) to reload the window, and wait 5 seconds. Expected: after each, `unread-1` still
+   shows `marked unread`.
+4. **Coming back.** Click `unread-2`, then `unread-1` again, and count: the mark is still there at
+   one second and gone at about 1.5 seconds; the count and the `(1)` go too.
+5. **Typing.** With `unread-1` selected and `Focus: list`, `u` (`Marked unread: …`). Then Enter
+   (`Focus: terminal`) and type one letter without Enter. Expected: the mark goes at once. Delete
+   the letter (Backspace).
+6. **`u` again, and the header.** Ctrl+Shift+L (`Focus: list`), `u`, then `u` again. Expected:
+   `Marked unread: …`, then `Marked read.`, and the mark is gone; the header's button says
+   `Unread`. Click it: marked unread; click it again (`Read`): read.
+7. **A turn that ends while it is unread.** Enter (`Focus: terminal`), type `Count slowly from 1
+   to 30, one number per line.` and Enter; at once Ctrl+Shift+L and `u`, then click another
+   Windows program and wait until the turn has ended (about half a minute). Expected: a desktop
+   notification for `unread-1`; back in the window, without selecting another row first, its row
+   shows `finished · not seen`. Click `unread-2`, then `unread-1`, and wait 2 seconds: the mark is
+   gone, and no `marked unread` shows afterwards.
+8. **A session that asks, and one marked done.** In `unread-2` type `Use the Bash tool to run the
+   command date.` and Enter, and wait until Claude Code asks for the permission. Ctrl+Shift+L, `u`.
+   Expected: `it asks something: it needs you until it is answered`, nothing changed. Refuse the
+   permission in its terminal (Esc). Then mark `unread-2` done (`d`, `Mark done, keep it running`),
+   `a` to show done sessions, select it, `u`. Expected: `it is marked done: a done session needs
+   nothing`. `d` again to undo the done mark, and `a`.
+9. **A restart.** Mark `unread-1` unread, then in W: `skydeck window --restart`. Expected: once the
+   window is back, with `unread-1` still selected, its mark is there after 5 seconds; click
+   another row and back: read.
+10. **Two layouts.** On a US and on a Czech layout, `u` in the list marks and reads; `U` (Shift)
+    does nothing.
+
+Write down: for each step whether it went as expected, and the words where they differ; your Edge
+version and layouts. At the end end the two throwaway sessions (`/exit` in each) and mark them done.
+
+Not tried before this check was written: all of it, in Edge.
+
+## A session's shell
+
+The check of a session's shell (issue #199; design-step-2.md 7.10, 12.6, 12.9;
+[install.md](install.md), "Using the window", its paragraph "A shell under a session"): W56, in
+your window, with real Claude Code and your own login shell, on a throwaway session in the
+throwaway folder. The tests open the stand-in shell (a plain `sh` that reads no profile) in headless
+Chromium against a test server; only here does the shell read your profile, do the keys meet Edge,
+do bash and zsh decide what a hang-up ends, and does a program ask you something in it.
+
+## W56. A throwaway session's shell (real login shell)
+
+Setup: skydeck updated to a commit that has the shell (`skydeck update`, W32), then the window
+open (`skydeck window`); the throwaway folder there (`mkdir -p ~/skydeck-try`). Commands are typed
+in W, a WSL terminal of your own (never a `!` command inside Claude Code), or in the shell where the
+step says so. In W, `getent passwd "$USER" | cut -d: -f7` names your login shell: write it down.
+Start a throwaway session from the New form (Ctrl+Shift+N) in the throwaway folder with the label
+`shell check`; once its prompt shows, type `Reply with the single word ok.` and Enter, and wait for
+the answer. Throughout: type a word only where the step says the keyboard is (the key bar names the
+zone; the shell's panel is the one under the session's terminal).
+
+1. **The key, in Edge.** With `Focus: terminal`, press Ctrl+Shift+S. Expected: a panel opens under
+   the session's terminal, about a third of the area, with your shell's prompt and the keyboard in
+   it; Edge opens nothing of its own (no screenshot tool, no menu). The header's `Shell` has a dot.
+   Ctrl+Shift+L (`Focus: list`), Ctrl+Shift+S: the keyboard goes back to the shell, no second panel.
+2. **A login shell, your profile.** In the shell: `echo $0; pwd; alias | head -3`. Expected: `$0`
+   is your shell's name after a `-` (`-bash`, `-zsh`); `pwd` is the throwaway folder; the prompt is
+   the one your profile sets, and `alias` lists what your profile defines (or nothing, if it
+   defines none).
+3. **Hidden is not ended.** In the shell: `sleep 300 & echo job $!`, then `sleep 20; echo done-20`
+   and Enter, then at once Ctrl+Shift+S. Expected: the panel hides, the keyboard is in the
+   session's terminal, the session's terminal is its full height again, and the dot stays. Wait
+   25 seconds, Ctrl+Shift+S: the panel with `done-20` on it. Click the session's terminal, then
+   the shell: the keyboard follows each click.
+4. **The bar, and a reload.** Drag the bar between the two up by about a third. Expected: the
+   shell gets higher with the pointer, the session's terminal lower, Claude Code redraws for its
+   new size; `stty size` in the shell names the rows and columns its panel shows. Press F5 with
+   `Focus: list` (a reload): the panel is hidden, the dot shows; Ctrl+Shift+S shows it at the
+   dragged height with its screen. Double-click the bar: a third again. Make the window low (drag
+   its lower edge up) until both do not fit: the shell takes the whole area; higher again, both.
+5. **A program that asks.** In the shell, an `ssh` to a host you use that asks for a password or a
+   passphrase (or `python3 -c 'import getpass; print(len(getpass.getpass()))'`). Expected: the
+   question shows, what you type is not echoed, Enter answers it (or Ctrl+C ends it), and Ctrl+C
+   reaches the program, not the session.
+6. **A `claude` started in it.** In the shell, `claude` in the throwaway folder; once its prompt
+   shows, type `Reply with the single word ok.` and Enter. Expected: the list gets a row for that
+   new session, which says it runs in another terminal, without a number; the throwaway's own row
+   and its terminal are unchanged. In W, `skydeck show <the new row's short id>`: no `(in the
+   skydeck window)`. Type `/exit` in that `claude`.
+7. **A restart of the session.** `r` in the list on `shell check`, ←, ←, Enter. Expected: the
+   dialog `Restart: …` says nothing of the shell; after `Restarted.` the panel is under the new
+   terminal with its screen (`done-20` still there), and `echo $$` in it names the same pid as
+   before the restart (run `echo $$` once before it).
+8. **A restart of skydeck's server, and an update.** Hide the panel. In W, `skydeck window
+   --restart`, and once the window is back, `skydeck update` (or, without a newer commit,
+   `skydeck window --restart` again). Expected: each time the window says the server restarted,
+   the dot is there, Ctrl+Shift+S shows the panel with its screen, and `echo $$` names the same pid.
+9. **The end, with jobs.** In the shell: `sleep 301 & echo job $!`, `nohup sleep 302 >/dev/null
+   2>&1 & echo nohup $!`, then `sleep 303` (in the foreground; the shell waits). In W, `ps -o
+   pid,args -C sleep` lists all three. Ctrl+Shift+L, `d` on `shell check`. Expected: the dialog
+   says `Ending the session ends its shell too.`; press ←, Enter (`End session and mark done`).
+   Expected: the panel closes and the dot goes with the session's terminal. In W, `ps -o pid,args
+   -C sleep` again: `sleep 301` and `sleep 303` are gone; write down whether `sleep 302` (started
+   with `nohup`) still runs (the guide names it as a limit: it may), and `kill` it.
+10. **The other shell.** If both bash and zsh are installed, resume the throwaway (Enter on its row
+    under Recent, `a` first to show done sessions), Ctrl+Shift+S, type the name of the shell that
+    is not your login shell (`zsh` or `bash`) and Enter, and do step 9 again inside it.
+
+Write down: for each step whether it went as expected, and the words where they differ; your Edge
+version, your login shell and the other shell of step 10; what `ps` listed in step 9. At the end,
+`/exit` the throwaway session if it runs and mark it done.
+
+Not tried before this check was written: all of it, in Edge and with a real login shell.

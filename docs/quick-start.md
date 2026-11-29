@@ -115,6 +115,15 @@ Ctrl+Shift+C copies too (Ctrl+C interrupts Claude Code, as always); Ctrl+V paste
 that runs in another terminal cannot be shown here: once you `/exit` it there, you can resume it in
 the window.
 
+### Run a command beside a session
+
+When Claude Code asks you to run something yourself (an SSH tunnel, a login), press
+**Ctrl+Shift+S**, or **Shell** in the session's header: a shell opens under its terminal, in its
+folder, so you read the instruction above and type below. A click moves the keyboard between the
+two. **Ctrl+Shift+S** with the keyboard in the shell hides it, and what runs in it goes on; a dot
+beside **Shell** says it is there, and the key shows it again. Drag the bar between the two to
+change its height. `exit` closes it, and it ends when its session ends.
+
 ### Start a new session
 
 Press **Ctrl+Shift+N**. The form "New session" asks for a Directory (a full path such as
@@ -205,6 +214,12 @@ gets a coloured bar and a line that says why, and the title bar and the taskbar 
 in the title bar (it shows until you have answered Edge's question) lets Edge show a desktop
 notification when a session starts to need you while no skydeck window has the focus.
 
+Looked at a session but want to come back to it later? Press `u` in the list (`Focus: list`), or
+**Unread** in the header: it needs you again (`marked unread`) until you select it again from
+another row for 1.5 seconds or type into it. Staying on it, or reloading the window, keeps the
+mark. `u` again (or **Read**) takes it away; on a session that finished or ended unexpectedly, `u`
+marks it read.
+
 ## After a restart of the PC or of WSL
 
 A restart ends every session that was running. Afterwards, open a WSL terminal and run
@@ -238,8 +253,8 @@ there).
 
 - **session**: one Claude Code conversation, with its id and its transcript.
 - **state**: what a session's program does now: working, waiting, running, or not running.
-- **needs you**: the session asks you something, finished a turn you have not seen, or its
-  terminal in the window ended unexpectedly.
+- **needs you**: the session asks you something, finished a turn you have not seen, its terminal
+  in the window ended unexpectedly, or you marked it unread.
 - **label**: your name for a session, shown as its title.
 - **group**: a ticket key or a topic, by default the ticket key at the start of the title.
 - **note**: free text on one session, kept on this machine.

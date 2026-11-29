@@ -154,6 +154,9 @@ const VALID: Record<string, PageMessage> = {
   // Follow-up F44.
   'act park': { t: 'act', id: 9, kind: 'park', sessionId: S1 },
   'act unpark': { t: 'act', id: 9, kind: 'unpark', sessionId: S1 },
+  // S2 12.4: the mark unread.
+  'act unread': { t: 'act', id: 9, kind: 'unread', sessionId: S1 },
+  'act read': { t: 'act', id: 9, kind: 'read', sessionId: S1 },
   'act pr-refresh': { t: 'act', id: 10, kind: 'pr-refresh', sessionId: S1 },
   'act pr-add': {
     t: 'act',
@@ -181,6 +184,8 @@ const VALID: Record<string, PageMessage> = {
   'act ticket, empty (removes it)': { t: 'act', id: 17, kind: 'ticket', sessionId: S1, text: '' },
   // Follow-up F13: the page's colours again, after a pick in Settings' Appearance or the system's scheme.
   theme: { t: 'theme', theme: { fg: '#24292f', bg: '#fbfbf9' } },
+  // Issue #199: a shell under the session terminal `term`, with its first size.
+  'act shell': { t: 'act', id: 18, kind: 'shell', term: TERM, cols: 120, rows: 13 },
 };
 
 /** The stage D act kinds that name a session (plan D 2.2), one valid message of each. */
@@ -198,6 +203,9 @@ const STAGE_D_ACTS = [
   // Follow-up F44's, which name only the session as done and undone do.
   'act park',
   'act unpark',
+  // S2 12.4's, which name only the session as park and unpark do.
+  'act unread',
+  'act read',
 ] as const;
 
 /** A value of another JSON type than `value`. */
@@ -273,6 +281,15 @@ describe('parsePageMessage: what is refused', () => {
     refused(page({ ...VALID['act unpark'], at: 0 }));
     refused(page({ t: 'act', id: 1, kind: 'Park', sessionId: S1 }));
     refused(page({ t: 'act', id: 1, kind: 'park' }));
+    // S2 12.4: unread and read name the session alone.
+    refused(page({ ...VALID['act unread'], text: 'x' }));
+    refused(page({ ...VALID['act read'], mark: 'done' }));
+    refused(page({ t: 'act', id: 1, kind: 'unread' }));
+    refused(page({ t: 'act', id: 1, kind: 'Read', sessionId: S1 }));
+    // S2 12.4: focus's `byPage` is true or absent.
+    assert.equal(page({ ...VALID['focus'], byPage: true }).ok, true);
+    refused(page({ ...VALID['focus'], byPage: false }));
+    refused(page({ ...VALID['focus'], byPage: 'yes' }));
     refused(page({ ...VALID['act pr-refresh'], url: 'https://github.com/a/b/pull/7' }));
     refused(page({ ...VALID['act label'], base: '' }));
     refused(page({ ...VALID['act group'], url: 'https://github.com/a/b/pull/7' }));
@@ -427,7 +444,7 @@ describe('parsePageMessage: what is refused', () => {
 
   test("every act's id is a whole number from 0 (stage A's, stage D's and F18's kinds alike)", () => {
     const acts = Object.entries(VALID).filter(([, message]) => message.t === 'act');
-    assert.equal(acts.length, 20); // #188's two act resume with flags, F44's park and unpark
+    assert.equal(acts.length, 23); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell
     for (const [name, message] of acts) {
       for (const id of [-1, 1.5, 2 ** 53]) {
         refused(page({ ...message, id }));
@@ -1600,6 +1617,7 @@ describe("parsePageMessage: F38's acts (S2 16.5)", () => {
         summary: '1 new commit on origin/main',
         from: '0'.repeat(40),
         to: 'f'.repeat(40),
+        versions: '0.9.16 → 0.9.17',
         upstream: 'origin/main',
         notes: [
           {
@@ -1620,9 +1638,10 @@ describe("parsePageMessage: F38's acts (S2 16.5)", () => {
       },
       fetchedAtNs: '1794474000000000000',
       failure: { atNs: '1794474000000000001', line: 'git fetch from origin failed: x' },
-      applying: { to: 'f'.repeat(40), sinceNs: '1794474000000000002' },
+      applying: { to: 'f'.repeat(40), sinceNs: '1794474000000000002', name: '0.9.17' },
+      version: '0.9.16',
       log: '/home/you/.local/state/skydeck/update.log',
-      result: { ok: true, text: 'updated to fffffff' },
+      result: { ok: true, text: 'updated to 0.9.17' },
     };
     const messages: ServerMessage[] = [
       { t: 'update', update } satisfies UpdateMessage,
@@ -1720,6 +1739,30 @@ describe("parsePageMessage: F40's carry over (design 7.1, S2 12.6)", () => {
       }
       refused(page({ ...message, extra: 1 }));
       refused(page({ ...message, sessionId: 'S1' }));
+    }
+  });
+});
+
+describe("parsePageMessage: issue #199's shell (S2 7.10, 15.1)", () => {
+  const shell = VALID['act shell'] as PageMessage;
+
+  test('A12: no field can carry a program, an argument, a folder, an environment or a session: each one more is an unknown field', () => {
+    for (const field of ['program', 'argv', 'file', 'cwd', 'dir', 'env', 'flags', 'sessionId']) {
+      const values: unknown[] = ['/bin/bash', ['-c', 'id'], { HOME: '/' }, '', null];
+      for (const value of values) {
+        const kind = refused(page({ ...shell, [field]: value }));
+        assert.ok(kind.endsWith('unknown field'), `${field}: ${kind}`);
+      }
+    }
+  });
+
+  test('a term that is no terminal id, a size of 0 or over 65535, or a size that is no whole number → refused', () => {
+    for (const term of ['0123456789AB', '0123456789a', '0123456789abc', '', 'x'.repeat(12)]) {
+      refused(page({ ...shell, term }));
+    }
+    for (const size of [0, -1, 65536, 1.5]) {
+      refused(page({ ...shell, cols: size }));
+      refused(page({ ...shell, rows: size }));
     }
   });
 });

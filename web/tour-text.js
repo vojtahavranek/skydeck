@@ -88,6 +88,7 @@ export function tourSteps(mode) {
       lines: [
         ['The selected session: its terminal, when it runs in this window.'],
         ['Otherwise its card: what it is about, and how to resume it here, with other flags too.'],
+        [windowKey('Ctrl+Shift+S'), ' opens a shell under the terminal, in the session’s folder.'],
       ],
     },
     {
@@ -133,7 +134,14 @@ export function tourSteps(mode) {
           listKey('r'),
           ' restart',
         ],
-        [listKey('/'), ' filter · ', listKey('a'), ' show done sessions'],
+        [
+          listKey('/'),
+          ' filter · ',
+          listKey('a'),
+          ' show done sessions · ',
+          listKey('u'),
+          ' mark unread',
+        ],
       ],
     },
     {

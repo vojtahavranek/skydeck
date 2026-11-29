@@ -362,7 +362,7 @@ function checkUpdate(view: WindowView, report: Report): void {
   if (entry.head !== null && commit !== null && entry.head !== commit) {
     report(
       'info',
-      `update: last looked ${ago(entry.lookedAtNs)} at ${short(entry.head)}, which is not the commit this checkout is at now; the window's server checks again when it starts`,
+      `update: last looked ${ago(entry.lookedAtNs)} at ${entry.headVersion === null ? short(entry.head) : `${entry.headVersion} (${short(entry.head)})`}, which is not the commit this checkout is at now; the window's server checks again when it starts`,
     );
     return;
   }
@@ -843,7 +843,7 @@ async function checkKeepers(view: WindowView, report: Report): Promise<void> {
       const program =
         keeper === undefined
           ? ''
-          : `, keeper version ${keeper.version}, its program ${keeper.started ? 'started' : 'not started yet'}`;
+          : `, keeper version ${keeper.version}${keeper.shell === true ? ", a session's shell" : ''}, its program ${keeper.started ? 'started' : 'not started yet'}`;
       const terminal = shown.get(id);
       const known =
         terminal === undefined
