@@ -327,6 +327,8 @@ export async function startPages(
     seen?: PagesDeps['seen'];
     /** PagesDeps.update (F38). */
     update?: PagesDeps['update'];
+    /** PagesDeps.colours (issue #205). */
+    colours?: PagesDeps['colours'];
   } = {},
 ): Promise<PagesFixture> {
   const d = testDeck(t);
@@ -374,6 +376,7 @@ export async function startPages(
     ...(options.starting === undefined ? {} : { starting: options.starting }),
     ...(options.seen === undefined ? {} : { seen: options.seen }),
     ...(options.update === undefined ? {} : { update: options.update }),
+    ...(options.colours === undefined ? {} : { colours: options.colours }),
   });
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },

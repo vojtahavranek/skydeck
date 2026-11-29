@@ -1115,6 +1115,39 @@ describe('pages: messages', () => {
     ]);
   });
 
+  test('issue #205: `colours` is told each theme the hub is given, right after it (start, focus, theme)', async (t) => {
+    let f: Awaited<ReturnType<typeof startPages>> | null = null;
+    const told: { theme: unknown; hubCalls: number }[] = [];
+    const setThemes = (): unknown[] =>
+      (f?.hub.calls ?? []).flatMap((call) => (call.kind === 'setTheme' ? [call.theme] : []));
+    f = await startPages(t, {
+      colours: (theme) => {
+        told.push({ theme: { ...theme }, hubCalls: setThemes().length });
+      },
+    });
+    const a = await openPage(t, f, { focused: true, theme: { fg: '#111111', bg: '#222222' } });
+    const b = await openPage(t, f, { focused: false, theme: { fg: '#333333', bg: '#444444' } });
+    a.client.send({ t: 'theme', theme: { fg: '#d6d9de', bg: '#121417' } });
+    await roundTrip(a.client);
+    b.client.send({ t: 'theme', theme: { fg: '#555555', bg: '#666666' } });
+    await roundTrip(b.client);
+    b.client.send({ t: 'focus', focused: true, selected: null, area: { cols: 80, rows: 24 } });
+    await roundTrip(b.client);
+    b.client.send({ t: 'focus', focused: false, selected: null, area: { cols: 80, rows: 24 } });
+    await roundTrip(b.client);
+
+    assert.deepEqual(
+      told.map((one) => one.theme),
+      setThemes(),
+    );
+    assert.equal(told.length, 3, 'the start with focus, the theme of a, the focus of b');
+    assert.deepEqual(
+      told.map((one) => one.hubCalls),
+      [1, 2, 3],
+      'each after the hub was given it',
+    );
+  });
+
   test('follow-up F13: a page that never had focus changes no answer by its theme message until its focus; a theme of a wrong shape closes the connection (1008)', async (t) => {
     const f = await startPages(t);
     const a = await openPage(t, f, { focused: false, theme: { fg: '#111111', bg: '#222222' } });

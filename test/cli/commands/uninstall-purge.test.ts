@@ -69,6 +69,9 @@ function everythingSkydeckWrites(d: TestPlatform): void {
     'update.log',
     'update.log.1',
     '.update.log.1.tmp',
+    // Issue #205: the window's light or dark, and the temporary of its write.
+    'theme',
+    '.theme.0123456789ab.tmp',
   ]) {
     writeFileSync(join(places.stateDir, name), '');
   }

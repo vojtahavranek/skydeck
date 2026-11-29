@@ -194,6 +194,20 @@ describe('uninstall', () => {
     assert.equal(readFileSync(backupOf(d), 'utf8'), '{"model":"opus"}');
   });
 
+  test("without --purge the window's light or dark stays, as the state folder's other files", async (t) => {
+    const d = testPlatform(t);
+    await installed(d, null);
+    const theme = join(d.places.stateDir, 'theme');
+    writeFileSync(theme, 'dark\n');
+    writeFileSync(d.places.hookLog, 'a line\n');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(theme, 'utf8'), 'dark\n');
+    assert.equal(readFileSync(d.places.hookLog, 'utf8'), 'a line\n');
+  });
+
   test('it creates nothing: state and configuration folders the user removed stay removed', async (t) => {
     const d = testPlatform(t);
     await installed(d, null);

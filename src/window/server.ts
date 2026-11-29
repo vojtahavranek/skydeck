@@ -92,6 +92,7 @@ import { createOpenOrder } from './open-order.ts';
 import { createParkedSlots } from './parked-slots.ts';
 import { createRestoreMemory } from './restore-memory.ts';
 import { createRegistry } from './terminals.ts';
+import { createThemeFile } from './theme-file.ts';
 import type { Registry } from './terminals.ts';
 import { createTick } from './tick.ts';
 import { createUpdates } from './updates.ts';
@@ -465,6 +466,15 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     } catch (error) {
       log(`server: keepers.log was not rotated (${failureKind(error)})`);
     }
+
+    // Issue #205 (S2 7.2): the window's light or dark for programs without a terminal, looked at
+    // and written (when it holds another word) at each report of the colours OSC 11 is answered
+    // from.
+    const themeFile = createThemeFile({
+      files: fs,
+      path: join(deck.places.stateDir, 'theme'),
+      log: quietLog,
+    });
 
     const serverId = Buffer.from(platform.randomBytes(SERVER_ID_BYTES)).toString('hex');
     let boundPort = 0;
@@ -987,6 +997,9 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       starting: () => !ready,
       seen: attending.seen,
       update: () => updates.payload(),
+      colours: (theme) => {
+        themeFile.report(theme);
+      },
     });
     created.onChange(() => {
       fillFreedNumbers('change'); // #189: a number this change freed goes to one that waits first
