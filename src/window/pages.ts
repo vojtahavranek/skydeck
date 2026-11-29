@@ -112,6 +112,9 @@ export interface PagesDeps {
   seen?: Pick<Seen, 'focus' | 'typed' | 'gone'>;
   /** F38: the check's state, sent to a page right after its `start`. Absent: none is sent. */
   update?: () => UpdatePayload;
+  /** Issue #205: told the colours with each `hub.setTheme`, after it (the theme file). Must not
+   *  throw. Absent: nobody is. */
+  colours?: (theme: ThemePayload) => void;
 }
 
 export interface Pages {
@@ -702,6 +705,12 @@ export function createPages(deps: PagesDeps): Pages {
     welcome(conn, serverProof(verdict.token, 'launch', sN, cN, conn.origin), key);
   };
 
+  /** The colours OSC 10 and 11 are answered from (S2 7.2), and the theme file's word (#205). */
+  const answerFrom = (theme: ThemePayload): void => {
+    hub.setTheme(theme);
+    deps.colours?.(theme);
+  };
+
   const onStart = (conn: Connection, parsed: Parsed): void => {
     if (!parsed.ok) {
       closeWith(conn, NO_HELLO, `start refused: ${parsed.kind}`);
@@ -719,7 +728,7 @@ export function createPages(deps: PagesDeps): Pages {
     open.add(conn);
     if (start.focused) {
       conn.focusedAt = ++focusOrder;
-      hub.setTheme(conn.theme);
+      answerFrom(conn.theme);
     }
     deps.seen?.focus(conn, start.focused, null);
     // F38: the check's state, so that the title bar's control shows on every page from its start.
@@ -755,7 +764,7 @@ export function createPages(deps: PagesDeps): Pages {
         conn.area = { cols: message.area.cols, rows: message.area.rows };
         if (message.focused) {
           conn.focusedAt = ++focusOrder;
-          if (conn.theme !== null) hub.setTheme(conn.theme);
+          if (conn.theme !== null) answerFrom(conn.theme);
         }
         deps.seen?.focus(conn, message.focused, message.selected, message.byPage === true);
         return;
@@ -764,7 +773,7 @@ export function createPages(deps: PagesDeps): Pages {
         // the hub answers OSC 10 / 11 from them at once while it is the page that had focus last
         // (S2 7.2), also when its window has lost the focus since.
         conn.theme = { fg: message.theme.fg, bg: message.theme.bg };
-        if (conn.focusedAt !== 0 && conn.focusedAt === focusOrder) hub.setTheme(conn.theme);
+        if (conn.focusedAt !== 0 && conn.focusedAt === focusOrder) answerFrom(conn.theme);
         return;
       case 'attach':
         onAttach(conn, message.term, message.cols, message.rows);

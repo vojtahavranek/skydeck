@@ -504,7 +504,7 @@ global config file that is a symbolic link is never written.
 | Name | Default | Holds |
 |---|---|---|
 | `dataDir` | `${XDG_DATA_HOME:-~/.local/share}/skydeck` | `skydeck.db` and its copies from before its upgrades ("Going back"), the links `node` and `skydeck-hook`. |
-| `stateDir` | `${XDG_STATE_HOME:-~/.local/state}/skydeck` | `spool/`, `hook.log`, `locks/` (unused), a note while it is being edited, and `note-<session id>.md` after an editor that failed having changed it (`editor exited <n>; your text is in <path>`). |
+| `stateDir` | `${XDG_STATE_HOME:-~/.local/state}/skydeck` | `spool/`, `hook.log`, `locks/` (unused), a note while it is being edited, and `note-<session id>.md` after an editor that failed having changed it (`editor exited <n>; your text is in <path>`). With the window also its logs and `theme`, the window's light or dark ("Colours"). |
 | `configDir` | `${XDG_CONFIG_HOME:-~/.config}/skydeck` | `config.json`. |
 | `claudeHome` | the key `claudeHome` of `config.json`, else `$CLAUDE_CONFIG_DIR`, else `~/.claude` | Claude Code's own files, including the settings file and the backups. |
 | Claude Code's global config file | `~/.claude.json`, beside the default `claudeHome`; `<claudeHome>/.claude.json` when `config.json` or `CLAUDE_CONFIG_DIR` names `claudeHome` (a `claudeHome` in `config.json` that is the default `~/.claude` written out still means `~/.claude.json`, unless `CLAUDE_CONFIG_DIR` names that same `~/.claude`: then `~/.claude/.claude.json`) | Claude Code's global settings, among them `leftArrowOpensAgents` (the ← shortcut), which install offers to turn off and doctor reports. Claude Code keeps the file in the home directory, and inside `CLAUDE_CONFIG_DIR` when that is set; a `claudeHome` in `config.json` stands for the `CLAUDE_CONFIG_DIR` your sessions run with. |
@@ -2135,6 +2135,23 @@ in `config.json`).
 light or dark theme to match the window's. A Claude Code that runs does not follow a later change
 of the window between light and dark: after one, start or resume the session again.
 
+**The window's light or dark, for a status line.** A status line or a script runs without a
+terminal to ask, so it cannot tell whether the window is light or dark. The window writes it into
+a file instead, `~/.local/state/skydeck/theme` (`$XDG_STATE_HOME/skydeck/theme` when you set
+`XDG_STATE_HOME`): one word, `light` or `dark`, and a newline. It follows the window that had the
+focus last, as you change Mode or Colour theme, and as Windows changes between light and dark
+while Mode is Auto. While no window is open, the file keeps the last word the window wrote; until a
+window has been open once there is no file. In a status line script, for black text on a light
+window and white on a dark one (`printf '\033[%sm…' "$colour"`):
+
+```sh
+theme=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/skydeck/theme" 2>/dev/null || echo dark)
+if [ "$theme" = light ]; then colour=30; else colour=37; fi
+```
+
+The place of the file and its two words are what you can rely on; nothing else about it is
+promised.
+
 ### Known limits of stage A
 
 - **A second window** could open when `skydeck window` started a server while an old window was
@@ -2922,8 +2939,9 @@ agents"), or set `leftArrowOpensAgents` to `true` in `~/.claude.json` (or remove
 your sessions again. The backup install made of that file stays, and is not named; it holds your
 account details, so remove it yourself when you no longer need it.
 
-The database, its copies (`skydeck.db.schema<V>-<time>`, "Going back"), the spool and
-`config.json` (with the window's copy of it, `config.json.skydeck-backup`) stay. Sessions that are running keep running: skydeck never stops a process by
+The database, its copies (`skydeck.db.schema<V>-<time>`, "Going back"), the spool, the window's
+logs and `theme` file and `config.json` (with the window's copy of it,
+`config.json.skydeck-backup`) stay. Sessions that are running keep running: skydeck never stops a process by
 itself.
 `uninstall` creates nothing, except that one backup when it needs it (and, when it is the first
 command to open a database an update upgrades, the copy kept before the upgrade).
@@ -2934,7 +2952,7 @@ skydeck uninstall --purge
 
 does the same and then removes the data, state and configuration folders (`<dataDir>`, `<stateDir>`,
 `<configDir>`): from each only what skydeck writes there — the database and its copies, the spool, `hook.log`,
-`config.json` and its copy, the window's logs and runtime folder, a link inside them that `uninstall` left alone —
+`config.json` and its copy, the window's logs, its `theme` file and runtime folder, a link inside them that `uninstall` left alone —
 and then the folder. It cannot be undone. A folder that holds anything else (a file of yours, an
 editor's backup), is a symbolic link, is another user's or cannot be read is left alone, whole; the
 others are still purged, and the last line says which folder stayed and why (`skydeck is
@@ -2973,6 +2991,7 @@ kept the backup /home/you/.claude/settings.json.skydeck-backup-20261113T090105Z
 | The compile cache | `~/.cache/skydeck/compile-cache` (see "Environment variables") |
 | The window's server and keepers: their own diagnostics, never conversation content | `<stateDir>/server.log`, `<stateDir>/keepers.log` (at 1 MiB copied to `.1` and emptied) |
 | What an update started from the window printed (`Update now`) | `<stateDir>/update.log` (at 1 MiB copied to `.1` and emptied) |
+| The window's light or dark, for a status line or a script ("Colours") | `<stateDir>/theme` |
 | The window's sockets and `.pid` files (`server.json`, `server.sock`, `terms/`, the keep-alive's files, the `interop` link) | The runtime directory, which `skydeck doctor` names (see `XDG_RUNTIME_DIR` under "Environment variables") |
 | The window's Edge profile | The profile folder on Windows ("The profile folder"); Edge's, not skydeck's |
 | The window's xterm.js | `vendor/` in the checkout |

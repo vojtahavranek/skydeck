@@ -198,6 +198,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<runtimeDir>/interop` | A symbolic link to a live WSL interop socket (6.4). |
 | `<stateDir>/server.log`, `<stateDir>/keepers.log` | The server's and the keepers' own diagnostics, one line each, never conversation content, typed text or the secret (2); at 1 MiB a file is copied to `.1` and emptied in place (one older file is kept): not renamed, because the server's own stdout and stderr and each keeper's stderr hold these files open and go on writing into them. A line written between the copy and the emptying can be lost. |
 | `<stateDir>/update.log` | Follow-up F38: the log of an update started from the window (16.5, "Update now"): the server's line at the start, then the standard output and error of `skydeck update --from-window` and of the `skydeck window` it runs, appended (mode 600). Rotated as `server.log` is (`.1`, through `.update.log.1.tmp`), by the server's line at each start. What the page names when the server does not come back (6.3). |
+| `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Written whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename, only when its word changes; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
 | the store | Migration 2 (10.2) and the `kv` entries of 10.2. |
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
 
@@ -964,6 +965,24 @@ its terminal has then; before F13 the answer stayed the `start`'s until the page
 also after a change of the system's scheme. It does not answer XTVERSION in the first version (9.3).
 It never answers while it replays (7.3). The answers to a record's queries go to the keeper once
 that record has been applied.
+
+**The theme file** (issue #205). A status line or a script runs without a terminal, so it cannot
+ask for the background; the server writes the word for the colours it answers OSC 11 from into
+`<stateDir>/theme` (4.2), for any program to read: `light\n` or `dark\n`, nothing else. The word
+is taken only from a background that is exactly `#rrggbb` (the condition above): dark when its
+perceived brightness `(299 R + 587 G + 114 B) / 1000` is below 128, else light. The server reads
+the file once at its start; it writes it whenever the word of the colours it answers from now
+differs from the word last written — a page's first report after the start, a pick of Mode or
+Colour theme, the system's scheme while the page follows it, the focus moving to a page with other
+colours — and never for the same word, so a start with the same word writes nothing. No timer, no
+polling. The write is whole: a temporary file beside it, mode 600, then a rename over it, so a
+reader never sees it empty or half written. Until a page has reported usable colours, after the
+last window closes and after the server stops the file stays as it is: it holds the last known
+word. A write that fails (a read-only folder, a full disk) disturbs nothing: no page is told, no
+terminal touched; one line goes to `server.log` for a run of failures (`theme: <path> was not
+written (<kind>)`), and the next report of a new word tries again (principle 3). The guide promises
+the file's place and its two words, nothing else. The page and the protocol are unchanged: the
+word comes from what the page already reports.
 
 The serialise addon does not restore everything (section 21). The server adds what it misses at
 the end of every snapshot, from state it tracks with parser hooks that follow xterm.js 6.0.0's own
@@ -2036,7 +2055,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `detach` | `term` | Stop it. |
 | `input` | `term`, `data` | Typed text (UTF-8) for the terminal; `binary: true` when `data` is a byte string from xterm.js's binary channel (mouse reports). Makes this page the size owner. |
 | `resize` | `term`, `cols`, `rows` | The page's fitted size (8.2.6). |
-| `theme` | `theme` (`fg`, `bg`: each a text, checked exactly as `start.theme`, 8.2.2) | From follow-up F13: the page's colours changed while it is open — a pick of Mode or Colour theme in the settings screen's Appearance (from follow-up F39; before it the title bar's two switches), the same choice made in another window of the profile, or the system's scheme while the page follows it (12.1). The server keeps them for the page's next `focus`, and answers OSC 10 and 11 from them at once while the page is the one that had focus last (7.2). |
+| `theme` | `theme` (`fg`, `bg`: each a text, checked exactly as `start.theme`, 8.2.2) | From follow-up F13: the page's colours changed while it is open — a pick of Mode or Colour theme in the settings screen's Appearance (from follow-up F39; before it the title bar's two switches), the same choice made in another window of the profile, or the system's scheme while the page follows it (12.1). The server keeps them for the page's next `focus`, and answers OSC 10 and 11 from them at once while the page is the one that had focus last (7.2); from issue #205 their word goes to the theme file then (7.2). |
 | `act` | `id`, `kind`, and the fields of the next table | An action (11, 12). The server answers `result` with the same `id`. |
 
 | `act` kind | Fields | Effect |
@@ -6107,7 +6126,8 @@ directories (design 8; ruled by the plan owner, purge-care). The list of what a 
 holds is `RUNTIME_DIR` in `src/cli/purge.ts`. What `<stateDir>` may hold is that file's
 `stateDirSpec`: from follow-up F38 the update's log (4.2) is among it — `update.log`, `update.log.1`
 and `.update.log.1.tmp` go as the server's logs do; any other name (`update.log.2`) is not
-skydeck's and leaves the directory alone.
+skydeck's and leaves the directory alone. From issue #205 the theme file (4.2), `theme`, and the
+temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too.
 
 ### 16.3 Doctor
 

@@ -362,6 +362,8 @@ export async function startTestServer(
 
 export interface PageOptions {
   focused?: boolean;
+  /** The colours of `start` (default `#ffffff` on `#000000`). */
+  theme?: { fg: string; bg: string };
   /** Sends this view after `start` (default: the empty view); null sends none. */
   view?: Partial<Omit<ViewMessage, 't'>> | null;
 }
@@ -518,7 +520,7 @@ export async function connectTestPage(
       assetVersion: welcome.assetVersion,
       windowId: id,
       focused: options.focused ?? true,
-      theme: { fg: '#ffffff', bg: '#000000' },
+      theme: options.theme ?? { fg: '#ffffff', bg: '#000000' },
     }),
   );
   const emptyView = { filter: '', unfolded: [], showDone: false, selected: null };
