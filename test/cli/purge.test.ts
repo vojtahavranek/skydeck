@@ -100,6 +100,9 @@ const EVERYTHING: Record<string, { spec: Spec; entries: Record<string, Maker> }>
       'update.log': file('update.log'),
       'update.log.1': file('update.log.1'),
       '.update.log.1.tmp': file('.update.log.1.tmp'),
+      // Issue #205: the window's light or dark, and the temporary of its write.
+      theme: file('theme'),
+      '.theme.<hex>.tmp': file('.theme.0123456789ab.tmp'),
       'run-<store id>/server.json': file(`run-${STORE_ID}/server.json`),
       'run-<store id>/terms/<id>.sock': socket(`run-${STORE_ID}/terms/aaaaaaaaaaaa.sock`),
     },
@@ -196,6 +199,34 @@ describe("purgeDir: the update's log (F38)", () => {
       writeFileSync(join(clean, name), '');
     }
     assert.deepEqual(purgeDir(again, clean, stateDirSpec(STORE_ID)), { kind: 'removed' });
+  });
+});
+
+describe("purgeDir: the window's light or dark (issue #205)", () => {
+  test('theme and .theme.<hex>.tmp go; a folder named theme, theme.1 or another temporary is not skydeck’s: left alone', (t) => {
+    const { platform, root } = platformOf(t);
+    const clean = join(root, 'state');
+    mkdirSync(clean);
+    writeFileSync(join(clean, 'theme'), 'dark\n');
+    writeFileSync(join(clean, '.theme.0123456789ab.tmp'), 'light\n');
+    assert.deepEqual(purgeDir(platform, clean, stateDirSpec(STORE_ID)), { kind: 'removed' });
+    assert.equal(existsSync(clean), false);
+
+    for (const [name, isDir] of [
+      ['theme.1', false],
+      ['.theme.tmp', false],
+      ['.theme.0123456789AB.tmp', false],
+      ['theme', true],
+    ] as const) {
+      const { platform: again, root: other } = platformOf(t);
+      const dir = join(other, 'state');
+      mkdirSync(dir);
+      if (isDir) mkdirSync(join(dir, name));
+      else writeFileSync(join(dir, name), 'dark\n');
+      const purged = purgeDir(again, dir, stateDirSpec(STORE_ID));
+      assert.equal(purged.kind, 'left', name);
+      assert.ok(existsSync(join(dir, name)), name);
+    }
   });
 });
 
