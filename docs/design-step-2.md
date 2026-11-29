@@ -3280,15 +3280,16 @@ equal declaration by declaration. Check W34.
 scheme has themes of its own, as Windows Terminal's light and dark colour schemes do: the default —
 skydeck's colours, as above — and Iris in both, after Windows Terminal's T3 Iris Light and Dark (the
 light one's lavender stronger); Pleiades in dark only, after VS Code's Andromeda theme (Eliver Lara,
-MIT). Appearance's `Colour theme`, under `Mode`, shows the theme of the scheme the page shows now
-and offers that scheme's themes (`Default`, `Iris`, and in dark `Pleiades`); a pick applies it and
+MIT); Fomalhaut in both, an original palette, calm autumn hues: a sage accent on stone and linen
+in light, on warm charcoal in dark. Appearance's `Colour theme`, under `Mode`, shows the theme of the scheme the page shows now
+and offers that scheme's themes (`Default`, `Iris`, in dark `Pleiades`, and `Fomalhaut`); a pick applies it and
 leaves the other scheme's as it is (its hint: `Light and dark each keep their own.`); it follows
 the scheme shown when `Mode` or the system changes it. A theme changes the page's neutral
 colours — the backgrounds, lines, text, the selection, the accent and the text on it (`--on-accent`)
 — and the terminal's: background, text, cursor, the sixteen colours, the selection. The attention
 marks, the waiting and crash colours and the chips' tints stay the scheme's, and every contrast the
 unit tests hold for the default holds for each theme (they read the schemes through
-`test/web/colour-schemes.ts`). In both themes of Iris, and in Pleiades, the list is a little
+`test/web/colour-schemes.ts`). In both themes of Iris, in Fomalhaut and in Pleiades, the list is a little
 brighter than the terminal. The choice is the page's, as the scheme's is: one key of its
 `localStorage` per scheme (`skydeck-palette-light`, `skydeck-palette-dark`: the theme's name, none
 for the default), put on `<html data-palette-light>` and `<html data-palette-dark>` by
