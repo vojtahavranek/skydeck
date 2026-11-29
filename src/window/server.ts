@@ -467,8 +467,9 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log(`server: keepers.log was not rotated (${failureKind(error)})`);
     }
 
-    // Issue #205 (S2 7.2): the window's light or dark for programs without a terminal; the file's
-    // word is read once, here, and written when the page that had focus last brings another.
+    // Issue #205 (S2 7.2): the window's light or dark for programs without a terminal, looked at
+    // and written (when it holds another word) at each report of the colours OSC 11 is answered
+    // from.
     const themeFile = createThemeFile({
       files: fs,
       path: join(deck.places.stateDir, 'theme'),

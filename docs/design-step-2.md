@@ -198,7 +198,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<runtimeDir>/interop` | A symbolic link to a live WSL interop socket (6.4). |
 | `<stateDir>/server.log`, `<stateDir>/keepers.log` | The server's and the keepers' own diagnostics, one line each, never conversation content, typed text or the secret (2); at 1 MiB a file is copied to `.1` and emptied in place (one older file is kept): not renamed, because the server's own stdout and stderr and each keeper's stderr hold these files open and go on writing into them. A line written between the copy and the emptying can be lost. |
 | `<stateDir>/update.log` | Follow-up F38: the log of an update started from the window (16.5, "Update now"): the server's line at the start, then the standard output and error of `skydeck update --from-window` and of the `skydeck window` it runs, appended (mode 600). Rotated as `server.log` is (`.1`, through `.update.log.1.tmp`), by the server's line at each start. What the page names when the server does not come back (6.3). |
-| `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Written whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename, only when its word changes; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
+| `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Looked at with each report of the page's colours and written when it does not hold their word (two servers sharing the state folder: the latest report wins), whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename; a symbolic link there is replaced by the regular file, never followed; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
 | the store | Migration 2 (10.2) and the `kv` entries of 10.2. |
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
 
@@ -970,17 +970,22 @@ that record has been applied.
 ask for the background; the server writes the word for the colours it answers OSC 11 from into
 `<stateDir>/theme` (4.2), for any program to read: `light\n` or `dark\n`, nothing else. The word
 is taken only from a background that is exactly `#rrggbb` (the condition above): dark when its
-perceived brightness `(299 R + 587 G + 114 B) / 1000` is below 128, else light. The server reads
-the file once at its start; it writes it whenever the word of the colours it answers from now
-differs from the word last written — a page's first report after the start, a pick of Mode or
-Colour theme, the system's scheme while the page follows it, the focus moving to a page with other
-colours — and never for the same word, so a start with the same word writes nothing. No timer, no
-polling. The write is whole: a temporary file beside it, mode 600, then a rename over it, so a
-reader never sees it empty or half written. Until a page has reported usable colours, after the
+perceived brightness `(299 R + 587 G + 114 B) / 1000` is below 128, else light. With each report
+of such colours — a page's first after the start, a pick of Mode or Colour theme, the system's
+scheme while the page follows it, the focus moving to a page with other colours — the server looks
+at the file and writes it when it does not hold exactly that word and a newline: never for the
+word it holds, so a start with the same word writes nothing, and nothing is read or written before
+a page reports. It remembers nothing between reports, so a hand edit or a removal is put right by
+the next report, and two servers that share the state folder (two stores) each write the word of
+their own window that had focus last: the latest report wins. No timer, no polling. Only a
+regular file is read (`lstat` first): anything else at the path has no word, so a symbolic link
+or a named pipe there (whose read would never return) is replaced by the regular file, never
+followed, and a folder makes the write fail. The write is whole: a temporary file beside it, mode
+600, then a rename over it, so a reader never sees it empty or half written. Until a page has reported usable colours, after the
 last window closes and after the server stops the file stays as it is: it holds the last known
 word. A write that fails (a read-only folder, a full disk) disturbs nothing: no page is told, no
 terminal touched; one line goes to `server.log` for a run of failures (`theme: <path> was not
-written (<kind>)`), and the next report of a new word tries again (principle 3). The guide promises
+written (<kind>)`), and the next report tries again (principle 3). The guide promises
 the file's place and its two words, nothing else. The page and the protocol are unchanged: the
 word comes from what the page already reports.
 

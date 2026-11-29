@@ -2149,6 +2149,9 @@ theme=$(cat "${XDG_STATE_HOME:-$HOME/.local/state}/skydeck/theme" 2>/dev/null ||
 if [ "$theme" = light ]; then colour=30; else colour=37; fi
 ```
 
+The word is about skydeck's window, not about the terminal a session runs in: the status line of a
+session started in another terminal still reads the window's last word.
+
 The place of the file and its two words are what you can rely on; nothing else about it is
 promised.
 

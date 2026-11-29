@@ -9,11 +9,16 @@
  * leaves the file as it is, and so does a server with no page yet: the file holds the last known
  * word, also while no window is open.
  *
- * The file is written only when the word differs from the one written last (read from the file
- * once, when the server starts), whole: a temporary file beside it, mode 600, then a rename over it.
- * A write that fails changes nothing else: it is logged once (one line for a run of failures, the
- * next after a write that worked), and the next report of a word other than the last written tries
- * again. Nothing here throws.
+ * At each report of a usable colour the file is looked at, and written when it does not hold
+ * exactly that word and a newline — whoever changed it since (a hand edit, a removal, another
+ * server on the same state folder: each writes the word of its own window, the latest report
+ * wins). Nothing is remembered between reports, and nothing is read at the start. Only a regular
+ * file is read (`lstat` first): anything else at the path — a symbolic link, a named pipe, whose
+ * read would never return, a folder — has no word, so the write is tried, and replaces a link or a
+ * pipe with the regular file (a folder makes it fail). The write is whole: a temporary file beside
+ * it, mode 600, then a rename over it. A write that fails changes nothing else: one line is logged
+ * for a run of failures (the next after a write that worked), and the next report tries again.
+ * Nothing here throws.
  */
 import type { Files } from '../platform/types.ts';
 import { failureKind } from './auth.ts';
@@ -33,7 +38,8 @@ export function themeWordOf(bg: string): ThemeWord | null {
 }
 
 export interface ThemeFile {
-  /** The colours the server answers OSC 10 and 11 from now; writes the file when its word is new. */
+  /** The colours the server answers OSC 10 and 11 from now; writes their word when the file does
+   *  not hold it. */
   report(theme: ThemePayload): void;
 }
 
@@ -45,21 +51,20 @@ export interface ThemeFileDeps {
   log: (line: string) => void;
 }
 
-/** Reads the file once, now: the word it holds is the one written last. */
 export function createThemeFile(deps: ThemeFileDeps): ThemeFile {
   const { files, path, log } = deps;
-  let written: ThemeWord | null = readWord(files, path);
   let failing = false;
   return {
     report(theme) {
       const word = themeWordOf(theme.bg);
-      if (word === null || word === written) return;
+      if (word === null) return;
+      const text = `${word}\n`;
+      if (holds(files, path, text)) return;
       let temp: string | null = null;
       try {
-        temp = files.createTempBeside(path, `${word}\n`, MODE);
+        temp = files.createTempBeside(path, text, MODE);
         files.rename(temp, path);
         temp = null;
-        written = word;
         failing = false;
       } catch (error) {
         if (!failing) log(`theme: ${path} was not written (${failureKind(error)})`);
@@ -77,13 +82,13 @@ export function createThemeFile(deps: ThemeFileDeps): ThemeFile {
   };
 }
 
-function readWord(files: Files, path: string): ThemeWord | null {
+/** Whether `path` is a regular file that holds exactly `text`; false when it cannot be told. */
+function holds(files: Files, path: string, text: string): boolean {
   try {
-    const text = files.readText(path);
-    if (text === 'light\n') return 'light';
-    if (text === 'dark\n') return 'dark';
-    return null;
+    const info = files.lstat(path);
+    if (info?.kind !== 'file' || info.size !== text.length) return false;
+    return files.readText(path) === text;
   } catch {
-    return null; // Not readable: the first word is written (or that fails, and is logged).
+    return false; // Not readable: the write is tried (and a failure logged).
   }
 }
