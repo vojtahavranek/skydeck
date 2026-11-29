@@ -3786,7 +3786,9 @@ zone; the shell's panel is the one under the session's terminal).
    new size; `stty size` in the shell names the rows and columns its panel shows. Press F5 with
    `Focus: list` (a reload): the panel is hidden, the dot shows; Ctrl+Shift+S shows it at the
    dragged height with its screen. Double-click the bar: a third again. Make the window low (drag
-   its lower edge up) until both do not fit: the shell takes the whole area; higher again, both.
+   its lower edge up) until both do not fit: the shell takes the whole area; higher again, both (also by Win+↑
+   on the window: the keyboard goes back to the session's terminal, whatever Windows does with the
+   key).
 5. **A program that asks.** In the shell, an `ssh` to a host you use that asks for a password or a
    passphrase (or `python3 -c 'import getpass; print(len(getpass.getpass()))'`). Expected: the
    question shows, what you type is not echoed, Enter answers it (or Ctrl+C ends it), and Ctrl+C

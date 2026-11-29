@@ -778,6 +778,20 @@ test('issue #199: the keyboard when the area gets too low and high again, the si
   }
 
   await t.test(
+    "a key pressed with the Windows key held (Win+↑) while the area is too low is no use of the shell: high again, the keyboard is back in the session's terminal",
+    async (t) => {
+      const l = await lowFromSession(t);
+      const { page } = l;
+      await page.keyboard.press('Meta+ArrowUp');
+      assert.equal(await keyboard(page), 'shell');
+
+      await goHigh(page);
+      await untilKeyboard(page, 'terminal');
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
     "a chord the window takes for itself while the area is too low (the key help, Ctrl+Shift+H, shown and closed again) is no use of the shell: high again, the keyboard is back in the session's terminal",
     async (t) => {
       const l = await lowFromSession(t);
