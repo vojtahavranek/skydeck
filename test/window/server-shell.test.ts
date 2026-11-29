@@ -347,7 +347,15 @@ describe('act shell through the server (issue #199, S2 7.10)', () => {
       shellEnvironment(serverEnv, { cwd: w.dir, interop: null }),
       "the server's environment, cleaned",
     );
-    assert.deepEqual(spec['env'], session['env'], "what the session terminal's program got");
+    // S2 7.4: FORCE_HYPERLINK is set for Claude Code alone (`window.webAddresses`, "links" here).
+    const { FORCE_HYPERLINK: forced, ...shared } = session['env'] as Record<string, string>;
+    assert.equal(forced, '1', "the session terminal's program has FORCE_HYPERLINK");
+    assert.equal(serverEnv['FORCE_HYPERLINK'], undefined, "the server's environment has none");
+    assert.deepEqual(
+      spec['env'],
+      shared,
+      "what the session terminal's program got, without FORCE_HYPERLINK",
+    );
     const screen = await attached(w.page, id);
     await until(() => prompts(screen()) >= 1, 'the prompt');
     assert.equal(
