@@ -111,7 +111,7 @@ describe('the theme file (issue #205)', () => {
     a.send({ t: 'theme', theme: LIGHT_IRIS });
     a.send({ t: 'focus', focused: true, selected: null, area: AREA });
     await handled(a);
-    assert.equal(w.calls.length, 2, 'no write for the word written last');
+    assert.equal(w.calls.length, 2, 'no write for the word the file holds');
 
     // A page that does not have focus: its colours are kept for its focus, the file stays.
     b.send({ t: 'theme', theme: { fg: '#ffffff', bg: '#1d1929' } });
@@ -214,7 +214,7 @@ describe('the theme file (issue #205)', () => {
     page.send({ t: 'theme', theme: DARK });
     await handled(page);
     assert.equal(content(w.path), null, 'nothing written');
-    assert.equal(w.calls.length, 4, 'each new word tried: the start, then three');
+    assert.equal(w.calls.length, 4, 'each report tried: the start, then three');
     const lines = test.logs().filter((line) => line.includes('theme: '));
     assert.equal(lines.length, 1, lines.join('\n'));
     assert.match(lines[0] ?? '', / theme: .*\/theme was not written \(Error \(ENOSPC\)\)$/);

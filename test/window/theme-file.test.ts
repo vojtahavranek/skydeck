@@ -38,8 +38,8 @@ interface Place {
   lines: string[];
   /** `at`: while set, `createTempBeside` (or `rename`) throws an EROFS error; `remove`: while
    *  true, removing throws too. */
-  fail: { at: 'temp' | 'rename' | null; remove: boolean };
-  /** While true, the path looks like a named pipe (`lstat` says `other`). */
+  fail: { at: 'temp' | 'rename' | null; remove: boolean; look: 'lstat' | 'read' | null };
+  /** While true, the path looks like a named pipe (`lstat` says `other`, of `light\n`'s size). */
   pipe: { on: boolean };
 }
 
@@ -56,20 +56,24 @@ function place(t: TestContext): Place {
   const path = join(dir, 'theme');
   const calls: Call[] = [];
   const looks: string[] = [];
-  const fail: Place['fail'] = { at: null, remove: false };
+  const fail: Place['fail'] = { at: null, remove: false, look: null };
   const pipe = { on: false };
   const erofs = (): Error => Object.assign(new Error('read-only file system'), { code: 'EROFS' });
+  const eacces = (): Error => Object.assign(new Error('permission denied'), { code: 'EACCES' });
   const files: Files = {
     ...real,
     lstat(at) {
       if (at === path) looks.push('lstat');
+      if (at === path && fail.look === 'lstat') throw eacces();
       if (at === path && pipe.on) {
-        return { size: 0, mtimeNs: 0n, kind: 'other', mode: 0o600, uid: 0, ino: 1n };
+        // The size of the word it is tested with, so that only the kind tells it from the file.
+        return { size: 'light\n'.length, mtimeNs: 0n, kind: 'other', mode: 0o600, uid: 0, ino: 1n };
       }
       return real.lstat(at);
     },
     readText(at) {
       if (at === path) looks.push('readText');
+      if (at === path && fail.look === 'read') throw eacces();
       if (at === path && (pipe.on || real.lstat(at)?.kind !== 'file')) {
         throw new Error(`readText of ${at}, which is no regular file: it could block`);
       }
@@ -218,6 +222,34 @@ describe('the theme file', () => {
       writeFileSync(p.path, text);
       themeFileOf(p).report(DARK);
       assert.equal(readFileSync(p.path, 'utf8'), 'dark\n');
+      // Only a file of the word's size is read; the others are told by `lstat` alone.
+      assert.deepEqual(
+        p.looks,
+        text.length === 'dark\n'.length ? ['lstat', 'readText'] : ['lstat'],
+      );
+    });
+  }
+
+  for (const look of ['lstat', 'read'] as const) {
+    test(`a look that fails (${look === 'lstat' ? '`lstat`' : 'the read of a regular file of the right size'}, EACCES) throws nothing: the write is tried`, (t) => {
+      const p = place(t);
+      writeFileSync(p.path, look === 'read' ? 'dark\n' : 'light\n');
+      p.fail.look = look;
+      const file = themeFileOf(p);
+      assert.doesNotThrow(() => {
+        file.report(DARK);
+      });
+      assert.deepEqual(
+        p.looks,
+        look === 'lstat' ? ['lstat'] : ['lstat', 'readText'],
+        'the look that failed',
+      );
+      assert.deepEqual(
+        p.calls.map((call) => call.kind),
+        ['createTempBeside', 'rename'],
+      );
+      assert.equal(readFileSync(p.path, 'utf8'), 'dark\n');
+      assert.deepEqual(p.lines, []);
     });
   }
 
