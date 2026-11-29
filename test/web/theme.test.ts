@@ -399,3 +399,60 @@ describe('one set of dark values (H4): the media block and its twin', () => {
     assert.ok(declarations(dark).includes('color-scheme: dark'));
   });
 });
+
+describe('Fomalhaut’s colours (light only, an original palette)', () => {
+  /** The declarations of a sheet's Fomalhaut rule, name to value. */
+  const fomalhaut = (name: string): Record<string, string> => {
+    const rule = /:root\[data-palette-light='fomalhaut'\]\s*\{([^}]*)\}/.exec(uncommented(name));
+    return Object.fromEntries(
+      declarations(rule?.[1] ?? '').map((one) => {
+        const [prop = '', value = ''] = one.split(/:\s*/);
+        return [prop.trim(), value.trim()];
+      }),
+    );
+  };
+
+  test('style.css: the page’s values, the planner’s --card-edge and --faint included', () => {
+    assert.deepEqual(fomalhaut('style.css'), {
+      '--bg': '#f1ede6',
+      '--panel': '#fbf9f5',
+      '--panel2': '#f6f2ec',
+      '--line': '#e6e0d6',
+      '--line2': '#d6cdc0',
+      '--edge': '#ece6dd',
+      '--card-edge': '#d3c8b8',
+      '--text': '#2f2a24',
+      '--dim': '#6b6156',
+      '--faint': '#958a7c',
+      '--sel': '#e3e9d9',
+      '--selline': '#6f8a57',
+      '--accent': '#5a7547',
+      '--kbd': '#ede8df',
+      '--term-bg': '#faf7f1',
+      '--term-fg': '#2f2a24',
+    });
+  });
+
+  test('terminal-view.css: the sixteen colours, the selection and the cursor; no --tv-overlay (the light default stays)', () => {
+    assert.deepEqual(fomalhaut('terminal-view.css'), {
+      '--tv-black': '#2f2a24',
+      '--tv-red': '#a8483a',
+      '--tv-green': '#5a7547',
+      '--tv-yellow': '#8f6b1f',
+      '--tv-blue': '#4a6782',
+      '--tv-magenta': '#85566f',
+      '--tv-cyan': '#44766f',
+      '--tv-white': '#7d7366',
+      '--tv-bright-black': '#6b6156',
+      '--tv-bright-red': '#b8613f',
+      '--tv-bright-green': '#6f8a57',
+      '--tv-bright-yellow': '#b07a2a',
+      '--tv-bright-blue': '#5f7f9c',
+      '--tv-bright-magenta': '#9c6a84',
+      '--tv-bright-cyan': '#5a8c84',
+      '--tv-bright-white': '#a2988a',
+      '--tv-selection': '#dfe6d3',
+      '--tv-cursor': '#b8613f',
+    });
+  });
+});
