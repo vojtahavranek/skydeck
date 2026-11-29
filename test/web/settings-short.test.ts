@@ -65,8 +65,10 @@ test('no label is a key name, and a hint is one short line', () => {
       (entry) => entry.label,
     ),
     // Copy on select: its group is the window's, whose list and header text it does not copy.
+    // Mode (issue #204): Claude Code's own colours follow it only with its /theme at Auto.
     // Web addresses in replies: a session already running keeps how it was started.
     [
+      'Mode',
       'Colour theme',
       'Web addresses in replies',
       'Ticket address',
