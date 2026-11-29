@@ -1004,9 +1004,11 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
       const schemes: [string, 'light' | 'dark', Record<string, string>][] = [
         ['light', 'light', {}],
         ['light iris', 'light', { paletteLight: 'iris' }],
+        ['light fomalhaut', 'light', { paletteLight: 'fomalhaut' }],
         ['dark', 'dark', {}],
         ['dark iris', 'dark', { paletteDark: 'iris' }],
         ['dark pleiades', 'dark', { paletteDark: 'pleiades' }],
+        ['dark fomalhaut', 'dark', { paletteDark: 'fomalhaut' }],
       ];
       const seen = new Set<string>();
       for (const [name, theme, palette] of schemes) {

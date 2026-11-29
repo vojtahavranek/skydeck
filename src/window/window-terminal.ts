@@ -24,6 +24,9 @@ export interface WindowTerminalDeps {
   serverEnv: Readonly<Record<string, string>>;
   coreSoft: string | null;
   interop(): string | null;
+  /** S2 7.4: whether a program is started with FORCE_HYPERLINK=1 (`window.webAddresses` is
+   *  "links"), asked at each start, so that a change in the settings applies to the next one. */
+  hyperlinks(): boolean;
   build: string;
   /** F44 (S2 11.2, 7.6): called right after `registry.spawn` was called, in the same synchronous
    *  step (the registry lists the terminal, with its slot, before its first await): the server's
@@ -145,7 +148,11 @@ export function windowTerminal(
       // The slot and the spawn without an await between them: the registry lists the terminal
       // (and so holds its slot) as soon as spawn is called. F44: a terminal of a parked session is
       // born with this slot too, and gives it up in the same step (`listed`).
-      const env = programEnvironment(deps.serverEnv, { cwd: spec.cwd, interop: deps.interop() });
+      const env = programEnvironment(deps.serverEnv, {
+        cwd: spec.cwd,
+        interop: deps.interop(),
+        hyperlinks: deps.hyperlinks(),
+      });
       const slot = hold === undefined ? registry.nextSlot() : hold.take(id);
       // Issue #199: the held terminal's shell belongs to this one from now on, read right after
       // `take` and written into this terminal's meta, so that a later server finds the tie.

@@ -79,6 +79,27 @@
   --tv-selection: #dccdf6;
   --tv-cursor: #6c47c9;
 }
+/* Fomalhaut: calm autumn hues, brick red, ochre, sage and slate, a terracotta cursor. */
+:root[data-palette-light='fomalhaut'] {
+  --tv-black: #2f2a24;
+  --tv-red: #a8483a;
+  --tv-green: #5a7547;
+  --tv-yellow: #8f6b1f;
+  --tv-blue: #4a6782;
+  --tv-magenta: #85566f;
+  --tv-cyan: #44766f;
+  --tv-white: #7d7366;
+  --tv-bright-black: #6b6156;
+  --tv-bright-red: #b8613f;
+  --tv-bright-green: #6f8a57;
+  --tv-bright-yellow: #b07a2a;
+  --tv-bright-blue: #5f7f9c;
+  --tv-bright-magenta: #9c6a84;
+  --tv-bright-cyan: #5a8c84;
+  --tv-bright-white: #a2988a;
+  --tv-selection: #dfe6d3;
+  --tv-cursor: #b8613f;
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --tv-black: #2e3436;
@@ -210,6 +231,51 @@
   --tv-selection: #3d4352;
   --tv-cursor: #ffe66d;
   --tv-overlay: rgba(35, 38, 46, 0.94);
+}
+/* Fomalhaut, dark: calm autumn hues on charcoal, a muted ochre cursor. */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette-dark='fomalhaut']:not([data-theme='light']) {
+    --tv-black: #39342e;
+    --tv-red: #c48372;
+    --tv-green: #99a883;
+    --tv-yellow: #c1a065;
+    --tv-blue: #8c9dae;
+    --tv-magenta: #af90a1;
+    --tv-cyan: #87a89f;
+    --tv-white: #c9c1b2;
+    --tv-bright-black: #92877a;
+    --tv-bright-red: #cd967c;
+    --tv-bright-green: #abb995;
+    --tv-bright-yellow: #ceb17c;
+    --tv-bright-blue: #a0b1c1;
+    --tv-bright-magenta: #bfa2b2;
+    --tv-bright-cyan: #9cb8b0;
+    --tv-bright-white: #e1dacd;
+    --tv-selection: #3c4435;
+    --tv-cursor: #c1a065;
+    --tv-overlay: rgba(45, 41, 37, 0.94);
+  }
+}
+:root[data-palette-dark='fomalhaut'][data-theme='dark'] {
+  --tv-black: #39342e;
+  --tv-red: #c48372;
+  --tv-green: #99a883;
+  --tv-yellow: #c1a065;
+  --tv-blue: #8c9dae;
+  --tv-magenta: #af90a1;
+  --tv-cyan: #87a89f;
+  --tv-white: #c9c1b2;
+  --tv-bright-black: #92877a;
+  --tv-bright-red: #cd967c;
+  --tv-bright-green: #abb995;
+  --tv-bright-yellow: #ceb17c;
+  --tv-bright-blue: #a0b1c1;
+  --tv-bright-magenta: #bfa2b2;
+  --tv-bright-cyan: #9cb8b0;
+  --tv-bright-white: #e1dacd;
+  --tv-selection: #3c4435;
+  --tv-cursor: #c1a065;
+  --tv-overlay: rgba(45, 41, 37, 0.94);
 }
 
 .terminal {
