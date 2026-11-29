@@ -2128,7 +2128,7 @@ in `config.json`).
 - **Mode**: `Auto`, `Light`, `Dark`: light or dark as Windows is (Auto), or always light or dark.
 - **Colour theme**: the colour theme of the light or dark the window shows now, for the list and
   the terminals alike. Light and dark each keep their own: light has Default, Iris and Fomalhaut, dark has
-  Default, Iris and Pleiades (after VS Code's Andromeda theme).
+  Default, Iris, Pleiades (after VS Code's Andromeda theme) and Fomalhaut.
 
 **Claude Code's own theme.** Claude Code draws parts of its screen in the colours of its own theme
 (`/theme`), whatever the window shows. Set it to **Auto (match terminal)**, so that it picks its

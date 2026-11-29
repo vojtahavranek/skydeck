@@ -50,7 +50,7 @@ export function themeWord(theme) {
  *  @type {Readonly<Record<Scheme, readonly Palette[]>>} */
 export const PALETTES = {
   light: ['default', 'iris', 'fomalhaut'],
-  dark: ['default', 'iris', 'pleiades'],
+  dark: ['default', 'iris', 'pleiades', 'fomalhaut'],
 };
 
 /** The key of each scheme's choice in the page's localStorage: the theme's name; absent for the

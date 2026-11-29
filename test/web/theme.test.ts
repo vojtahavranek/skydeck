@@ -90,10 +90,10 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     });
   });
 
-  test('the themes of each scheme, the default first: Iris in both, Fomalhaut in light only, Pleiades in dark only', () => {
+  test('the themes of each scheme, the default first: Iris and Fomalhaut in both, Pleiades in dark only', () => {
     assert.deepEqual(PALETTES, {
       light: ['default', 'iris', 'fomalhaut'],
-      dark: ['default', 'iris', 'pleiades'],
+      dark: ['default', 'iris', 'pleiades', 'fomalhaut'],
     });
   });
 
@@ -101,7 +101,7 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     assert.equal(paletteOf('light', 'iris'), 'iris');
     assert.equal(paletteOf('dark', 'iris'), 'iris');
     assert.equal(paletteOf('light', 'fomalhaut'), 'fomalhaut');
-    assert.equal(paletteOf('dark', 'fomalhaut'), 'default', 'Fomalhaut has no dark colours');
+    assert.equal(paletteOf('dark', 'fomalhaut'), 'fomalhaut');
     assert.equal(paletteOf('dark', 'pleiades'), 'pleiades');
     assert.equal(paletteOf('light', 'pleiades'), 'default', 'Pleiades has no light colours');
     for (const scheme of ['light', 'dark'] as const) {
@@ -188,7 +188,7 @@ describe('the choice before the first paint (web/theme-early.js)', () => {
     );
   });
 
-  test('a stored light `fomalhaut` is put on <html>; one stored under the dark key is left off', () => {
+  test('a stored `fomalhaut` is put on <html> under the key of each scheme it is stored under', () => {
     assert.deepEqual(early(holding(null, [], { [PALETTE_KEYS.light]: 'fomalhaut' })), {
       theme: null,
       light: 'fomalhaut',
@@ -197,8 +197,14 @@ describe('the choice before the first paint (web/theme-early.js)', () => {
     assert.deepEqual(early(holding(null, [], { [PALETTE_KEYS.dark]: 'fomalhaut' })), {
       theme: null,
       light: null,
-      dark: null,
+      dark: 'fomalhaut',
     });
+    assert.deepEqual(
+      early(
+        holding(null, [], { [PALETTE_KEYS.light]: 'fomalhaut', [PALETTE_KEYS.dark]: 'fomalhaut' }),
+      ),
+      { theme: null, light: 'fomalhaut', dark: 'fomalhaut' },
+    );
   });
 
   test('every value theme-text.js reads as the system’s leaves <html> without data-theme', () => {
@@ -400,15 +406,23 @@ describe('one set of dark values (H4): the media block and its twin', () => {
   });
 });
 
-describe('Fomalhaut’s colours (light only, an original palette)', () => {
-  /** The declarations of a sheet's Fomalhaut rule, name to value. */
-  const fomalhaut = (name: string): Record<string, string> => {
-    const rule = /:root\[data-palette-light='fomalhaut'\]\s*\{([^}]*)\}/.exec(uncommented(name));
-    return Object.fromEntries(
-      declarations(rule?.[1] ?? '').map((one) => {
+describe('Fomalhaut’s colours (an original palette, in both schemes)', () => {
+  /** The declarations of a rule's body, name to value. */
+  const named = (body: string): Record<string, string> =>
+    Object.fromEntries(
+      declarations(body).map((one) => {
         const [prop = '', value = ''] = one.split(/:\s*/);
         return [prop.trim(), value.trim()];
       }),
+    );
+  /** The declarations of a sheet's light Fomalhaut rule. */
+  const fomalhaut = (name: string): Record<string, string> =>
+    named(themeLight('fomalhaut').exec(uncommented(name))?.[1] ?? '');
+  /** The declarations of a sheet's dark Fomalhaut block and of its twin (one each, else none). */
+  const darkFomalhaut = (name: string): Record<string, string>[] => {
+    const css = uncommented(name);
+    return [themeDark('fomalhaut'), themeDarkTwin('fomalhaut')].map((rule) =>
+      [...css.matchAll(rule)].length === 1 ? named([...css.matchAll(rule)][0]?.[1] ?? '') : {},
     );
   };
 
@@ -454,5 +468,57 @@ describe('Fomalhaut’s colours (light only, an original palette)', () => {
       '--tv-selection': '#dfe6d3',
       '--tv-cursor': '#b8613f',
     });
+  });
+
+  test('style.css, dark: the block and its twin hold the same 17 values, --on-accent included', () => {
+    const values = {
+      '--bg': '#272420',
+      '--panel': '#2d2925',
+      '--panel2': '#312d28',
+      '--line': '#39342e',
+      '--line2': '#453f38',
+      '--edge': '#332f2a',
+      '--card-edge': '#524b42',
+      '--text': '#d3caba',
+      '--dim': '#ada396',
+      '--faint': '#7b7266',
+      '--sel': '#32382d',
+      '--selline': '#93a882',
+      '--accent': '#8ca079',
+      '--on-accent': '#272420',
+      '--kbd': '#3a352f',
+      '--term-bg': '#24211c',
+      '--term-fg': '#cec5b6',
+    };
+    const [block, twin] = darkFomalhaut('style.css');
+    assert.deepEqual(block, values);
+    assert.deepEqual(twin, values);
+  });
+
+  test('terminal-view.css, dark: the block and its twin hold the sixteen colours, the selection, the cursor and the overlay', () => {
+    const values = {
+      '--tv-black': '#39342e',
+      '--tv-red': '#c48372',
+      '--tv-green': '#99a883',
+      '--tv-yellow': '#c1a065',
+      '--tv-blue': '#8c9dae',
+      '--tv-magenta': '#af90a1',
+      '--tv-cyan': '#87a89f',
+      '--tv-white': '#c9c1b2',
+      '--tv-bright-black': '#92877a',
+      '--tv-bright-red': '#cd967c',
+      '--tv-bright-green': '#abb995',
+      '--tv-bright-yellow': '#ceb17c',
+      '--tv-bright-blue': '#a0b1c1',
+      '--tv-bright-magenta': '#bfa2b2',
+      '--tv-bright-cyan': '#9cb8b0',
+      '--tv-bright-white': '#e1dacd',
+      '--tv-selection': '#3c4435',
+      '--tv-cursor': '#c1a065',
+      '--tv-overlay': 'rgba(45, 41, 37, 0.94)',
+    };
+    const [block, twin] = darkFomalhaut('terminal-view.css');
+    assert.deepEqual(block, values);
+    assert.deepEqual(twin, values);
   });
 });

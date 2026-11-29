@@ -1566,6 +1566,7 @@ test('search and stacks in the list', async (t) => {
         ['dark', ''],
         ['dark', 'iris'],
         ['dark', 'pleiades'],
+        ['dark', 'fomalhaut'],
       ] as const) {
         await page.evaluate(
           ([scheme, palette]) => {

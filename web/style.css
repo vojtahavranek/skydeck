@@ -250,6 +250,47 @@
   --term-bg: #23262e;
   --term-fg: #d5ced9;
 }
+/* Fomalhaut, dark: the same calm autumn hues on a warm charcoal, a soft sage accent. */
+@media (prefers-color-scheme: dark) {
+  :root[data-palette-dark='fomalhaut']:not([data-theme='light']) {
+    --bg: #272420;
+    --panel: #2d2925;
+    --panel2: #312d28;
+    --line: #39342e;
+    --line2: #453f38;
+    --edge: #332f2a;
+    --card-edge: #524b42;
+    --text: #d3caba;
+    --dim: #ada396;
+    --faint: #7b7266;
+    --sel: #32382d;
+    --selline: #93a882;
+    --accent: #8ca079;
+    --on-accent: #272420;
+    --kbd: #3a352f;
+    --term-bg: #24211c;
+    --term-fg: #cec5b6;
+  }
+}
+:root[data-palette-dark='fomalhaut'][data-theme='dark'] {
+  --bg: #272420;
+  --panel: #2d2925;
+  --panel2: #312d28;
+  --line: #39342e;
+  --line2: #453f38;
+  --edge: #332f2a;
+  --card-edge: #524b42;
+  --text: #d3caba;
+  --dim: #ada396;
+  --faint: #7b7266;
+  --sel: #32382d;
+  --selline: #93a882;
+  --accent: #8ca079;
+  --on-accent: #272420;
+  --kbd: #3a352f;
+  --term-bg: #24211c;
+  --term-fg: #cec5b6;
+}
 
 * {
   box-sizing: border-box;
