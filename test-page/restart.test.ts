@@ -1004,6 +1004,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
       const schemes: [string, 'light' | 'dark', Record<string, string>][] = [
         ['light', 'light', {}],
         ['light iris', 'light', { paletteLight: 'iris' }],
+        ['light fomalhaut', 'light', { paletteLight: 'fomalhaut' }],
         ['dark', 'dark', {}],
         ['dark iris', 'dark', { paletteDark: 'iris' }],
         ['dark pleiades', 'dark', { paletteDark: 'pleiades' }],

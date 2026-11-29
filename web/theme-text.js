@@ -44,11 +44,14 @@ export function themeWord(theme) {
 /** The page's scheme: forced by the mode, else the system's.
  *  @typedef {'light' | 'dark'} Scheme */
 
-/** @typedef {'default' | 'iris' | 'pleiades'} Palette */
+/** @typedef {'default' | 'iris' | 'fomalhaut' | 'pleiades'} Palette */
 
 /** Each scheme's themes, in the order the screen offers them, the default first.
  *  @type {Readonly<Record<Scheme, readonly Palette[]>>} */
-export const PALETTES = { light: ['default', 'iris'], dark: ['default', 'iris', 'pleiades'] };
+export const PALETTES = {
+  light: ['default', 'iris', 'fomalhaut'],
+  dark: ['default', 'iris', 'pleiades'],
+};
 
 /** The key of each scheme's choice in the page's localStorage: the theme's name; absent for the
  *  default.
@@ -69,7 +72,12 @@ export function paletteOf(scheme, value) {
 }
 
 /** @type {Readonly<Record<Palette, string>>} */
-const PALETTE_WORDS = { default: 'Default', iris: 'Iris', pleiades: 'Pleiades' };
+const PALETTE_WORDS = {
+  default: 'Default',
+  iris: 'Iris',
+  fomalhaut: 'Fomalhaut',
+  pleiades: 'Pleiades',
+};
 
 /**
  * The theme's name.

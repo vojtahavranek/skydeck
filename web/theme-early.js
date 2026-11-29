@@ -14,7 +14,7 @@ try {
     document.documentElement.dataset.theme = stored;
   }
   // PALETTES of web/theme-text.js without the default, which is no attribute.
-  const palettes = { light: ['iris'], dark: ['iris', 'pleiades'] };
+  const palettes = { light: ['iris', 'fomalhaut'], dark: ['iris', 'pleiades'] };
   const light = localStorage.getItem('skydeck-palette-light');
   if (light !== null && palettes.light.includes(light)) {
     document.documentElement.dataset.paletteLight = light;

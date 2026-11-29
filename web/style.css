@@ -75,6 +75,26 @@
   --term-bg: #f6f2fd;
   --term-fg: #241523;
 }
+/* Fomalhaut: an original calm autumn palette, a sage accent on stone and linen, the list a little
+   brighter than the terminal. */
+:root[data-palette-light='fomalhaut'] {
+  --bg: #f1ede6;
+  --panel: #fbf9f5;
+  --panel2: #f6f2ec;
+  --line: #e6e0d6;
+  --line2: #d6cdc0;
+  --edge: #ece6dd;
+  --card-edge: #d3c8b8;
+  --text: #2f2a24;
+  --dim: #6b6156;
+  --faint: #958a7c;
+  --sel: #e3e9d9;
+  --selline: #6f8a57;
+  --accent: #5a7547;
+  --kbd: #ede8df;
+  --term-bg: #faf7f1;
+  --term-fg: #2f2a24;
+}
 /* The dark scheme: the system's while the page follows it, and forced dark (`<html
    data-theme="dark">`, Settings' Mode, follow-up F13 and F39) whatever the system says; forced
    light (`data-theme="light"`) keeps :root's. The two rules hold the same declarations in the same

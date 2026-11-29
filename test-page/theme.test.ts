@@ -511,6 +511,7 @@ async function nextPalette(page: Page): Promise<void> {
 
 /** The terminal's colours of each theme (style.css), as the page reports them. */
 const LIGHT_IRIS_COLOURS = { fg: '#241523', bg: '#f6f2fd' };
+const LIGHT_FOMALHAUT_COLOURS = { fg: '#2f2a24', bg: '#faf7f1' };
 const DARK_IRIS_COLOURS = { fg: '#fffaff', bg: '#1d1929' };
 
 test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (t) => {
@@ -1144,6 +1145,14 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await nextPalette(page);
       await showsPalette(page, 'light', 'iris', 'light, a pick');
       await keeps(page, 'iris', null, 'light, a pick');
+      await nextPalette(page);
+      await showsPalette(page, 'light', 'fomalhaut', 'light, two picks');
+      await keeps(page, 'fomalhaut', null, 'light, two picks');
+      await nextPalette(page);
+      await showsPalette(page, 'light', 'default', 'light, back to the default');
+      await keeps(page, null, null, 'light, back to the default');
+      await nextPalette(page); // Iris again, for the rest of the test
+      await showsPalette(page, 'light', 'iris', 'light, Iris again');
 
       await nextMode(page);
       await nextMode(page); // Dark, under a light system
@@ -1179,6 +1188,17 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await systemScheme(page, 'light');
       await nextPalette(page); // light Iris
       const lightIris = await computed(page);
+      await nextPalette(page); // light Fomalhaut
+      const lightFomalhaut = await computed(page);
+      await systemScheme(page, 'dark');
+      assert.deepEqual(
+        await computed(page),
+        dark,
+        'light Fomalhaut leaves the dark scheme as it is',
+      );
+      await systemScheme(page, 'light');
+      await nextPalette(page); // light default
+      await nextPalette(page); // light Iris again
       await systemScheme(page, 'dark');
       assert.deepEqual(await computed(page), dark, 'light Iris leaves the dark scheme as it is');
       await nextPalette(page); // dark Iris
@@ -1197,6 +1217,7 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       ];
       for (const [what, values, scheme] of [
         ['light Iris', lightIris, light],
+        ['light Fomalhaut', lightFomalhaut, light],
         ['dark Iris', darkIris, dark],
         ['Pleiades', pleiades, dark],
       ] as const) {
@@ -1263,6 +1284,24 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await untilShown(page, TERM_B);
       await untilRedrawn(page, TERM_B);
       assert.deepEqual(await termColours(page, TERM_B), iris, 'B, hidden at the pick, is Iris');
+      await clickRow(page, S1);
+      await untilShown(page, TERM_A);
+      const fromFomalhaut = d.sent.length;
+      await nextPalette(page); // light Fomalhaut
+      await until(
+        async () => (await termColours(page, TERM_A)).background !== iris.background,
+        'A repainted at the pick of Fomalhaut',
+      );
+      await untilRedrawn(page, TERM_A);
+      const fomalhaut = await termColours(page, TERM_A);
+      assert.equal(fomalhaut.background, 'rgb(250, 247, 241)', 'Fomalhaut: the background');
+      assert.equal(fomalhaut.foreground, 'rgb(47, 42, 36)', 'Fomalhaut: the text');
+      assert.equal(fomalhaut.palette[1], 'rgb(168, 72, 58)', 'Fomalhaut: red');
+      await until(() => themesSent(d, fromFomalhaut).length > 0, 'the server is told Fomalhaut');
+      assert.deepEqual(
+        themesSent(d, fromFomalhaut).at(-1)?.message['theme'],
+        LIGHT_FOMALHAUT_COLOURS,
+      );
       assert.deepEqual(problems, []);
     },
   );

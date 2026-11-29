@@ -74,6 +74,10 @@ const NO_THEME: unknown[] = [
   'PLEIADES',
   ' iris',
   'iris ',
+  'Fomalhaut',
+  'FOMALHAUT',
+  ' fomalhaut',
+  'fomalhaut ',
   'light',
   'dark',
 ];
@@ -86,9 +90,9 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     });
   });
 
-  test('the themes of each scheme, the default first: Iris in both, Pleiades in dark only', () => {
+  test('the themes of each scheme, the default first: Iris in both, Fomalhaut in light only, Pleiades in dark only', () => {
     assert.deepEqual(PALETTES, {
-      light: ['default', 'iris'],
+      light: ['default', 'iris', 'fomalhaut'],
       dark: ['default', 'iris', 'pleiades'],
     });
   });
@@ -96,6 +100,8 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
   test('a stored theme of the scheme is that theme; anything else — none, another word, another case, white space, a theme of the other scheme only — is the default', () => {
     assert.equal(paletteOf('light', 'iris'), 'iris');
     assert.equal(paletteOf('dark', 'iris'), 'iris');
+    assert.equal(paletteOf('light', 'fomalhaut'), 'fomalhaut');
+    assert.equal(paletteOf('dark', 'fomalhaut'), 'default', 'Fomalhaut has no dark colours');
     assert.equal(paletteOf('dark', 'pleiades'), 'pleiades');
     assert.equal(paletteOf('light', 'pleiades'), 'default', 'Pleiades has no light colours');
     for (const scheme of ['light', 'dark'] as const) {
@@ -108,6 +114,7 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
   test('the name of each theme', () => {
     assert.equal(paletteWord('default'), 'Default');
     assert.equal(paletteWord('iris'), 'Iris');
+    assert.equal(paletteWord('fomalhaut'), 'Fomalhaut');
     assert.equal(paletteWord('pleiades'), 'Pleiades');
   });
 });
@@ -179,6 +186,19 @@ describe('the choice before the first paint (web/theme-early.js)', () => {
       { theme: 'dark', light: 'iris', dark: 'pleiades' },
       'all three at once',
     );
+  });
+
+  test('a stored light `fomalhaut` is put on <html>; one stored under the dark key is left off', () => {
+    assert.deepEqual(early(holding(null, [], { [PALETTE_KEYS.light]: 'fomalhaut' })), {
+      theme: null,
+      light: 'fomalhaut',
+      dark: null,
+    });
+    assert.deepEqual(early(holding(null, [], { [PALETTE_KEYS.dark]: 'fomalhaut' })), {
+      theme: null,
+      light: null,
+      dark: null,
+    });
   });
 
   test('every value theme-text.js reads as the system’s leaves <html> without data-theme', () => {

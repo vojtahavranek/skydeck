@@ -79,6 +79,27 @@
   --tv-selection: #dccdf6;
   --tv-cursor: #6c47c9;
 }
+/* Fomalhaut: calm autumn hues, brick red, ochre, sage and slate, a terracotta cursor. */
+:root[data-palette-light='fomalhaut'] {
+  --tv-black: #2f2a24;
+  --tv-red: #a8483a;
+  --tv-green: #5a7547;
+  --tv-yellow: #8f6b1f;
+  --tv-blue: #4a6782;
+  --tv-magenta: #85566f;
+  --tv-cyan: #44766f;
+  --tv-white: #7d7366;
+  --tv-bright-black: #6b6156;
+  --tv-bright-red: #b8613f;
+  --tv-bright-green: #6f8a57;
+  --tv-bright-yellow: #b07a2a;
+  --tv-bright-blue: #5f7f9c;
+  --tv-bright-magenta: #9c6a84;
+  --tv-bright-cyan: #5a8c84;
+  --tv-bright-white: #a2988a;
+  --tv-selection: #dfe6d3;
+  --tv-cursor: #b8613f;
+}
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
     --tv-black: #2e3436;
