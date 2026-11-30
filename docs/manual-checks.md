@@ -3896,7 +3896,9 @@ Note your login shell (`getent passwd "$USER" | cut -d: -f7`) and copy its main 
 first (bash: `cp ~/.bashrc ~/.bashrc.w58`; zsh, whose files are in `$ZDOTDIR` when you set it, else
 in your home: `cp "${ZDOTDIR:-$HOME}/.zshrc" ~/.zshrc.w58`; fish: `cp ~/.config/fish/config.fish
 ~/config.fish.w58`). Below, "the file" is that startup file (for zsh `${ZDOTDIR:-$HOME}/.zshrc`).
-Commands are typed in a WSL terminal of your own.
+With zsh and a `ZDOTDIR`, it must be exported in the terminal you start the window from, else the
+bar does not look there ([install.md](install.md), "When a shell startup file changed", its
+limits). Commands are typed in a WSL terminal of your own.
 
 1. **Nothing yet.** `skydeck doctor`: its environment line, and no line after it that names a
    startup file. The window shows no bar under its title bar.

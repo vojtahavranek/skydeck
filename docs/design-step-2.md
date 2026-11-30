@@ -3353,8 +3353,8 @@ notes an update brings, their order, their limits and their code runs.
 show, each with its ×), `#env-hint`, a bar in the same style, shows while the server's `env-hint`
 (8.2.3) is not null: `<file> changed after this window's server took its environment (<date>).
 New sessions here do not have the change yet. To apply it, open a new terminal and run skydeck
-window --restart, then restart the sessions that need it.`, the file and the command as code.
-The date is absolute, `12 Nov at 18:02` (with the year in another year), in the page's time zone
+window --restart, then restart the sessions that need it.`, the file and the command as code;
+the command stays on one line (a long path may wrap). The date is absolute, `12 Nov at 18:02` (with the year in another year), in the page's time zone
 (`dateTime` of `web/banner-text.js`): a bar can stay for days, and a "today" would turn false;
 without a readable time the parenthesis is left out. Its × sends `act env-hint-seen` and leaves the
 keyboard where it was (a click on it takes none, as on the other bars' ×); the server's `env-hint`
