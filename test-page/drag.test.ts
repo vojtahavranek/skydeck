@@ -7,8 +7,9 @@
 // with nothing sent and the keyboard back where it was; a short press, a click, a double click and
 // a caption's click as before, and the click after a drag doing nothing; after a drop the session
 // selected with the list's keyboard, dimmed until the list of its new order, which scrolls it into
-// view. Against a scripted stand-in server (`editWorld`), and once against a real test server: the
-// slot chord reaches the row at its new number.
+// view; the list scrolling at its edges, a pen, touch still scrolling; the help naming the drag.
+// Against a scripted stand-in server (`editWorld`), and once against a real test server: the slot
+// chord reaches the row at its new number.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -1122,6 +1123,21 @@ test('S2 12.9: dragging a session of Open', async (t) => {
     assert.equal(dimSeen, false, 'nothing dimmed');
     await settle(page);
     assert.deepEqual(w.acts(), []);
+  });
+
+  await t.test("the help's line of Shift+↑ and Shift+↓ names the drag", async (t) => {
+    const { page } = await world(t, chromium, dragList(FOUR));
+    await page.keyboard.press('Control+Shift+H');
+    await page.waitForSelector('#help:not([hidden])');
+    const lines = await page.evaluate(() =>
+      [...document.querySelectorAll('#help [data-zone="list"] .help-line')].map((line) => ({
+        keys: [...line.querySelectorAll('kbd')].map((kbd) => kbd.textContent ?? ''),
+        text: line.textContent ?? '',
+      })),
+    );
+    const moving = lines.find((line) => line.keys.includes('Shift+↑'));
+    assert.deepEqual(moving?.keys, ['Shift+↑', 'Shift+↓']);
+    assert.match(moving?.text ?? '', /drag it \(or a group by its caption\) with the mouse/);
   });
 
   await t.test(

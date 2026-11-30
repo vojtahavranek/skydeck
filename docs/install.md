@@ -873,7 +873,8 @@ effect.
 
 - **The list**, on the left, has four sections: **Open** (running or starting, in the window or
   in another terminal; the window's terminals carry the slots 1–9, read top to bottom; Shift+↑ and
-  Shift+↓ in the list (`Focus: list`) move the selected one, any session of Open, see Keys),
+  Shift+↓ in the list (`Focus: list`) move the selected one, any session of Open, and so does
+  dragging it, or a group by its caption, with the mouse; see Keys),
   **Parked** (the sessions you set aside with `k`, running or not, however old, the most recently
   parked first, each with `parked 6d` and no number; see "Parked" below), **Recent** (not running,
   last active in the last 7 days) and **Earlier** (folded; a click on its header unfolds it). Done sessions are hidden: the footer's `show`, or `a` in the list, shows them.
@@ -948,7 +949,8 @@ effect.
 - **The tour**: the first time a browser shows the window, a tour of seven steps starts by itself
   once the list is drawn: each step makes one part of the window stand out (the list, the right
   side, the key bar, `Switch…`, the gear) and says in two to four lines what is there, above all
-  where the keyboard is; it also names Shift+↑ and Shift+↓ (move a session in Open), Ctrl+Shift+J
+  where the keyboard is; it also names Shift+↑ and Shift+↓ (move a session in Open; dragging it
+  with the mouse does the same), Ctrl+Shift+J
   (the next session that needs you) and, in its step 6, what to do after a restart of the PC or of
   WSL (`skydeck window`, then `Restore`, or `> restore` in `Switch…` after `Not now`). Enter or →
   goes on, ← goes back, Esc or `Skip the tour` ends it; while it shows, the window under it takes no
@@ -982,7 +984,16 @@ effect.
   one marked done that you let keep running, and with its ended terminal still on screen; a row
   under Recent or Earlier never shows a number, and Ctrl+Shift+1…9 never go to an ended session.
   A session you park gives its number up at once too, whether it goes on running or you end it
-  as you park it ("Parked" below).
+  as you park it ("Parked" below). **A session of Open can also be dragged with the mouse** (or a
+  pen): press it and move; a line shows where it will land and the session is dimmed; let go there.
+  A group moves whole by its caption (its name line), open or closed; a session of a group dropped
+  inside its group moves among its sessions, and dropped anywhere else takes its whole group with
+  it. Over another group the line jumps to that group's nearer edge, and the list scrolls while you
+  hold the pointer near its top or bottom. The numbers follow as after Shift+↑ and Shift+↓, and
+  the same lines in the key bar say why when nothing moves (with a filter or a chip set no line
+  shows). Esc while you drag, or letting go outside Open, moves nothing, and the keyboard goes back
+  where it was. After a drop the session is selected and the list keeps the keyboard. A short
+  press is still a click, and touch scrolls the list.
   A terminal of the window that has no number (the tenth and later ones) takes a number as soon as
   one is free, a parked session's terminal never: the first such row under Open takes the lowest
   free number, and its row goes to that number's place, as a new terminal with that number would;

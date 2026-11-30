@@ -1252,9 +1252,10 @@ slots Open's terminals of the window hold, sorted, go to the first of those term
 new drawn order, and every later one has none — the same set (a gap stays a gap), handed out among
 Open's own terminals only (an ended terminal has none since F43), so a terminal without a
 slot can gain one (the tenth moved above the ninth takes 9) and the one it passed loses its own. A
-session that does not run in the window never has a slot, wherever it sits. The server computes the
-move (`src/window/view/slot-moves.ts`) and gives the registry the new slots in one synchronous step,
-so no terminal opens between the reading of the slots and their change. Without a move nothing is
+session that does not run in the window never has a slot, wherever it sits. A drop (12.9, dragging)
+hands the numbers out by the same rule. The server computes the move
+(`src/window/view/slot-moves.ts`) and gives the registry the new slots in one synchronous step, so
+no terminal opens between the reading of the slots and their change. Without a move nothing is
 renumbered: a slot freed by a terminal that ends stays free while no terminal waits for one (issue
 #189, below), and a new or resumed terminal still takes the lowest free slot.
 
@@ -4797,9 +4798,46 @@ render that changes only the zone is no render of the list). One move of a page 
 moves the session at the round trip's pace, and a press meanwhile does nothing. Every window shows
 the new order (the registry's change pushes every page's list), and it survives a page reload and a
 server restart while the sessions run (`window_open_order`, `window_slots`, 7.6, 10.2); a restore
-after a reboot opens the sessions in the order they last had under Open (design 7.8). Drag and drop
-is left out (20); a new order of Open becomes the kept order and the numbers in one call, so it
-would only need to name the new sequence.
+after a reboot opens the sessions in the order they last had under Open (design 7.8).
+
+**Dragging** (issue #179, 2026-11-30). A session of Open, or a whole group by its caption (open or
+closed), is moved with the mouse too: pressed with the main button of a mouse or a pen and moved
+more than 3 px, it is dragged (`web/list-drag.js`; touch is left alone and scrolls the list). A
+press that moves less is a click, a double click on a row or a click on a caption as before; after
+a drag the click of its release does nothing, and the list forgets the click that began a sequence,
+so a quick press afterwards is no double click. While dragging, a line shows where it would land
+and what would move is dimmed (the row; its whole card when a row of a group would carry it, and
+for a caption). The line stands only between Open's units (a row, or a whole card), and, for a row
+of a group over its own card, between that card's rows; over another card it snaps to that card's
+nearer edge; outside Open (the other sections, anything outside the list) there is none, and a
+release there sends nothing. Under a filter, a chip or a typed search no line is drawn, and a
+release in Open sends the act, whose answer is the filter line. The list scrolls while the pointer
+is held within 28 px of its top or bottom (1 to 14 px a frame, faster the nearer the edge).
+
+The release sends `reorder-to` (8.2.3): the session and the session it lands before (or that it
+lands last), inside Open or inside its own group, by session ids as the page draws them at that
+moment, never positions; the place is read from what is drawn at every move, every render, every
+scroll of the list and at the release, so lists that arrive during a drag (about once a second
+while a session works) are drawn and the drag survives them. The server decides what the place
+means (4.3): a row placed inside its own group moves among the group's rows, a row of a group
+placed anywhere else carries its whole group there (as Shift with an arrow does at a group's edge),
+a caption moves its group, and no drop changes which group a session is in. The numbers are handed
+out again by the same rule as after a key move (7.6), every window shows the new order, and it is
+kept as a key move's is. The refusals are the key move's, in the key bar; a drop where the thing
+already is changes nothing and says nothing; a drop while a key move waits for its answer sends
+nothing.
+
+Esc during a drag, the window losing focus, a dialog shown and the dragged row going away (its
+session ended, or left Open) end it with nothing moved. That Esc does nothing else (it clears no
+filter and reaches no terminal), and it is swallowed with its repeats until it is released, also
+after the drag is over. A drag that ends with nothing sent gives the keyboard back to the zone it
+was in at the press (a press on a row moves it to the list): the list, or the terminal side used
+last; a field of the list or of a card that had it ends at its zone's usual holder (a small,
+named limit). After a drop the dragged session is selected (a dropped closed group's caption; an
+open group's first row), the list keeps the keyboard, and the row stays dimmed until the list of
+the new order arrives, which scrolls it into view (no other scroll meanwhile); a refusal undims it
+at once and brings the selected row into view. The keyboard stays the full way: nothing is
+possible only with the mouse.
 
 **The carry-over bar's keys** (follow-up F40, 12.6). `c` in the list gives the bar's first
 checkbox the keyboard whenever the right side shows the bar; with nothing selected it says `no
@@ -6845,6 +6883,11 @@ With real sockets on `127.0.0.1` and real keepers running the stand-in:
   the numbers follow the move on every page, a reload and a stop or a crash of the server keep
   the order, a closed terminal's moved slot does not come back, a resume sent with a move never
   shares a slot;
+- issue #179, dropping a session of Open (`test/window/server-reorder.test.ts`; the rule in
+  `test/window/view/slot-moves-drop.test.ts`, the act's glue in `test/window/reorder.test.ts`): a
+  drop, a group by its caption and a row inside its group renumber Open on every page, a page
+  connected later too, the order survives a stop and a crash, the refusals change nothing, and a
+  drop where the thing already is writes nothing;
 - follow-up F42, moving any row of Open (`test/window/server-reorder.test.ts`; Open's order in
   `test/window/view/open-sequence.test.ts`, the move in `test/window/view/slot-moves.test.ts`, the
   kept order in `test/window/open-order.test.ts`, slots gained and lost with real keepers in
@@ -6958,6 +7001,14 @@ In the browser suite, besides those:
   session (issue #228: Shift+K and Shift+J send nothing), a refusal's line shows in the key bar, one act waits at a time, the
   moved row is scrolled into view, (follow-up F42) the last row's refusal shows its line, and against a real server the slot chords reach the rows that show
   their numbers after a move;
+- issue #179 (`test-page/drag.test.ts`; the place under the pointer in
+  `test/web/list-drag-place.test.ts`): with real pointer events, a row dragged up and down, a
+  group by its caption open and closed, a row inside its group and out of it, the line snapping at
+  another card, nothing outside Open, the refusals and a filter or a chip, a list arriving in the
+  middle of a drag, the dragged row gone, Esc (held too), a blur, a dialog and a pointercancel, a
+  short press, a click, a double click and a caption click as before, the click after a drag doing
+  nothing, the selection, the keyboard and the scroll after a drop, the edge scroll, a pen, touch
+  still scrolling the list, and against a real server the slot chords after a drop;
 - follow-up F44 (`test-page/parked.test.ts`): `k` and the header's Park / Unpark against a real
   server, the toast and its Undo, where the selection goes after `k` and that the list does not
   jump, the one guard for `k`, `d` and the end dialog, the key help's line, and the number freed:
@@ -7316,9 +7367,10 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
 - **Turn hooks** (`Stop`, `UserPromptSubmit`, `Notification`): 10.3.
 - **Turn ends while no server runs** (10.3).
 - **A "by ticket" view, more than nine slots.** Since follow-up F37 the user reorders Open by key
-  (12.9), since follow-up F42 every row of it, and since issue #189 a freed number goes to a
-  terminal that has none (7.6); dragging a row with the mouse, sort modes and reordering Recent or
-  Earlier are left out.
+  (12.9), since follow-up F42 every row of it, since issue #189 a freed number goes to a terminal
+  that has none (7.6), and since issue #179 a session or a group is dragged with the mouse or a pen
+  (12.9); dragging by touch (a long press), a drop that makes a session join a group, sort modes
+  and reordering Recent or Earlier are left out.
 - **Stopping a session from the window** (principle 6).
 - **Carrying fields over after `/clear` without asking** (follow-up F40: no setting for it), an
   offer after a fork, a copy or an in-session `/resume`, and undoing a carry over (the old session
