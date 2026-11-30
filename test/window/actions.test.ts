@@ -2560,3 +2560,164 @@ describe("issue #199's shell reaches its dep (S2 7.10)", () => {
     assert.deepEqual(s.calls, []);
   });
 });
+
+describe('issue #234: the acts that start programs look at the startup files first (S2 5.2)', () => {
+  /** Every dep records into one list, `check` and `dismiss` of the hint among them. */
+  function withHint(
+    d: TestDeck,
+    options: { dismiss?: () => void; terminals?: TerminalInfo[] } = {},
+  ): { act: Harness['act']; events: Events; logs: string[] } {
+    const events: Events = [];
+    const logs: string[] = [];
+    const { terminal } = fakeTerminal(events);
+    const base = fakeHub(events, options.terminals);
+    const hub: TerminalHub = {
+      ...base,
+      list: () => {
+        events.push('hub list');
+        return base.list();
+      },
+      holdSlot: (termId) => {
+        events.push(`hold ${termId}`);
+        return null;
+      },
+    };
+    const actions = createActions({
+      deck: d.deck,
+      hub,
+      terminalFor: (size) => {
+        events.push(`terminalFor ${size.cols}x${size.rows}`);
+        return terminal;
+      },
+      openLink: async (url) => {
+        events.push(`link ${url}`);
+        return true;
+      },
+      log: (line) => logs.push(line),
+      changed: () => events.push('changed'),
+      prs: { fetch: () => undefined, refresh: () => undefined },
+      restore(sessionIds) {
+        events.push(`restore ${sessionIds.join(' ')}`);
+        return { ok: true };
+      },
+      dismissRestore(bootId) {
+        events.push(`dismiss-restore ${bootId}`);
+        return { ok: true };
+      },
+      shells: {
+        open(term) {
+          events.push(`shell ${term}`);
+          return Promise.resolve({ ok: true });
+        },
+      },
+      envHint: {
+        check: () => events.push('check'),
+        dismiss: () => {
+          events.push('dismiss');
+          options.dismiss?.();
+        },
+      },
+    });
+    return { act: (action) => actions.act(PAGE, action), events, logs };
+  }
+
+  test('new, resume, restart, shell and restore each look once, before anything of their start', async (t) => {
+    const d = testDeck(t);
+    resumableSession(d);
+    const h = withHint(d);
+
+    await h.act(resume(S1));
+    assert.equal(h.events[0], 'check');
+    assert.ok(h.events.includes(`open ${S1}`), JSON.stringify(h.events));
+    assert.equal(h.events.filter((event) => event === 'check').length, 1);
+
+    h.events.length = 0;
+    await h.act(newAction({ dir: d.sandbox.home }));
+    assert.equal(h.events[0], 'check');
+    assert.ok(
+      h.events.some((event) => event.startsWith('terminalFor')),
+      JSON.stringify(h.events),
+    );
+    assert.equal(h.events.filter((event) => event === 'check').length, 1);
+
+    h.events.length = 0;
+    await h.act({ t: 'act', id: 9, kind: 'restart', term: '0123456789ab', sessionId: S1 });
+    assert.equal(h.events[0], 'check');
+    assert.ok(h.events.length > 1, 'the restart looked at the terminals after the check');
+    assert.equal(h.events.filter((event) => event === 'check').length, 1);
+
+    h.events.length = 0;
+    await h.act({ t: 'act', id: 10, kind: 'shell', term: '0123456789ab', cols: 80, rows: 20 });
+    assert.deepEqual(h.events, ['check', 'shell 0123456789ab']);
+
+    h.events.length = 0;
+    await h.act({ t: 'act', id: 11, kind: 'restore', sessionIds: [S1, S2] });
+    assert.deepEqual(h.events, ['check', `restore ${S1} ${S2}`]);
+  });
+
+  test('a start that is then refused looked first all the same', async (t) => {
+    const d = testDeck(t);
+    const h = withHint(d);
+    const missing = join(d.sandbox.root, 'not-there');
+    const answers = [
+      await h.act(newAction({ dir: missing })),
+      await h.act(resume(S3)),
+      await h.act({ t: 'act', id: 9, kind: 'restart', term: 'ffffffffffff', sessionId: S3 }),
+    ];
+    for (const answer of answers) assert.equal(answer.ok, false, JSON.stringify(answer));
+    assert.equal(h.events.filter((event) => event === 'check').length, 3);
+    assert.equal(h.events[0], 'check');
+  });
+
+  test('no other kind looks', async (t) => {
+    const d = testDeck(t);
+    resumableSession(d);
+    const h = withHint(d);
+    const others: ActMessage[] = [
+      { t: 'act', id: 20, kind: 'close-terminal', term: '0123456789ab' },
+      { t: 'act', id: 21, kind: 'done', sessionId: S1 },
+      { t: 'act', id: 22, kind: 'undone', sessionId: S1 },
+      { t: 'act', id: 23, kind: 'update-apply', to: 'f'.repeat(40) },
+      { t: 'act', id: 24, kind: 'update-seen' },
+      { t: 'act', id: 25, kind: 'dismiss-restore', bootId: BOOT_A },
+      { t: 'act', id: 26, kind: 'settings' },
+      { t: 'act', id: 27, kind: 'env-hint-seen' },
+    ];
+    for (const action of others) await h.act(action);
+    assert.ok(!h.events.includes('check'), JSON.stringify(h.events));
+  });
+
+  test('env-hint-seen calls dismiss and answers ok; without the dep it is not an action; a busy store is the busy refusal', async (t) => {
+    const d = testDeck(t);
+    const h = withHint(d);
+    assert.deepEqual(await h.act({ t: 'act', id: 30, kind: 'env-hint-seen' }), ok(30));
+    assert.deepEqual(h.events, ['dismiss']);
+
+    const without = harness(d);
+    assert.deepEqual(
+      await without.act({ t: 'act', id: 31, kind: 'env-hint-seen' }),
+      refused(31, 'skydeck cannot do that action'),
+    );
+
+    const busy = withHint(d, {
+      dismiss: () => {
+        throw Object.assign(new Error('database is locked'), {
+          code: 'ERR_SQLITE_ERROR',
+          errcode: 5,
+        });
+      },
+    });
+    assert.deepEqual(
+      await busy.act({ t: 'act', id: 32, kind: 'env-hint-seen' }),
+      refused(32, "skydeck's database is busy; try again"),
+    );
+  });
+
+  test('without the dep the five starts work as before', async (t) => {
+    const d = testDeck(t);
+    resumableSession(d);
+    const h = harness(d);
+    const answer = await h.act(resume(S1));
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+  });
+});

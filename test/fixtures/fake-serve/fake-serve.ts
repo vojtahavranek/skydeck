@@ -22,6 +22,10 @@
 //   FAKE_SERVE_BOOT_ID      the boot id /ping reports (default: the current one; server.json
 //                           always carries the current one, so that its line stays alive)
 //   FAKE_SERVE_TERMINALS    how many terminals /status lists (default 0)
+//   FAKE_SERVE_ENV_AT       decimal ns: the time the environment was taken that server.json and
+//                           /status report as `envOrigin.atNs` (default: its own start)
+//   FAKE_SERVE_ENV_CHANGED  `<file>|<ns>`: /status reports `envChanged` with that file and time;
+//                           `null`: reports it null (default: none, as a server before it)
 //   FAKE_SERVE_PAGES        the pages /status reports: a decimal number (default 0), or
 //                           `json:<JSON value>` for a count that is not a whole number
 //                           (`json:"3"`, `json:2.5`, `json:9007199254740993`)
@@ -145,6 +149,8 @@ refuseMalformed('FAKE_SERVE_RESTORE', /^(\[.*\]|silent-after:(0|[1-9][0-9]*))$/s
 );
 refuseMalformed('FAKE_SERVE_STATE', /^(starting(:(0|[1-9][0-9]*))?|stopping)$/);
 refuseMalformed('FAKE_SERVE_REQUESTS', /^\/./);
+refuseMalformed('FAKE_SERVE_ENV_AT', /^(0|[1-9][0-9]*)$/);
+refuseMalformed('FAKE_SERVE_ENV_CHANGED', /^(null|[^|]*\|(0|[1-9][0-9]*))$/s);
 
 const mode = env.FAKE_SERVE_MODE ?? 'serve';
 if (mode === 'exit') {
@@ -175,7 +181,7 @@ async function serve(silent: boolean): Promise<void> {
   const origin = env.SKYDECK_ENV_ORIGIN;
   const envOrigin = {
     dir: origin !== undefined && origin.startsWith('/') ? origin : process.cwd(),
-    atNs: startedAt,
+    atNs: env.FAKE_SERVE_ENV_AT ?? startedAt,
   };
   const port = 47613;
 
@@ -210,6 +216,7 @@ async function serve(silent: boolean): Promise<void> {
     checkout,
     startedAtNs: startedAt,
     envOrigin,
+    ...envChangedOf(env.FAKE_SERVE_ENV_CHANGED),
   };
 
   // A server removes the server.sock a dead server left (S2 5.2); a test's fakes are all its own.
@@ -264,6 +271,14 @@ async function serve(silent: boolean): Promise<void> {
   );
   timed.ready();
   process.stdout.write('ready\n');
+}
+
+/** FAKE_SERVE_ENV_CHANGED as /status's `envChanged` (checked by refuseMalformed). */
+function envChangedOf(text: string | undefined): Pick<StatusAnswer, 'envChanged'> {
+  if (text === undefined) return {};
+  if (text === 'null') return { envChanged: null };
+  const bar = text.lastIndexOf('|');
+  return { envChanged: { file: text.slice(0, bar), changedAtNs: text.slice(bar + 1) } };
 }
 
 /** Ends the fake with exit 2 when `name` is set but not of `form`: a typo in a test must not pass. */

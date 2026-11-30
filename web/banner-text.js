@@ -1,6 +1,7 @@
 // The restore banner's texts (S2 12.7; plan C task 75, C18): the heading, an entry's line, the
 // Restore button's label, and the page's own form of a time — `today at 18:02`, `yesterday at
-// 18:02`, `on 12 Nov at 18:02`, `on 12 Nov 2025 at 18:02` (a year other than this one) —, 24-hour,
+// 18:02`, `on 12 Nov at 18:02`, `on 12 Nov 2025 at 18:02` (a year other than this one) —, and
+// from issue #234 the absolute date alone (`12 Nov at 18:02`, `dateTime`), 24-hour,
 // in the time zone the caller passes (the page passes its own, an IANA name or `UTC`), read through
 // Intl.DateTimeFormat. Pure: no DOM, no clock — the caller gives its `now` in milliseconds (a time
 // a Date holds, as `Date.now()` is). What is no time of the protocol gives an empty text, and a
@@ -125,8 +126,35 @@ export function activityTime(ns, nowMs, timeZone) {
   if (days === 1) {
     return `yesterday at ${clock(at)}`;
   }
+  return `on ${dateOf(at, now)}`;
+}
+
+/**
+ * `D Mon at HH:MM`, with the year (`D Mon YYYY at HH:MM`) when it is not `now`'s.
+ * @param {Parts} at
+ * @param {Parts} now
+ * @returns {string}
+ */
+function dateOf(at, now) {
   const date = `${at.day} ${MONTHS[at.month - 1] ?? ''}${at.year === now.year ? '' : ` ${at.year}`}`;
-  return `on ${date} at ${clock(at)}`;
+  return `${date} at ${clock(at)}`;
+}
+
+/**
+ * When `ns` was, as an absolute date seen from `nowMs` in `timeZone`: `12 Nov at 18:02`, and
+ * `12 Nov 2025 at 18:02` in another year — never `today`, for a text that can stay shown for days
+ * (issue #234's bar). '' for what is no time of the protocol.
+ * @param {string | null} ns
+ * @param {number} nowMs
+ * @param {string} timeZone
+ * @returns {string}
+ */
+export function dateTime(ns, nowMs, timeZone) {
+  const ms = msOf(ns);
+  if (ms === null || !Number.isFinite(nowMs)) {
+    return '';
+  }
+  return dateOf(partsOf(ms, timeZone), partsOf(nowMs, timeZone));
 }
 
 /**

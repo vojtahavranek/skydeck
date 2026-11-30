@@ -2,7 +2,8 @@
  * The server's tick (S2 10.1; plan task 23): what the server does on its own, once a second.
  *
  * - Every second: attention's look at the live-session files (S2 10.3; plan B 2.7), then the
- *   keep-alive (S2 6.1, 6.2).
+ *   keep-alive (S2 6.1, 6.2), the update check's offer (S2 16.5) and, from issue #234, the
+ *   environment hint's (S2 5.2: it looks at the startup files once a minute).
  * - Every second tick: the refresh every command runs (design 5.3), the settling of the terminals
  *   that ended since (S2 7.8), the rows loaded again by step 1's rule of the interactive list
  *   (A24), the mapping of the window's terminals to sessions (S2 7.5, 7.9) with the ended terminals
@@ -70,6 +71,9 @@ export interface TickDeps {
   /** F38: the check for a newer skydeck, offered every second (updates.ts). The call starts a
    *  check in the background, which the checker catches itself; `attempt` covers the call alone. */
   updates?: { tick(): void };
+  /** Issue #234 (S2 5.2): the environment hint, offered every second right after the update
+   *  check (env-hint.ts: a look at the startup files once a minute). */
+  envHint?: { tick(): void };
   /** F40: the later tries of the carry over's mark of the first start (carry-over.ts), offered
    *  every second; it does nothing once the mark is stored and never throws. */
   carryOver?: { tick(): void };
@@ -429,6 +433,12 @@ export function createTick(deps: TickDeps): Tick {
     if (updates !== undefined) {
       await attempt('the update check', () => {
         updates.tick();
+      });
+    }
+    const envHint = deps.envHint;
+    if (envHint !== undefined) {
+      await attempt('the environment hint', () => {
+        envHint.tick();
       });
     }
     const carryOver = deps.carryOver;

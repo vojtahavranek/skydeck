@@ -208,6 +208,7 @@ describe('window terminal: sessions start through step 1’s launch', () => {
       NODE_COMPILE_CACHE: '/cache',
       SKYDECK_CORE_SOFT: '1',
       SKYDECK_ENV_ORIGIN: '/origin',
+      SKYDECK_ENV_AT: '1',
       ...Object.fromEntries(CLAUDE_CHILD_VARIABLES.map((name) => [name, 'x'])),
     };
     const { deps, record } = w.deps(r, {

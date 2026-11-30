@@ -110,12 +110,16 @@ interface WorldOptions {
   coreSoft?: string | null;
   serverEnv?: Record<string, string>;
   originDir?: string;
+  /** The time the server's environment was taken (default ENV_AT). */
+  originAtNs?: string;
   /** true: the seam names a symbolic link to the checkout, not the checkout itself. */
   link?: boolean;
 }
 
 /** The server's environment the tests hand the checker (the updater's). */
 const SERVER_ENV = { PATH: '/usr/bin:/bin', HOME: '/home/you', SKYDECK_TEST_NO_WINDOWS: '1' };
+/** The time the server's environment was taken that the tests hand the checker. */
+const ENV_AT = '1762988000123456789';
 
 function world(t: TestContext, options: WorldOptions = {}): World {
   const seamName = options.link === true ? 'link' : 'checkout';
@@ -147,6 +151,7 @@ function world(t: TestContext, options: WorldOptions = {}): World {
     serverEnv: options.serverEnv ?? SERVER_ENV,
     coreSoft: options.coreSoft ?? null,
     originDir: () => options.originDir ?? d.sandbox.home,
+    originAtNs: () => options.originAtNs ?? ENV_AT,
     restoreRunning: () => restoring.now,
     stopping: () => serverStopping.now,
   });
@@ -1173,7 +1178,12 @@ describe('Update now: the start of the updater', () => {
       {
         command: join(w.seam, 'bin', 'skydeck'),
         args: ['update', '--from-window', NEW],
-        options: { cwd: w.d.sandbox.home, env: SERVER_ENV, stdoutTo: log, stderrTo: log },
+        options: {
+          cwd: w.d.sandbox.home,
+          env: { ...SERVER_ENV, SKYDECK_ENV_AT: ENV_AT },
+          stdoutTo: log,
+          stderrTo: log,
+        },
       },
     ]);
     assert.notEqual(join(w.seam, 'bin', 'skydeck'), join(process.cwd(), 'bin', 'skydeck'));
@@ -1204,8 +1214,18 @@ describe('Update now: the start of the updater', () => {
         '--from-window',
         NEW,
       ]);
-      assert.deepEqual(call?.options.env, env);
+      assert.deepEqual(call?.options.env, { ...env, SKYDECK_ENV_AT: ENV_AT });
     }
+  });
+
+  test("the updater's SKYDECK_ENV_AT is the time the server gives (originAtNs), whatever it is", async (t) => {
+    const w = world(t, { originAtNs: '1700000000000000000' });
+    await w.updates.check();
+    assert.equal((await w.updates.apply(NEW)).ok, true);
+    assert.deepEqual(w.processes.calls[0]?.options.env, {
+      ...SERVER_ENV,
+      SKYDECK_ENV_AT: '1700000000000000000',
+    });
   });
 
   test('in a marked sandbox SKYDECK_TEST_PYTHON3 replaces /usr/bin/python3', async (t) => {
@@ -1831,6 +1851,7 @@ describe('Update now: the guards of review 2', () => {
       serverEnv: SERVER_ENV,
       coreSoft: null,
       originDir: () => '/',
+      originAtNs: () => ENV_AT,
       restoreRunning: () => false,
       stopping: () => false,
     });
@@ -1949,6 +1970,7 @@ describe('the versions (S2 16.5)', () => {
       serverEnv: SERVER_ENV,
       coreSoft: null,
       originDir: () => '/',
+      originAtNs: () => ENV_AT,
       restoreRunning: () => false,
       stopping: () => false,
     });

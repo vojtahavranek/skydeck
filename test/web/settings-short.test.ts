@@ -1,7 +1,7 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and nine controls in order (the fourth group,
-// Updates, is F38's; issue #184's Copy on select in The window; Web addresses in replies in
-// Links), under plain labels; every
+// (src/window/settings.ts): its four groups and ten controls in order (the fourth group,
+// Updates, is F38's; issue #184's Copy on select and the shell startup file hint in The window;
+// Web addresses in replies in Links), under plain labels; every
 // key it names is a changeable one of the server's table, a choice's words name exactly the values
 // the server takes and a switch's two sides the two it takes (of a key that is true or false, the
 // texts of the two), so the page decides no rule (S2 4.3);
@@ -16,13 +16,21 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, nine controls, in this order, under plain labels', () => {
+test('four groups, ten controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
       ['Appearance', ['Mode', 'Colour theme']],
       ['Links', ['Open links in', 'Web addresses in replies', 'Ticket address']],
-      ['The window', ['Keep WSL running', 'Typed commands start sessions in', 'Copy on select']],
+      [
+        'The window',
+        [
+          'Keep WSL running',
+          'Typed commands start sessions in',
+          'Copy on select',
+          'Shell startup file hint',
+        ],
+      ],
       ['Updates', ['Check for updates']],
     ],
   );
@@ -39,6 +47,7 @@ test('four groups, nine controls, in this order, under plain labels', () => {
       'window.keepAlive',
       'terminal',
       'window.copyOnSelect',
+      'window.envHint',
       'window.updateCheck',
     ],
   );
@@ -67,6 +76,7 @@ test('no label is a key name, and a hint is one short line', () => {
     // Copy on select: its group is the window's, whose list and header text it does not copy.
     // Mode (issue #204): Claude Code's own colours follow it only with its /theme at Auto.
     // Web addresses in replies: a session already running keeps how it was started.
+    // Shell startup file hint: which file, and newer than what (the window's environment).
     [
       'Mode',
       'Colour theme',
@@ -74,6 +84,7 @@ test('no label is a key name, and a hint is one short line', () => {
       'Ticket address',
       'Typed commands start sessions in',
       'Copy on select',
+      'Shell startup file hint',
     ],
   );
 });
@@ -123,6 +134,7 @@ test('every key is a changeable one of the server’s table, named once, its con
       ['window.keepAlive', 'switch'],
       ['terminal', 'choice'],
       ['window.copyOnSelect', 'switch'],
+      ['window.envHint', 'switch'],
       ['window.updateCheck', 'choice'],
     ],
   );
@@ -145,6 +157,10 @@ test('every key is a changeable one of the server’s table, named once, its con
   assert.ok(copyOnSelect?.control === 'switch');
   assert.deepEqual([copyOnSelect.on, copyOnSelect.off], ['true', 'false'], 'on copies');
   assert.equal(SETTINGS['window.copyOnSelect'].control, 'switch');
+  const envHint = keys.find((entry) => entry.key === 'window.envHint');
+  assert.ok(envHint?.control === 'switch');
+  assert.deepEqual([envHint.on, envHint.off], ['on', 'off'], 'on shows the bar');
+  assert.equal(envHint.hint, "A bar when one is newer than the window's environment.");
   const webAddresses = keys.find((entry) => entry.key === 'window.webAddresses');
   assert.ok(webAddresses?.control === 'choice');
   assert.deepEqual(Object.entries(webAddresses.words), [

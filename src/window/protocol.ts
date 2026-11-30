@@ -7,7 +7,7 @@
  * dismiss-restore, the banner, and `POST /resume`, `/new` and `/restore` (plan C 2.2); follow-up
  * F36's are settings, setting-set and setting-default, the server's `settings` and the settings
  * screen's payload (S2 12.13); F38's are update-check and update-look, the server's `update` and
- * its payload (S2 16.5).
+ * its payload (S2 16.5); issue #234's are env-hint-seen and the server's `env-hint` (S2 5.2).
  *
  * The validators read foreign input: they never throw and return `{ ok: false, kind }` with a fixed
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
@@ -213,7 +213,11 @@ export interface ResizeMessage {
  *  started then). It names only the terminal: the program (the account's login shell), its
  *  argument, its folder (the terminal's) and its environment are the server's, and no field of
  *  the act can carry one (src/window/shells.ts). There is no act that hides, shows or ends a
- *  shell: shown and hidden is the page's, the end is the shell's `exit` or its session's. */
+ *  shell: shown and hidden is the page's, the end is the shell's `exit` or its session's.
+ *
+ *  Issue #234 (S2 5.2): `env-hint-seen` closes the bar of a changed startup file on every page:
+ *  the server stores the shown file's time and shows the bar again only for a later change. It
+ *  carries no field: what is dismissed is what the server shows (src/window/env-hint.ts). */
 export type ActMessage =
   | {
       t: 'act';
@@ -273,6 +277,7 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'setting-default'; key: string }
   | { t: 'act'; id: number; kind: 'update-check' | 'update-look' | 'update-seen' }
+  | { t: 'act'; id: number; kind: 'env-hint-seen' }
   | { t: 'act'; id: number; kind: 'update-apply'; to: string }
   | { t: 'act'; id: number; kind: 'reorder'; sessionId: string; direction: 'up' | 'down' }
   | {
@@ -910,10 +915,25 @@ export interface UpdatePayload {
    *  dismisses it (`update-seen`); null: nothing to say. */
   result: { ok: boolean; text: string } | null;
 }
+/**
+ * Issue #234 (S2 5.2): the bar that says a startup file of the login shell was modified after the
+ * server's environment was taken: that file, `~/…` under the home and sanitised, and when the
+ * environment was taken (envOrigin.atNs).
+ */
+export interface EnvHintPayload {
+  file: string;
+  takenAtNs: NsText;
+}
 /** F38: the check's state, to a page right after its `start` and to every page on each change. */
 export interface UpdateMessage {
   t: 'update';
   update: UpdatePayload;
+}
+/** Issue #234 (S2 5.2): the bar of a changed startup file, to a page right after its `start`
+ *  (after `update`, null included) and to every page on each change; null: no bar. */
+export interface EnvHintMessage {
+  t: 'env-hint';
+  hint: EnvHintPayload | null;
 }
 /** F36: a setting was changed in some window: every page's screen follows. */
 export interface SettingsMessage {
@@ -963,7 +983,8 @@ export type ServerMessage =
   | ByeMessage
   | NotifyMessage
   | SettingsMessage
-  | UpdateMessage;
+  | UpdateMessage
+  | EnvHintMessage;
 
 /** Output frames (S2 8.2.3): byte 1, the channel as 4-byte big-endian, the record's bytes.
  *  RangeError for a channel that is not a whole number 0–2³²−1. */
@@ -1271,6 +1292,9 @@ const ACTS: Readonly<Record<string, Check>> = {
   // Milestone 2: Update now names the commit the dialog listed (a full id, only compared).
   'update-apply': object({ t: ANY, id: COUNT, kind: ANY, to: matching(COMMIT_ID) }),
   'update-seen': object({ t: ANY, id: COUNT, kind: ANY }),
+  // Issue #234 (S2 5.2): the bar of a changed startup file closed; no field: what is dismissed
+  // is what the server shows.
+  'env-hint-seen': object({ t: ANY, id: COUNT, kind: ANY }),
   // F37 (S2 12.9): a session of Open one place up or down.
   reorder: object({
     t: ANY,
@@ -1429,6 +1453,11 @@ export interface StatusAnswer {
   /** Plan C20: the milliseconds left while the server expects a window back; absent (a server of
    *  an older build) and null mean that it expects none. */
   windowExpectedMs?: number | null;
+  /** Issue #234 (S2 5.2): a fresh look at the startup files of the login shell — the one modified
+   *  most recently after the environment was taken and not after now (`~/…`, sanitised) and when —,
+   *  whatever `window.envHint` and the bar's × say; null: none is. Absent: a server of an older
+   *  build, which does not look. */
+  envChanged?: { file: string; changedAtNs: NsText } | null;
 }
 export interface TokenAnswer {
   id: string;

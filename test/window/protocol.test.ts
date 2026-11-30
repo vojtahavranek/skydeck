@@ -1574,6 +1574,24 @@ describe("parsePageMessage: F36's acts (S2 12.13)", () => {
   });
 });
 
+describe("parsePageMessage: issue #234's act env-hint-seen (S2 5.2)", () => {
+  const message: PageMessage = { t: 'act', id: 7, kind: 'env-hint-seen' };
+  test('act env-hint-seen → ok and equal', () => {
+    assert.deepEqual(parsePageMessage(JSON.stringify(message)), { ok: true, value: message });
+  });
+  test('act env-hint-seen with an extra field → refused (no path or time travels)', () => {
+    refused(page({ ...message, [MARKER]: 1 }));
+    refused(page({ ...message, path: '/home/me/.profile' }));
+    refused(page({ ...message, file: '~/.profile' }));
+    refused(page({ ...message, mtimeNs: '1' }));
+  });
+  test('act env-hint-seen without its id, or with one that is no count → refused', () => {
+    refused(page({ t: 'act', kind: 'env-hint-seen' }));
+    refused(page({ t: 'act', id: -1, kind: 'env-hint-seen' }));
+    refused(page({ t: 'act', id: '7', kind: 'env-hint-seen' }));
+  });
+});
+
 describe("parsePageMessage: F38's acts (S2 16.5)", () => {
   for (const kind of ['update-check', 'update-look', 'update-seen'] as const) {
     const message: PageMessage = { t: 'act', id: 7, kind };

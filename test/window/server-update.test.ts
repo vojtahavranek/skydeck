@@ -21,6 +21,7 @@ import type { TestContext } from 'node:test';
 import { NS_PER_MINUTE } from '../../src/platform/time.ts';
 import type { Platform } from '../../src/platform/types.ts';
 import type { UpdatePayload } from '../../src/window/protocol.ts';
+import { readServerJson } from '../../src/window/runtime.ts';
 import { gitCheckout, gitTestEnv } from '../helpers/git-checkout.ts';
 import type { GitCheckout } from '../helpers/git-checkout.ts';
 import { sleep, until } from '../helpers/keeper.ts';
@@ -337,15 +338,22 @@ describe("the server's stop during a check", () => {
 });
 
 describe('Update now on a running server (milestone 2)', () => {
+  /** One start of the updater: its program, its arguments and the environment it was given. */
+  interface Recorded {
+    command: string;
+    args: readonly string[];
+    env: Record<string, string>;
+  }
+
   /**
    * A startDetached that records each start of the updater (`update --from-window`) and never
    * ends it: no updater is ever run. Every other start (a keeper) is the platform's own.
    */
   function recording(): {
-    calls: { command: string; args: readonly string[] }[];
+    calls: Recorded[];
     platform: (p: Platform) => Platform;
   } {
-    const calls: { command: string; args: readonly string[] }[] = [];
+    const calls: Recorded[] = [];
     let pid = 7000;
     return {
       calls,
@@ -357,7 +365,7 @@ describe('Update now on a running server (milestone 2)', () => {
             if (!args.includes('--from-window')) {
               return p.processes.startDetached(command, args, options);
             }
-            calls.push({ command, args });
+            calls.push({ command, args, env: { ...options.env } });
             pid += 1;
             return Promise.resolve({ pid, exited: new Promise(() => {}) });
           },
@@ -393,15 +401,60 @@ describe('Update now on a running server (milestone 2)', () => {
       { ok: second.ok, error: second.error },
       { ok: false, error: 'an update is already running' },
     );
-    assert.deepEqual(started.calls, [
-      { command: join(k.c.root, 'bin', 'skydeck'), args: ['update', '--from-window', pushed] },
-    ]);
+    assert.deepEqual(
+      started.calls.map(({ command, args }) => ({ command, args })),
+      [{ command: join(k.c.root, 'bin', 'skydeck'), args: ['update', '--from-window', pushed] }],
+    );
     const entry = k.d.deck.store.getKv('window_update_run');
     assert.match(entry ?? '', /"state":"applying"/);
     assert.match(
       readFileSync(join(k.d.deck.places.stateDir, 'update.log'), 'utf8'),
       / update to [0-9a-f]{7} started from the window\n$/,
     );
+  });
+
+  /** Starts a server with the update seam (and `more` in its environment) and applies a pushed commit. */
+  async function applied(
+    t: TestContext,
+    more: Record<string, string | undefined>,
+  ): Promise<{ k: Checked; calls: Recorded[] }> {
+    const k = checked(t, 'off');
+    const started = recording();
+    const server = await k.d.start({
+      platform: (p) =>
+        started.platform({
+          ...p,
+          env: { ...p.env, ...gitTestEnv(k.d.s), ...updateSeam(k.d.s, k.c), ...more },
+        }),
+    });
+    const page = await connectTestPage(t, k.d, server.server);
+    const pushed = k.c.push('a commit to apply', { 'README.md': 'two\n' });
+    const found = await page.act({ kind: 'update-check' }, WAIT_MS);
+    assert.equal(found.update?.check?.state, 'available', JSON.stringify(found));
+    const answer = await page.act({ kind: 'update-apply', to: pushed }, WAIT_MS);
+    assert.equal(answer.ok, true, JSON.stringify(answer));
+    assert.equal(started.calls.length, 1);
+    return { k, calls: started.calls };
+  }
+
+  test("the updater is given the time the server's environment was taken: a carried one, not the server's start (S2 16.5)", async (t) => {
+    const takenAt = String(BigInt(Date.now() - 2 * 3_600_000) * 1_000_000n);
+    const { k, calls } = await applied(t, { SKYDECK_ENV_AT: takenAt });
+
+    const json = readServerJson(k.d.platform.files, k.d.files.serverJson);
+    assert.ok(json !== null);
+    assert.equal(calls[0]?.env.SKYDECK_ENV_AT, takenAt);
+    assert.equal(json.envOrigin.atNs, takenAt);
+    assert.notEqual(calls[0]?.env.SKYDECK_ENV_AT, json.startedAt);
+  });
+
+  test("the updater of a server with a fresh environment is given the server's start", async (t) => {
+    const { k, calls } = await applied(t, {});
+
+    const json = readServerJson(k.d.platform.files, k.d.files.serverJson);
+    assert.ok(json !== null);
+    assert.equal(json.envOrigin.atNs, json.startedAt);
+    assert.equal(calls[0]?.env.SKYDECK_ENV_AT, json.startedAt);
   });
 
   test('another commit id, a blocked checkout: refused, nothing started, the server keeps running', async (t) => {

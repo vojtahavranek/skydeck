@@ -8,6 +8,20 @@ export const NS_PER_DAY = 86_400n * NS_PER_SECOND;
 /** The longest wait a Node.js timer keeps: 2^31 − 1 ms (a longer one fires at once). */
 export const MAX_TIMER_MS = 2_147_483_647;
 
+/** A time in ns as decimal text: no sign, no leading zero, at most 19 digits. */
+const NS_TEXT = /^(?:0|[1-9][0-9]{0,18})$/;
+const INT64_MAX = 9_223_372_036_854_775_807n;
+
+/**
+ * A time in ns written as text, as `server.json` and the messages hold one (NsText): decimal
+ * digits with no sign and no leading zero, at most int64. The one rule for the server's files, its
+ * answers and the environment it is handed; `src/window/frames.ts` keeps a copy of its own,
+ * because it may import nothing from here (S2 4.3).
+ */
+export function isNsText(value: unknown): value is string {
+  return typeof value === 'string' && NS_TEXT.test(value) && BigInt(value) <= INT64_MAX;
+}
+
 /**
  * "2026-11-12T14:03:05.123Z" (UTC, milliseconds, truncated). Throws RangeError for a time outside
  * what `Date` can show (about ±275,760 years): whoever turns foreign numbers into `Ns` bounds them.

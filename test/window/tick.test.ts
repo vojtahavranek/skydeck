@@ -1736,6 +1736,54 @@ describe("F38: the update checker's tick", () => {
   });
 });
 
+describe("issue #234: the environment hint's tick", () => {
+  test('envHint.tick is called every second, right after the update check; a throw of it is logged, not fatal', async (t) => {
+    const f = fixture(t);
+    const order: string[] = [];
+    let throws = false;
+    const tick = createTick({
+      ...f.deps,
+      updates: {
+        tick() {
+          order.push('updates');
+        },
+      },
+      envHint: {
+        tick() {
+          order.push('env hint');
+          if (throws) throw new TypeError('marker-secret');
+        },
+      },
+      carryOver: {
+        tick() {
+          order.push('carry over');
+        },
+      },
+    });
+    t.after(() => tick.stop());
+
+    await tick.run();
+    await tick.run();
+    assert.deepEqual(order, [
+      'updates',
+      'env hint',
+      'carry over',
+      'updates',
+      'env hint',
+      'carry over',
+    ]);
+    throws = true;
+    await tick.run();
+    await tick.run();
+    assert.equal(order.filter((one) => one === 'env hint').length, 4);
+    assert.equal(order.filter((one) => one === 'carry over').length, 4, 'the tick goes on');
+    assert.deepEqual(f.logs, [
+      'tick: the environment hint failed (TypeError)',
+      'tick: the environment hint failed (TypeError)',
+    ]);
+  });
+});
+
 describe("F40: the carry over's tick", () => {
   test('carryOver.tick is called at each run; one that throws does not end the tick', async (t) => {
     const f = fixture(t);

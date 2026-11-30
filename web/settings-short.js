@@ -111,6 +111,17 @@ export const SHORT = [
         on: 'true',
         off: 'false',
       },
+      {
+        // S2 5.2: the bar that says a shell startup file changed after the server's environment
+        // was taken; "the window's environment", never "the server's start", because after
+        // Update now the server is younger than its environment.
+        key: 'window.envHint',
+        label: 'Shell startup file hint',
+        hint: "A bar when one is newer than the window's environment.",
+        control: 'switch',
+        on: 'on',
+        off: 'off',
+      },
     ],
   },
   {

@@ -4,7 +4,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { activityTime, bannerHeading, entryText, restoreLabel } from '../../web/banner-text.js';
+import {
+  activityTime,
+  bannerHeading,
+  dateTime,
+  entryText,
+  restoreLabel,
+} from '../../web/banner-text.js';
 
 /** Nanoseconds of the protocol (a decimal string) for a UTC time. */
 function ns(iso: string): string {
@@ -170,6 +176,36 @@ function entry(more: Record<string, unknown> = {}): {
     ...more,
   };
 }
+
+describe('dateTime (issue #234): the absolute date, never today or yesterday', () => {
+  test('this year without the year, another year with it', () => {
+    assert.equal(dateTime(ns('2026-11-15T11:59:00Z'), NOW, 'UTC'), '15 Nov at 11:59');
+    assert.equal(dateTime(ns('2026-11-14T23:59:00Z'), NOW, 'UTC'), '14 Nov at 23:59');
+    assert.equal(dateTime(ns('2026-03-12T18:02:00Z'), NOW, 'UTC'), '12 Mar at 18:02');
+    assert.equal(dateTime(ns('2025-11-12T18:02:00Z'), NOW, 'UTC'), '12 Nov 2025 at 18:02');
+    assert.equal(dateTime(ns('2025-12-31T23:30:00Z'), NEW_YEAR, 'UTC'), '31 Dec 2025 at 23:30');
+  });
+
+  test('in the zone given: the same instant, two dates', () => {
+    const at = ns('2026-11-14T23:05:00Z');
+    assert.equal(dateTime(at, NOW, 'UTC'), '14 Nov at 23:05');
+    assert.equal(dateTime(at, NOW, PRAGUE), '15 Nov at 00:05');
+    assert.equal(dateTime(at, NOW, 'Not/AZone'), '14 Nov at 23:05', 'an unknown zone is UTC');
+  });
+
+  test('what is no time: an empty text', () => {
+    for (const value of [null, '', 'soon', '1.5', '9'.repeat(40)]) {
+      assert.equal(dateTime(value, NOW, 'UTC'), '', String(value));
+    }
+    assert.equal(dateTime(ns('2026-11-15T11:59:00Z'), Number.NaN, 'UTC'), '');
+  });
+
+  test('activityTime is unchanged by it: its date is dateTime’s, after `on`', () => {
+    const at = ns('2026-03-12T18:02:00Z');
+    assert.equal(activityTime(at, NOW, 'UTC'), `on ${dateTime(at, NOW, 'UTC')}`);
+    assert.equal(activityTime(ns('2026-11-15T09:07:00Z'), NOW, 'UTC'), 'today at 09:07');
+  });
+});
 
 describe('bannerHeading', () => {
   const banner = (count: number, lastActivityNs: string | null) => ({

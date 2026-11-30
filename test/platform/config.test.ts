@@ -48,6 +48,7 @@ describe('loadConfig', () => {
       updateCheck: 'hourly',
       copyOnSelect: true,
       webAddresses: 'links',
+      envHint: 'on',
     });
   });
 
@@ -69,6 +70,7 @@ describe('loadConfig', () => {
         updateCheck: 'off',
         copyOnSelect: false,
         webAddresses: 'text',
+        envHint: 'off',
       },
     });
 
@@ -81,6 +83,7 @@ describe('loadConfig', () => {
       updateCheck: 'off',
       copyOnSelect: false,
       webAddresses: 'text',
+      envHint: 'off',
     });
     assert.equal(parseConfig('{"window":{"port":65535}}', 'x').window.port, 65535);
     assert.equal(parseConfig('{"window":{"profileDir":"c:\\\\"}}', 'x').window.profileDir, 'c:\\');
@@ -125,6 +128,27 @@ describe('loadConfig', () => {
           assert.equal(
             error.message,
             '/c/config.json: "window.updateCheck" must be "off", "15min", "hourly" or "daily"',
+            value,
+          );
+          return true;
+        },
+      );
+    }
+  });
+
+  test('window.envHint is "on" unless set, and takes "on" or "off" (S2 5.2, 16.4)', () => {
+    assert.equal(parseConfig('{}', 'x').window.envHint, 'on');
+    assert.equal(parseConfig('{"window":{"links":"edge"}}', 'x').window.envHint, 'on');
+    assert.equal(parseConfig('{"window":{"envHint":"on"}}', 'x').window.envHint, 'on');
+    assert.equal(parseConfig('{"window":{"envHint":"off"}}', 'x').window.envHint, 'off');
+    for (const value of ['"On"', '"yes"', '""', 'true', 'false', 'null', '0', '["on"]']) {
+      assert.throws(
+        () => parseConfig(`{"window":{"envHint":${value}}}`, '/c/config.json'),
+        (error: unknown) => {
+          assert.ok(error instanceof ConfigError, String(error));
+          assert.equal(
+            error.message,
+            '/c/config.json: "window.envHint" must be "on" or "off"',
             value,
           );
           return true;
@@ -324,6 +348,7 @@ describe('parseConfig', () => {
         updateCheck: 'hourly',
         copyOnSelect: true,
         webAddresses: 'links',
+        envHint: 'on',
       },
     });
   });

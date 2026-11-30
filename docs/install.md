@@ -522,8 +522,9 @@ you pick it: **Appearance** (the window's colours, "Colours" below), **Links** �
 for the sessions started after the change) and `Ticket address` (`ticketUrl`; saved on Enter, or
 when you leave the field, if you changed it; Esc closes Settings without saving it) — and **The
 window** — `Keep WSL running` (`window.keepAlive`; it counts `after a restart`,
-`skydeck window --restart`), `Typed commands start sessions in` (`terminal`) and `Copy on select` (`window.copyOnSelect`, "Keys" in "Using
-the window") — and **Updates** — `Check for updates` (`window.updateCheck`: `Off`, `Every 15
+`skydeck window --restart`), `Typed commands start sessions in` (`terminal`), `Copy on select` (`window.copyOnSelect`, "Keys" in "Using
+the window") and `Shell startup file hint` (`window.envHint`, "When a shell startup file changed"
+below) — and **Updates** — `Check for updates` (`window.updateCheck`: `Off`, `Every 15
 minutes`, `Every hour`, `Every day`), with the last check and `Check now` under it ("The window says when there
 is one", in "Updating"). A value the file's rules refuse is refused beside it in their words
 (`"ticketUrl" must be null or an http or https address with {key} once, after its host`), and the
@@ -753,6 +754,36 @@ skydeck: restarting the window's server for the new build; new sessions in the w
 
 (the same line comes after an update, below). Sessions that run keep their environment.
 
+**When a shell startup file changed.** If you edit a startup file of your login shell after the
+window's server took its environment (an `export` added to `~/.bashrc`, say), a new terminal has
+the change but the window's new sessions do not. The window then shows a bar under its title bar:
+`~/.bashrc changed after this window's server took its environment (12 Nov at 18:02). New
+sessions here do not have the change yet. To apply it, open a new terminal and run skydeck window
+--restart, then restart the sessions that need it.` The files it looks at, by your login shell:
+bash, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login` and `~/.profile`; zsh, `.zshenv`,
+`.zprofile`, `.zshrc` and `.zlogin` in your home, or in `$ZDOTDIR` and also `~/.zshenv` when you
+set `ZDOTDIR`; fish, `~/.config/fish/config.fish` (or under `$XDG_CONFIG_HOME`); any other shell,
+`~/.profile`. It looks at their dates only, never at what they hold, and runs no shell: within a
+minute, and at once when you start, resume, restart or restore a session or open a shell from the
+window. Its × closes it in every window, and it stays closed (also over Update now) until a file
+changes again; a server started from a new terminal (`skydeck window --restart`) has a fresh
+environment, and the bar goes by itself. `skydeck doctor` says the same in a line after its
+environment line, whether the bar is closed or not. `Shell startup file hint` in Settings
+(`window.envHint`) turns the bar off. What it does not see: files a startup file reads in, anything
+under `/etc`, `direnv`, variables you exported by hand, a deleted startup file; it shows for any
+edit, also one that changes no variable; a startup file replaced by one with an older date shows
+nothing; a `ZDOTDIR` you set but do not export never reaches the window's server, so the files in
+it are not looked at. The first Update now into a skydeck that has this bar cannot carry the time
+the environment was taken: the time `doctor` gives is then the new server's start. `skydeck window
+--restart` typed in a terminal opened
+before the change copies the old environment and makes it look new (a shell under a session in the
+window is such a terminal). A file dated later than now is not counted until its date has passed,
+and a clock that steps back can take a shown bar away for a moment (it is back within the minute).
+With bash all four files are looked at, though a login shell reads only the first of
+`.bash_profile`, `.bash_login`, `.profile` that exists, so an edit of one it does not read shows the
+bar too; and with bash as your login shell, a zsh you start from its startup file has its zsh files
+not looked at.
+
 | Option | What it does |
 |---|---|
 | (none) | As above. |
@@ -809,6 +840,7 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.updateCheck` | `"hourly"` | change, first | at once | How often the window's server looks for a newer skydeck by itself, with a `git fetch` of skydeck's own checkout; the title bar says `Update available` while one is known ("Updating" below), and nothing is applied without a click. `"hourly"`: when it starts, then an hour after its last check; `"15min"`: every 15 minutes; `"daily"`: once a day (each also an hour after a check that failed, 15 minutes with `"15min"`). `"off"`: it does not look by itself; Check now in Settings still does. A file that says `"daily"` or `"off"` keeps it. Anything else: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
 | `window.copyOnSelect` | `true` | change, first | at once | `true`: a selection you make with the mouse in the window's terminal is copied to the clipboard as you let go of the button, the same text Ctrl+Shift+C copies ("Keys" in "Using the window"); every open window uses the new value from its next selection. `false`: only Ctrl+Shift+C copies. `true` or `false` without quotes; anything else: `<file>: "window.copyOnSelect" must be true or false`. |
 | `window.webAddresses` | `"links"` | change, first | at the next session started in the window; a running session keeps its way | How Claude Code shows a web address in the window's terminals. `"links"`: skydeck starts Claude Code with `FORCE_HYPERLINK=1`, so an address is drawn in blue as a link (Ctrl+click opens it) and a link with its own text shows that text alone; after a reattach such a link keeps its text, not its address. `"text"`: skydeck leaves `FORCE_HYPERLINK` alone, and addresses are plain text, as in a terminal Claude Code does not know. Also the way out when a command Claude Code runs writes its links with their address hidden (some Node tools follow `FORCE_HYPERLINK` even into a pipe). A `FORCE_HYPERLINK` you set yourself, in the environment you start the window from, wins either way. `"links"` or `"text"`; anything else: `<file>: "window.webAddresses" must be "links" or "text"`. |
+| `window.envHint` | `"on"` | change, first | at once | `"on"`: the window shows a bar when a startup file of your login shell changed after the window's server took its environment, and says how to apply the change ("When a shell startup file changed" above). `"off"`: no bar, and the window does not look. `skydeck doctor`'s line does not follow it. `"on"` or `"off"`; anything else: `<file>: "window.envHint" must be "on" or "off"`. |
 
 With `"terminal": "window"` (stage C) the commands start their sessions in the window too:
 "Starting sessions in the window from a terminal (stage C)" below. An example, for a PC with two
@@ -1019,7 +1051,9 @@ effect.
   terminal) or `Shell` in the header: a shell opens under the session's terminal,
   in the session's folder, with the keyboard in it, so that you read the instruction above while you
   type below. It is your account's login shell (`/bin/sh` when none is known), started as a login
-  shell, with the environment the window's terminals get. One per session. Press the key again
+  shell, with the environment the window's terminals get: the window's server's copy, so it counts
+  as a terminal opened before a change of a startup file — run `skydeck window --restart` in a new
+  terminal, not there ("When a shell startup file changed" above). One per session. Press the key again
   with the keyboard in the shell and it hides: what runs in it keeps running, and a dot beside
   `Shell` in the header says that a shell is open. With the shell hidden the key shows it again;
   with it shown and the keyboard in the session's terminal (or the list) the key moves the keyboard
@@ -2371,7 +2405,7 @@ judged as before.
 |---|---|
 | python3 | `python3` on `PATH` is missing, older than 3.9, or gives no version: the window opens no terminal. |
 | `/usr/bin/python3` | It is missing or not executable: the server would run without the core limit that keeps it from writing crash dumps. |
-| the window's server | Normally `info`: whether one runs, its pid, checkout, build, up time, pages, terminals, and where its environment came from. A problem when it runs another build of this checkout (`skydeck window --restart`), runs from another checkout, is alive but does not answer, answers its ping but not its status, or is starting and did not finish within 5 seconds. |
+| the window's server | Normally `info`: whether one runs, its pid, checkout, build, up time, pages, terminals, and where its environment came from. A problem when it runs another build of this checkout (`skydeck window --restart`), runs from another checkout, is alive but does not answer, answers its ping but not its status, or is starting and did not finish within 5 seconds. When a startup file of your login shell changed after the server took its environment, an `info` line follows it: `~/.bashrc changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it` (whether the window's bar is closed or turned off). |
 | port | Something that is not this installation's server listens on `127.0.0.1:<window.port>` inside WSL (`doctor` only reads `/proc/net/tcp`; a program on the Windows side cannot be seen from WSL). Stop it, or set `window.port`. |
 | launch alarm | A launch address was used twice, so another program may have skydeck's key: run `skydeck window --new-secret`. |
 | update | Never a problem: what the window's last check for a newer skydeck found ("Updating" below) — `update: 3 new commits on origin/main (fetched 2h ago); skydeck update applies them`, `update: skydeck is up to date (…) (fetched 2h ago)`, or `update: never checked …` —, and, when its last fetch failed, when and why. `doctor` itself uses no network: it reads what the window's server stored. |
@@ -2688,7 +2722,9 @@ The dialog's `Update now` does what `skydeck update` does, in the same order, wi
 terminal: the window's server starts `skydeck update` of its own checkout in the background, which
 stops the server, fast-forwards the checkout to the commit the dialog listed (by its id — it does
 not fetch again, so nothing can ask for a passphrase), and starts the new server with the
-environment the old one had. Every window shows `skydeck is being updated to 0.9.19. The window comes
+environment the old one had: the time `doctor` gives for it stays the time that environment was
+taken, a bar of a changed shell startup file that you closed stays closed, and a change of a
+startup file made before the update still shows it. Every window shows `skydeck is being updated to 0.9.19. The window comes
 back by itself.`, closes any other dialog it showed (a text half typed in it is dropped) and takes
 no keys or clicks meanwhile; the sessions keep running. Two clicks are always
 needed: `Update available`, then `Update now`. Once the update has stopped the window's server, the

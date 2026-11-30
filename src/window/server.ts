@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import pkg from '../../package.json' with { type: 'json' };
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
+import { isoFromNs } from '../platform/time.ts';
 import type { HttpListener, Ns, Platform } from '../platform/types.ts';
 import { openDeck } from '../sessions/deck.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -36,7 +37,8 @@ import { isBusy } from './busy.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
-import { serverEnvironment } from './env.ts';
+import { environmentTakenAt, serverEnvironment } from './env.ts';
+import { createEnvHint } from './env-hint.ts';
 import { readFavourites } from './favourites.ts';
 import type { KeeperHello } from './frames.ts';
 import type { ActionHandler, SlotHold, TerminalHub } from './hub.ts';
@@ -124,6 +126,9 @@ export interface ServerOptions {
    *  (`ENDED_AT_ONCE_MS` when absent), so that a page test on a loaded machine is not raced by
    *  it. `serve` never sets it. */
   shellEndedAtOnceMs?: number;
+  /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
+   *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
+  envHintEveryMs?: number;
 }
 
 export interface RunningServer {
@@ -396,6 +401,12 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
   }
   const environment = serverEnvironment(platform.env);
   const startedNs = clock.nowNs();
+  // S2 5.2, 16.5: where and when the environment was taken. A server started by "Update now" has
+  // the old server's environment and is handed the time it was taken; any other has its own start.
+  const envOrigin = {
+    dir: environment.origin ?? cwdOf(platform),
+    atNs: String(environmentTakenAt(environment.takenAt, startedNs)),
+  };
   // Ruled (review 2): a store another process keeps locked fails a piece of the server's work
   // after 250 ms instead of freezing every terminal for the commands' 5 s (S2 14).
   const deck = openDeck(platform, { guardSchema: true, busyTimeoutMs: BUSY_TIMEOUT_MS });
@@ -435,6 +446,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     const log = serverLog(platform, join(deck.places.stateDir, 'server.log'), options.foreground);
     // F21, C3: this server's own open migrated the database; a command would say it on stderr.
     if (deck.store.migrated !== null) log(`server: ${migratedLine(deck.store.migrated)}`);
+    if (envOrigin.atNs !== String(startedNs)) {
+      log(
+        `server: its environment was taken at ${isoFromNs(BigInt(envOrigin.atNs))} (carried over an update from the window)`,
+      );
+    }
     // What the restore run and the launches are handed must never throw (tasks 72, 73: a hook
     // that throws ends a whole restore, its sessions' locks held for up to 60 s).
     const quietLog = (line: string): void => {
@@ -662,8 +678,27 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       serverEnv: environment.env,
       coreSoft: environment.coreSoft,
       originDir: () => envOrigin.dir,
+      originAtNs: () => envOrigin.atNs,
       restoreRunning: () => restorer.running(),
       stopping: () => stopBegun,
+    });
+    // Issue #234 (S2 5.2): the bar of a startup file modified after the environment was taken;
+    // what it shows to every page on each change (`pages` is read only when it changes).
+    const envHint = createEnvHint({
+      files: { stat: (path) => fs.stat(path) },
+      clock,
+      store: deck.store,
+      homeDir: platform.homeDir,
+      loginShell: platform.loginShell,
+      serverEnv: environment.env,
+      takenAtNs: BigInt(envOrigin.atNs),
+      enabled: () => deck.config.window.envHint === 'on',
+      changed: (payload) => {
+        pages.envHint(payload);
+      },
+      log: quietLog,
+      stopping: () => stopBegun,
+      ...(options.envHintEveryMs === undefined ? {} : { everyMs: options.envHintEveryMs }),
     });
     // F42 (S2 12.1): Open's kept order, read before the first list; absent until the first move.
     const openOrder = createOpenOrder({
@@ -817,8 +852,10 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       settings,
       settingsChanged: (payload) => {
         pages.settings(payload);
+        envHint.check(); // issue #234: off takes the bar away at once, on looks again
       },
       updates,
+      envHint,
       // F37 (S2 12.9): a session of Open moved by hand, for the page's last view.
       reorder: (page, sessionId, direction) => reorder.reorder(page.view, sessionId, direction),
       // S2 12.9 (dragging): a session of Open dropped at a place, for the page's last view.
@@ -999,6 +1036,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       starting: () => !ready,
       seen: attending.seen,
       update: () => updates.payload(),
+      envHint: () => envHint.payload(),
       colours: (theme) => {
         themeFile.report(theme);
       },
@@ -1057,6 +1095,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       attention: attending.tick,
       tickets: ticketFetches,
       updates,
+      envHint,
       carryOver,
     });
     tick = startedTick;
@@ -1088,7 +1127,6 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     // server.json and server.pid (S2 4.2, 5.2) before server.sock answers (ruled, server-findable):
     // a command finds a server by server.json, so one that answers must have written it already.
     // Until here the window_server lock is what names this server.
-    const envOrigin = { dir: environment.origin ?? cwdOf(platform), atNs: String(startedNs) };
     if (options.startDelayMs !== undefined && options.startDelayMs > 0) {
       await clock.sleep(options.startDelayMs); // A31's seam: this step made slow
     }
@@ -1153,6 +1191,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 startDoneNs,
                 pages.count(),
               ),
+              // Issue #234: a fresh look at each request, whatever the setting and the ×.
+              envChanged: envHint.newest(),
             }),
             tokens,
             shutdown: () => {

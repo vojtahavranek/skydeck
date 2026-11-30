@@ -49,6 +49,7 @@ const CHANGEABLE = [
   'window.updateCheck',
   'window.copyOnSelect',
   'window.webAddresses',
+  'window.envHint',
 ];
 const SHOWN_ONLY = [
   'claudeCommand',
@@ -71,6 +72,7 @@ const AT_ONCE = [
   'window.updateCheck',
   'window.copyOnSelect',
   'window.webAddresses',
+  'window.envHint',
 ];
 
 /** Every key of a Config as config.json names it: `<key>`, or `<object>.<key>` one level down. */
@@ -243,6 +245,13 @@ describe('the table (G1): one row for every key of Config', () => {
     assert.equal(SETTINGS['window.updateCheck'].group, 'The window');
     assert.deepEqual(SETTINGS['window.webAddresses'].choices, ['links', 'text']);
     assert.equal(SETTINGS['window.webAddresses'].group, 'The window');
+    assert.deepEqual(SETTINGS['window.envHint'].choices, ['on', 'off']);
+    assert.equal(SETTINGS['window.envHint'].group, 'The window');
+    assert.equal(SETTINGS['window.envHint'].applies, 'now');
+    // The time compared is when the server's environment was taken, never the server's start
+    // (after Update now the server is younger than its environment).
+    assert.match(SETTINGS['window.envHint'].meaning, /took its environment/);
+    assert.doesNotMatch(SETTINGS['window.envHint'].meaning, /\bstart(ed)?\b/);
     assert.deepEqual(
       Object.keys(SETTINGS).filter((key) => SETTINGS[key as SettingKey].control === 'switch'),
       ['window.copyOnSelect'],
@@ -360,6 +369,8 @@ describe('what a page may send (G2): every refusal changes nothing', () => {
       ['window.copyOnSelect', 0, '"window.copyOnSelect" must be true or false'],
       ['window.webAddresses', 'plain', '"window.webAddresses" must be "links" or "text"'],
       ['window.webAddresses', false, '"window.webAddresses" must be "links" or "text"'],
+      ['window.envHint', 'yes', '"window.envHint" must be "on" or "off"'],
+      ['window.envHint', true, '"window.envHint" must be "on" or "off"'],
       ['prRefreshMinutes', true, '"prRefreshMinutes" must be a positive integer'],
       ['groupPattern', false, '"groupPattern" must be a string'],
       [
@@ -805,6 +816,7 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.updateCheck': 'off',
       'window.copyOnSelect': false,
       'window.webAddresses': 'text',
+      'window.envHint': 'off',
     };
     assert.deepEqual(Object.keys(values), AT_ONCE);
     for (const [key, value] of Object.entries(values)) {
@@ -848,6 +860,21 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(setting(w.settings.payload(), 'window.webAddresses').pending, false);
     assert.equal(w.settings.reset('window.webAddresses').ok, true);
     assert.equal(w.d.deck.config.window.webAddresses, 'links');
+  });
+
+  test('window.envHint: "on" by default; "off" is written to the file and is in the running configuration at once, and back', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    const shown = setting(w.settings.payload(), 'window.envHint');
+    assert.deepEqual(
+      [shown.value, shown.inFile, shown.control, shown.choices],
+      ['on', false, 'choice', ['on', 'off']],
+    );
+    assert.equal(w.settings.set('window.envHint', 'off').ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { envHint: 'off' } });
+    assert.equal(w.d.deck.config.window.envHint, 'off');
+    assert.equal(setting(w.settings.payload(), 'window.envHint').pending, false);
+    assert.equal(w.settings.reset('window.envHint').ok, true);
+    assert.equal(w.d.deck.config.window.envHint, 'on');
   });
 
   test('window.updateCheck: the four values, "hourly" by default; each is saved to the file and applies at once', (t) => {

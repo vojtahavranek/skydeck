@@ -273,6 +273,14 @@ async function checkServer(view: WindowView, report: Report): Promise<void> {
         `${count(status.pages, 'page')}, ${count(status.terminals.length, 'terminal')}; ` +
         `environment of skydeck window run in ${status.envOrigin.dir} at ${timeOf(status.envOrigin.atNs)}`,
     );
+    // Issue #234 (S2 5.2): a startup file of the login shell newer than that environment.
+    const changed = status.envChanged;
+    if (changed !== undefined && changed !== null) {
+      report(
+        'info',
+        `${changed.file} changed at ${timeOf(changed.changedAtNs)}, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`,
+      );
+    }
   }
   if (server.kind === 'other-build') {
     const build = computeBuild(platform.files, platform.appRoot);

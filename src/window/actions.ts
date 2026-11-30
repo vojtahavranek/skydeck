@@ -17,7 +17,10 @@
  * refusal before the end, then the end as `end-session` makes it without the done mark, then a
  * plain resume); since issue #199 open a shell under a session's terminal (`shell`, shells.ts: the
  * act names only the terminal; the program, its folder and its environment are the server's,
- * S2 15.1). Every field of an action is the page's — any page that passed the handshake — so each
+ * S2 15.1); since issue #234 close the bar of a changed startup file (`env-hint-seen`,
+ * env-hint.ts), and each act that starts programs with the server's environment — `new`,
+ * `resume`, `restart`, `shell`, `restore` — looks at the startup files first, before anything is
+ * started (S2 5.2). Every field of an action is the page's — any page that passed the handshake — so each
  * one is checked here again and goes through step 1's own rules: a resume
  * names a session and nothing more (the guard, the lock and the command builder decide the rest,
  * S2 11.1), a new session's directory, label, group and flags are checked as `skydeck new` checks
@@ -103,6 +106,9 @@ export interface ActionDeps {
   /** F38: the check for a newer skydeck (updates.ts, one per server). Absent: its kinds answer
    *  "skydeck cannot do that action". */
   updates?: Pick<Updates, 'check' | 'look' | 'apply' | 'seen'>;
+  /** Issue #234 (S2 5.2): the bar of a changed startup file — a look at once (never throws), and
+   *  the ×. Absent: no look, and `env-hint-seen` is not an action. */
+  envHint?: { check(): void; dismiss(): void };
   /** F40 (design 7.1, S2 12.6): the carry over after `/clear` (carry-over.ts, one per server); a
    *  busy store is thrown. Absent: its kinds answer "skydeck cannot do that action". */
   carryOver?: Pick<CarryOver, 'carry' | 'dismiss'>;
@@ -168,6 +174,14 @@ const LINK_FAILED = {
   edge: 'the link could not be opened: Edge could not be started',
 } as const;
 const NOT_AN_ACTION = 'skydeck cannot do that action';
+/** Issue #234: the acts that start programs with the server's environment (S2 5.2). */
+const STARTS_WITH_SERVER_ENV: ReadonlySet<ActMessage['kind']> = new Set([
+  'new',
+  'resume',
+  'restart',
+  'shell',
+  'restore',
+]);
 /** Plan D 2.5: the row of a `new` terminal whose session the store does not know yet (A28). */
 const NOT_STARTED = 'this session has not started yet; edit it once it runs';
 /** S2 12.4: `unread` or `read` on such a row. */
@@ -484,6 +498,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
   }
 
   async function run(page: PageInfo, action: ActMessage): Promise<Answer> {
+    // Issue #234 (S2 5.2): an act that starts programs with the server's environment looks at
+    // the startup files first, before anything is started (also when the start is then refused),
+    // so that the bar is there at the click.
+    if (STARTS_WITH_SERVER_ENV.has(action.kind)) deps.envHint?.check();
     switch (action.kind) {
       case 'resume': {
         // #188: `flags` given, the field's text split as `new`'s, in place of the recorded flags.
@@ -596,6 +614,11 @@ export function createActions(deps: ActionDeps): ActionHandler {
         return deps.updates === undefined
           ? refusal(NOT_AN_ACTION)
           : { ...DONE, update: deps.updates.seen() };
+      case 'env-hint-seen':
+        // A throw (a busy store) is the act's ordinary refusal; the bar then stays.
+        if (deps.envHint === undefined) return refusal(NOT_AN_ACTION);
+        deps.envHint.dismiss();
+        return DONE;
       case 'reorder':
         // Its slots' change pushes every page's list (the registry's change): no `changed()`.
         return deps.reorder === undefined
