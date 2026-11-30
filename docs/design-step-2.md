@@ -3354,12 +3354,13 @@ show, each with its ×), `#env-hint`, a bar in the same style, shows while the s
 (8.2.3) is not null: `<file> changed after this window's server took its environment (<date>).
 New sessions here do not have the change yet. To apply it, open a new terminal and run skydeck
 window --restart, then restart the sessions that need it.`, the file and the command as code;
-the command stays on one line (a long path may wrap). The date is absolute, `12 Nov at 18:02` (with the year in another year), in the page's time zone
-(`dateTime` of `web/banner-text.js`): a bar can stay for days, and a "today" would turn false;
-without a readable time the parenthesis is left out. Its × sends `act env-hint-seen` and leaves the
-keyboard where it was (a click on it takes none, as on the other bars' ×); the server's `env-hint`
-null then hides it on every page, this one too, and a page loaded or connected later gets no bar.
-The words are `web/env-hint-text.js`'s, a pure function; the page decides nothing of when it shows.
+the command stays on one line (a long path may wrap). The date is absolute, `12 Nov at 18:02`
+(with the year in another year), in the page's time zone (`dateTime` of `web/banner-text.js`): a
+bar can stay for days, and a "today" would turn false; without a readable time the parenthesis is
+left out. Its × sends `act env-hint-seen` and leaves the keyboard where it was (a click on it takes
+none, as on the other bars' ×); the server's `env-hint` null then hides it on every page, this one
+too, and a page loaded or connected later gets no bar. The words are `web/env-hint-text.js`'s, a
+pure function; the page decides nothing of when it shows.
 
 **The theme's mode** (follow-up F13, 2026-11-18: so that the theme can also be chosen by
 hand; from follow-up F39, 2026-11-22, chosen in the settings screen, no longer by the title bar's
