@@ -523,12 +523,19 @@ with a project's `direnv`, virtual environment or `AWS_PROFILE` gives them to ev
 run in <directory> at <time>`), and a change reaches new terminals only after `skydeck window
 --restart`. `serve` itself runs in `/`, so `skydeck window` passes its own working directory in
 `SKYDECK_ENV_ORIGIN`; `serve` takes the variable out of its environment (no program inherits it)
-and records that directory, with its own start time, as where its environment came from. A `serve`
-started by hand, without the variable, records its own working directory. A server started by an
-update from the window (16.5, "Update now") has the stopped server's environment: the updater is
-started with it and with the directory it came from as its working directory, and the `skydeck
-window` it runs passes that directory on, so the new server names the same directory (and its own
-start time).
+and records that directory, with its own start time (or the time an update carried, below), as
+where its environment came from. A `serve` started by hand, without the variable, records its own
+working directory. A server started by an update from the window (16.5, "Update now") has the
+stopped server's environment: the updater is started with it and with the directory it came from
+as its working directory, and the `skydeck window` it runs passes that directory on, so the new
+server names the same directory; the updater
+is also given `SKYDECK_ENV_AT`, the time that environment was taken (16.5), which `serve` takes out
+as it takes `SKYDECK_ENV_ORIGIN` and records as `envOrigin.atNs` in place of its own start, so the
+new server also names the time the copy was taken. It takes the variable only when it is decimal
+nanoseconds as `server.json` holds a time and not later than its own start; any other value is
+ignored and not printed. `skydeck window`, `skydeck window --restart`, a server replaced for a new
+build and a `skydeck update` typed in a terminal start the server with the typing shell's
+environment, which has no such variable: a fresh copy, and the server's start is its time.
 
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it
@@ -1124,9 +1131,10 @@ The server's environment (5.2), with:
   whose names change between versions (an editor's integrated terminal sets many `VSCODE_*`,
   pointing at that editor's sockets); every other name is exact. Also removed:
   `SKYDECK_HANDOFF`, `SKYDECK_LAUNCHER_CACHE` and the launcher's `NODE_COMPILE_CACHE` (5.2),
-  `SKYDECK_CORE_SOFT` (2; its value goes into the keeper's spec instead) and `SKYDECK_ENV_ORIGIN`
-  (5.2: where the server's environment came from). The other `SKYDECK_*` variables pass:
-  `SKYDECK_HOME` and `SKYDECK_NODE` are the user's settings, and the hook needs them;
+  `SKYDECK_CORE_SOFT` (2; its value goes into the keeper's spec instead), `SKYDECK_ENV_ORIGIN`
+  and `SKYDECK_ENV_AT` (5.2: where and when the server's environment was taken). The other
+  `SKYDECK_*` variables pass: `SKYDECK_HOME` and `SKYDECK_NODE` are the user's settings, and the
+  hook needs them;
 - removed, as a second line of defence behind 5.1's refusal to start a server inside a Claude Code
   session: the variables Claude Code sets for the programs it runs, so that no program in the
   window looks like another session's child or carries its messaging token. The list lives in
@@ -6557,7 +6565,8 @@ command's, because the command is what runs:
   window`; rotated at 1 MiB as the server's logs are, 4.2); then the process, with the **server's
   own environment** as its programs get it (5.2: through launcher → `update` → `skydeck window` →
   `serve` the new server's `serverEnvironment` gives the same variables again, so the sessions'
-  environment stays what it was), the **working directory** the server's environment came from
+  environment stays what it was) **plus `SKYDECK_ENV_AT`** (the time that environment was
+  taken, `envOrigin.atNs`), the **working directory** the server's environment came from
   (`envOrigin.dir`, 5.2; `/` when it is no directory any more), stdin `/dev/null` and **both
   outputs appended to `update.log`** (mode 600), which replaces "the command's own terminal": the
   child `skydeck window` inherits them and asks nothing. The server's soft core limit is 1 byte,
@@ -6569,6 +6578,13 @@ command's, because the command is what runs:
   cannot set ends it with exit 1 and one line, no update run. A start that fails removes the
   entry, takes `applying` back and answers `the update could not be started (<kind>); run skydeck
   update in a terminal of your own`.
+  The new server records the carried `SKYDECK_ENV_AT` as its own `envOrigin.atNs` (5.2): after
+  "Update now" `server.json`, `GET /status` and `doctor` still name the time the copy was taken,
+  and that server sets the same time on its own updater in turn. No program or shell of a session
+  gets the variable (7.4 removes it); the server's own helpers (the keeper process, python3, `gh`,
+  the ticket-status programs, the window's `git fetch`) and the updater's own programs see it, as
+  they see `SKYDECK_ENV_ORIGIN`. The first update INTO a build that sets it cannot carry: the old
+  server sets nothing, and the new one records its own start, as before.
 - **`--from-window <commit>`** (a flag the usage text does not name; with `--check` a usage
   error; refused under `CLAUDECODE` as the command is) changes these things and nothing else. The
   look makes **no fetch** (nothing can wait at a prompt, the network is not used) and the

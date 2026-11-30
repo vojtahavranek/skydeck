@@ -34,7 +34,8 @@
  *   `available`, not blocked, with that `to`. Then `kv window_update_run` says `applying`, every
  *   page is told, a line goes to `<stateDir>/update.log`, and one detached process is started that
  *   outlives this server and IS the command: `<checkout>/bin/skydeck update --from-window <to>`,
- *   with the server's own environment, the directory that environment came from, both outputs
+ *   with the server's own environment plus the time it was taken (SKYDECK_ENV_AT, which the
+ *   server the updater brings back records as its own), the directory that environment came from, both outputs
  *   appended to the log, and the user's soft core limit given back first (through python3). That
  *   process stops this server, applies, records the outcome and brings the window back; if it ends
  *   while this server still runs, what it recorded becomes `result`. A server that starts reads the
@@ -70,6 +71,7 @@ import { clipLine } from '../update/git.ts';
 import { versionGitOf, versionOf } from '../update/version.ts';
 import { sanitize } from '../text/sanitize.ts';
 import { failureKind } from './auth.ts';
+import { updaterEnvironment } from './env.ts';
 import { serverLog } from './log.ts';
 import type { UpdatePayload } from './protocol.ts';
 
@@ -180,6 +182,11 @@ export interface UpdatesDeps {
   coreSoft: string | null;
   /** The directory the server's environment came from (envOrigin.dir): the updater's working directory. */
   originDir(): string;
+  /**
+   * The time the server's environment was taken (envOrigin.atNs, decimal ns): handed to the server
+   * the updater starts, which has that same environment.
+   */
+  originAtNs(): string;
   /** Whether a restore runs. */
   restoreRunning(): boolean;
   /** Whether the server's stop has begun. */
@@ -613,7 +620,7 @@ export function createUpdates(deps: UpdatesDeps): Updates {
         const { command, args } = commandLine(join(checkout, 'bin', 'skydeck'), to);
         const started = await platform.processes.startDetached(command, args, {
           cwd: workingDir(),
-          env: deps.serverEnv,
+          env: updaterEnvironment(deps.serverEnv, deps.originAtNs()),
           stdoutTo: logPath,
           stderrTo: logPath,
         });

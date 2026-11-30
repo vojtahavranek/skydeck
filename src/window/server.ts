@@ -674,6 +674,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       serverEnv: environment.env,
       coreSoft: environment.coreSoft,
       originDir: () => envOrigin.dir,
+      originAtNs: () => envOrigin.atNs,
       restoreRunning: () => restorer.running(),
       stopping: () => stopBegun,
     });
