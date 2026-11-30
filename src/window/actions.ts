@@ -9,7 +9,7 @@
  * read the settings screen and change one setting of config.json (`settings`, `setting-set`,
  * `setting-default`, settings.ts: no path, no program, no key outside its table's changeable ones);
  * since F37 move a session of Open one place up or down (`reorder`, reorder.ts; since F42 any row of
- * Open); since F40 answer the offer to carry fields over after `/clear` (`carry-over`,
+ * Open), and since the drag drop one at a place of Open (`reorder-to`, reorder.ts); since F40 answer the offer to carry fields over after `/clear` (`carry-over`,
  * `dismiss-carry-over`, carry-over.ts: the offer computed again, one transaction); since F44 park
  * and un-park a session (`park`, `unpark`: step 1's markParked and markUnparked); since the mark
  * unread mark a session unread or read (`unread`, `read`: attention.ts's `mark`); since issue #166
@@ -66,6 +66,7 @@ import type { RestartOutcome } from './restart.ts';
 import type { ActMessage, ResultMessage, SettingsPayload } from './protocol.ts';
 import type { Settings } from './settings.ts';
 import type { Updates } from './updates.ts';
+import type { DropPlace } from './view/slot-moves.ts';
 import { linkToOpen } from './windows.ts';
 
 export interface ActionDeps {
@@ -113,6 +114,10 @@ export interface ActionDeps {
     sessionId: string,
     direction: 'up' | 'down',
   ): { ok: true } | { ok: false; error: string };
+  /** S2 12.9 (dragging): `act reorder-to` for the page that sent it (reorder.ts's `reorderTo`): a
+   *  session of Open dropped at `place`, written as `reorder`; a busy store is thrown. Absent: the
+   *  kind answers "skydeck cannot do that action". */
+  reorderTo?(page: PageInfo, place: DropPlace): { ok: true } | { ok: false; error: string };
   /** S2 12.4: `act unread` and `act read` on the session's row (attention.ts's `mark`, the lists
    *  pushed when it changed the facts). Absent: the kinds answer "skydeck cannot do that action". */
   mark?(row: ListRow, kind: 'unread' | 'read'): { ok: true } | { ok: false; error: string };
@@ -596,6 +601,17 @@ export function createActions(deps: ActionDeps): ActionHandler {
         return deps.reorder === undefined
           ? refusal(NOT_AN_ACTION)
           : answered(deps.reorder(page, action.sessionId, action.direction));
+      case 'reorder-to':
+        // As `reorder`: its slots' change pushes every page's list; no `changed()`.
+        return deps.reorderTo === undefined
+          ? refusal(NOT_AN_ACTION)
+          : answered(
+              deps.reorderTo(page, {
+                sessionId: action.sessionId,
+                within: action.within,
+                before: action.before,
+              }),
+            );
       case 'carry-over': {
         // F40: the offer computed again and the copy, in one transaction (carry-over.ts).
         const carryOver = deps.carryOver;

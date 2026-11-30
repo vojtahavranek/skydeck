@@ -3,7 +3,8 @@
 // stand-in). The numbers follow the new order and each slot's row is the one drawn there; every
 // page shows it, a page connected later too; the order survives a stop and a crash of the server
 // while the keepers run; a closed terminal's moved slot does not come back; a terminal opened
-// around a move never shares a slot. In the test process (A19) on realTestPlatform.
+// around a move never shares a slot. A drop (`act reorder-to`, S2 12.9) goes the same way. In the
+// test process (A19) on realTestPlatform.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -227,6 +228,125 @@ describe('moving a session of Open (F37)', () => {
       () => `the entry gone after a refresh: ${JSON.stringify(kept())}`,
       10_000,
     );
+  });
+});
+
+describe('dropping a session of Open (S2 12.9, dragging)', () => {
+  test('S3 dropped before S1: the numbers read 1 2 3 in the new order on every page, a page connected later too, and the restore order remembers it', async (t) => {
+    const { d, first, page } = await threeOpen(t);
+    const other = await connectTestPage(t, d, first.server);
+    const result = await page.act({
+      kind: 'reorder-to',
+      sessionId: S3,
+      within: 'open',
+      before: S1,
+    });
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const order = ['S3:1', 'S1:2', 'S2:3'];
+    assertSlotsMatchRows(
+      await page.list(reads(order), 'the new order on the page that dropped it'),
+    );
+    const remembered = parseRememberedOrder(d.deck.store.getKv('window_restore_order'))[0];
+    assert.deepEqual(remembered?.order, [S3, S1, S2]);
+    await other.list(reads(order), 'the new order on the other page');
+    const later = await connectTestPage(t, d, first.server);
+    assertSlotsMatchRows(await later.list(reads(order), 'the new order after a reload'));
+    const last = await page.act({
+      kind: 'reorder-to',
+      sessionId: S3,
+      within: 'open',
+      before: null,
+    });
+    assert.equal(last.ok, true, JSON.stringify(last));
+    await other.list(reads(['S1:1', 'S2:2', 'S3:3']), 'dropped last');
+  });
+
+  test('a group dropped by its caption, and a row inside its group', async (t) => {
+    const { page } = await threeOpen(t);
+    for (const sessionId of [S2, S3]) {
+      const grouped = await page.act({ kind: 'group', sessionId, text: 'GG-1' });
+      assert.equal(grouped.ok, true, JSON.stringify(grouped));
+    }
+    await page.list(
+      (list) =>
+        (list.sections.find((section) => section.name === 'open')?.rows ?? []).filter(
+          (row) => row.stack !== null,
+        ).length === 2,
+      'S2 and S3 a block',
+    );
+    const caption = await page.act({
+      kind: 'reorder-to',
+      sessionId: S2,
+      within: 'open',
+      before: S1,
+    });
+    assert.equal(caption.ok, true, JSON.stringify(caption));
+    await page.list(reads(['S2:1', 'S3:2', 'S1:3']), 'the block moved whole');
+    const inside = await page.act({
+      kind: 'reorder-to',
+      sessionId: S3,
+      within: 'group',
+      before: S2,
+    });
+    assert.equal(inside.ok, true, JSON.stringify(inside));
+    await page.list(reads(['S3:1', 'S2:2', 'S1:3']), 'S3 first of the block');
+    const carried = await page.act({
+      kind: 'reorder-to',
+      sessionId: S2,
+      within: 'open',
+      before: null,
+    });
+    assert.equal(carried.ok, true, JSON.stringify(carried));
+    await page.list(reads(['S1:1', 'S3:2', 'S2:3']), 'the block carried after S1');
+  });
+
+  test('the order survives a stop and a crash of the server while the keepers run', async (t) => {
+    const { d, first, page } = await threeOpen(t);
+    const moved = await page.act({
+      kind: 'reorder-to',
+      sessionId: S2,
+      within: 'open',
+      before: null,
+    });
+    assert.equal(moved.ok, true, JSON.stringify(moved));
+    const order = ['S1:1', 'S3:2', 'S2:3'];
+    await page.list(reads(order), 'dropped');
+    await first.server.stop('the test restarts it');
+    const second = await d.start();
+    const again = await connectTestPage(t, d, second.server);
+    assertSlotsMatchRows(await again.list(reads(order), 'the order after a stop'));
+    await second.drop();
+    const third = await d.start();
+    const after = await connectTestPage(t, d, third.server);
+    assertSlotsMatchRows(await after.list(reads(order), 'the order after a crash'));
+  });
+
+  test('refusals: a filter, a chip, a place the list does not have; the same place answers ok; nothing kept', async (t) => {
+    const { d, page } = await threeOpen(t);
+    const before = slotsOf(await page.list(() => true, 'a list'));
+    page.view({ filter: 'demo' });
+    const filtered = await page.act({
+      kind: 'reorder-to',
+      sessionId: S2,
+      within: 'open',
+      before: S1,
+    });
+    assert.deepEqual([filtered.ok, filtered.error], [false, REORDER_REFUSALS.filter]);
+    page.view({ chips: ['running'] });
+    const chipped = await page.act({
+      kind: 'reorder-to',
+      sessionId: S2,
+      within: 'open',
+      before: S1,
+    });
+    assert.deepEqual([chipped.ok, chipped.error], [false, REORDER_REFUSALS.filter]);
+    page.view({});
+    const gone = await page.act({ kind: 'reorder-to', sessionId: S2, within: 'open', before: S4 });
+    assert.deepEqual([gone.ok, gone.error], [false, REORDER_REFUSALS.changed]);
+    const same = await page.act({ kind: 'reorder-to', sessionId: S2, within: 'open', before: S3 });
+    assert.equal(same.ok, true, JSON.stringify(same));
+    assert.deepEqual(slotsOf(await page.list(() => true, 'a list')), before);
+    assert.equal(d.deck.store.getKv('window_slots'), null, 'nothing moved, nothing kept');
   });
 });
 
