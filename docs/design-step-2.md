@@ -4716,7 +4716,11 @@ of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `Pull requests` (
 letter. The underline shows only while the list's keys work, by the rule the page acts on them
 by: the list zone, the keyboard on the list itself (not in the filter's field, not on a control),
 and no dialog, switcher or tour shown (the key help is none of them); with the keyboard anywhere
-else none shows, and a disabled button (`Carry over` while its act waits) shows none. An underline
+else none shows, and a disabled button (`Carry over` while its act waits) shows none. The header's
+buttons show it only while the list also shows the selected row (ruled on review, on the owner's
+"only while the keys work"): a selected session that a filter hides keeps its header, but its keys
+say `no session selected` there, so its buttons show none until the row is listed again; `Carry
+over` keeps its underline then, since `c` acts on a hidden selection's bar too. An underline
 takes no room: its coming and going moves nothing. The letter is wrapped in an element of its own
 (`web/hotkey.js`) and no character is added, so the button's text and its accessible name stay
 the label; the tooltips still name the key in brackets. `Shell` (its key is a chord,
@@ -6961,9 +6965,10 @@ In the browser suite, besides those:
 - issue #228 (`test-page/hotkey.test.ts`; the split of a label in `test/web/hotkey.test.ts`): with
   the keyboard on the list each button of the header and `Carry over` has exactly one letter
   underlined, its key's, read from the computed style; none with the keyboard in the terminal or
-  the filter, under a dialog or the switcher, on `Shell`, on ✎ or on a disabled `Carry over`; the
-  text and the accessible name are the plain label, nothing moves, and `Undone`, `Unpark` and
-  `Read` keep their letter;
+  the filter, under a dialog or the switcher (also with the keyboard on nothing there), on
+  `Shell`, on ✎ or on a disabled `Carry over`, and none in the header while a filter hides the
+  selected row (`Carry over` keeps its); the text and the accessible name are the plain label,
+  nothing moves, and `Undone`, `Unpark`, `Read`, `Ticket` and `Pull requests` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the

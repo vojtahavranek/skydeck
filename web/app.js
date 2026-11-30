@@ -2509,6 +2509,7 @@ function received(message) {
  */
 function renderList(zone) {
   list.render(state.list, state.selected, zone, state.caption);
+  markListKeys(); // issue #228: the selected row shown or not, and the zone
   const caption = state.caption;
   if (caption === null) {
     return;
@@ -3089,12 +3090,21 @@ document.addEventListener('focusin', (event) => {
  * inert —, the rule `onKeyDown` acts on list keys by; under it the buttons' keys are underlined
  * in their labels (web/hotkey.js, style.css). Kept at every move of the keyboard, every change of
  * the zone (`setZone`) and of the page's inertness (a dialog, the switcher, the tour, the update's
- * running form shown or closed), and after every key.
+ * running form shown or closed), and after every key. Beside it the class `shows-selected` while
+ * the list shows the selected row (`selectedRow`; ruled on review: not for a selection a filter
+ * hides, or a selected caption, where the row's keys say `no session selected`): the header's
+ * buttons are underlined only under both, `Carry over` under `list-keys` alone (`c` acts on a
+ * hidden selection's bar too). Kept also at every draw of the list (`renderList`), which every
+ * change of the selection and every list comes with.
  */
 function markListKeys() {
   const works = state.zone === 'list' && listHasKeyboard() && !modal() && !appRoot.inert;
   if (appRoot.classList.contains('list-keys') !== works) {
     appRoot.classList.toggle('list-keys', works);
+  }
+  const shown = selectedRow() !== undefined;
+  if (appRoot.classList.contains('shows-selected') !== shown) {
+    appRoot.classList.toggle('shows-selected', shown);
   }
 }
 document.addEventListener('focusin', markListKeys);

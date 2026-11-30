@@ -511,12 +511,14 @@ kbd {
   border-top-color: var(--selline);
 }
 /* Issue #228 (S2 12.5, 12.9): the letter of a button's list key (web/hotkey.js), underlined only
-   while the list's keys work (app.js's `list-keys`) and only on a button that is not disabled. An
+   while the list's keys work (app.js's `list-keys`), for the header's buttons only while the list
+   shows the selected row too (`shows-selected`), and only on a button that is not disabled. An
    underline takes no room: its coming and going moves nothing. */
 .hotkey {
   text-decoration: none;
 }
-.app.list-keys :is(.header-button, .carry-apply):not(:disabled, [aria-disabled='true']) .hotkey {
+.app.list-keys.shows-selected .header-button:not(:disabled, [aria-disabled='true']) .hotkey,
+.app.list-keys .carry-apply:not(:disabled, [aria-disabled='true']) .hotkey {
   text-decoration-line: underline;
   text-underline-offset: 2px;
 }

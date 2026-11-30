@@ -10,9 +10,18 @@ import type { TestContext } from 'node:test';
 
 import type { Browser, Page } from 'playwright';
 
+import { windowChip } from '../src/window/view/chip.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
-import { clickRow, editWorld, readPage, scriptedList, TERM_A, toZone } from './helpers/shell.ts';
+import {
+  clickRow,
+  editWorld,
+  readPage,
+  scriptedList,
+  showsText,
+  TERM_A,
+  toZone,
+} from './helpers/shell.ts';
 import type { EditWorld } from './helpers/shell.ts';
 import { until } from './helpers/terminal.ts';
 
@@ -47,8 +56,8 @@ const TERMINAL: Row = {
   openedNs: '1794470400000000000',
 };
 
-/** NEW's `selected`, with an offer of the carry-over bar (S2 8.2.3 `carryOver`). */
-function selectedOf(sessionId: string): Row {
+/** NEW's `selected`, with an offer of the carry-over bar (S2 8.2.3 `carryOver`), `more` over it. */
+function selectedOf(sessionId: string, more: Row = {}): Row {
   return {
     sessionId,
     command: `cd /home/u/project && claude --resume ${sessionId}`,
@@ -73,12 +82,13 @@ function selectedOf(sessionId: string): Row {
             done: { ticked: true },
             rev: 'aaaaaaaaaaaaaaaa',
           },
+          ...more,
         }
       : {}),
   };
 }
 
-function listOf(open: Row[], parked: Row[], selected: string | null): Row {
+function listOf(open: Row[], parked: Row[], selected: string | null, selectedMore: Row = {}): Row {
   return {
     ...scriptedList([], []),
     sections: (
@@ -96,30 +106,49 @@ function listOf(open: Row[], parked: Row[], selected: string | null): Row {
       closedStacks: [],
     })),
     terminals: [TERMINAL],
-    selected: selected === null ? null : selectedOf(selected),
+    selected: selected === null ? null : selectedOf(selected, selectedMore),
   };
 }
 
 interface World {
   page: Page;
   w: EditWorld;
-  /** NEW as `more` says, under Open or (parked) under Parked; sends the list. */
-  set(more: Row, parked?: boolean): void;
+  /** NEW as `more` says, under Open or (parked) under Parked, its `selected` as `selectedMore`
+   *  says; sends the list. */
+  set(more: Row, parked?: boolean, selectedMore?: Row): void;
 }
 
 async function world(t: TestContext, chromium: Browser): Promise<World> {
   const page = await newPage(t, chromium);
   await page.setViewportSize({ width: 1600, height: 900 }); // every header button shown
-  let open = [running(), row(OLD)];
+  let open = [running({ title: 'running one' }), row(OLD, { title: 'other one' })];
   let parked: Row[] = [];
-  const w = await editWorld(t, page, (selected) => listOf(open, parked, selected));
+  let selectedMore: Row = {};
+  let sent: Record<string, unknown>[] = [];
+  /** As the server filters (S2 12.8, in short): the rows whose title holds the page's filter. */
+  const listed = (selected: string | null): Row => {
+    const view = sent.findLast((message) => message['t'] === 'view');
+    const filter = typeof view?.['filter'] === 'string' ? view['filter'] : '';
+    const match = (rows: Row[]) => rows.filter((one) => String(one['title']).includes(filter));
+    const list = listOf(match(open), match(parked), selected, selectedMore);
+    // A selected session the filter hides comes as `selectedRow` (S2 8.2.3, E13).
+    const hidden = [...open, ...parked].find((one) => one['id'] === selected);
+    const shown = [...match(open), ...match(parked)].some((one) => one['id'] === selected);
+    return hidden === undefined || shown ? list : { ...list, selectedRow: hidden };
+  };
+  const w = await editWorld(t, page, listed);
+  sent = w.sent;
   return {
     page,
     w,
-    set(more, isParked = false) {
-      open = isParked ? [row(OLD)] : [running(more), row(OLD)];
-      parked = isParked ? [running(more)] : [];
-      w.list((selected) => listOf(open, parked, selected));
+    set(more, isParked = false, selected = {}) {
+      const mine = running({ title: 'running one', ...more });
+      open = isParked
+        ? [row(OLD, { title: 'other one' })]
+        : [mine, row(OLD, { title: 'other one' })];
+      parked = isParked ? [mine] : [];
+      selectedMore = selected;
+      w.list(listed);
     },
   };
 }
@@ -224,8 +253,19 @@ async function underlines(
   return buttons;
 }
 
+/** The keyboard on nothing, as after a click on plain text. */
+async function blur(page: Page): Promise<void> {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+}
+
+/** Where the buttons of issue #228 lie (the key bar's own move with `Focus: …` aside). */
 const rects = (buttons: Shown[]): Record<string, Shown['rect']> =>
-  Object.fromEntries(buttons.map((button) => [button.cls, button.rect]));
+  Object.fromEntries(
+    buttons
+      .filter((button) => which(button, PLAIN) !== undefined)
+      .map((button) => [button.cls, button.rect]),
+  );
 
 test('issue #228: the key of a button, underlined in its label while the list has the keys', async (t) => {
   const chromium = await browser(t);
@@ -262,12 +302,17 @@ test('issue #228: the key of a button, underlined in its label while the list ha
       await page.keyboard.press('n');
       await page.waitForSelector('#editor:not([hidden])', { state: 'attached' });
       await underlines(page, PLAIN, false, 'the note dialog is shown');
+      // The keyboard on nothing (as after a click on plain text): the dialog alone says none.
+      await blur(page);
+      await underlines(page, PLAIN, false, 'the note dialog is shown, the keyboard on nothing');
       await page.keyboard.press('Escape');
       await page.waitForSelector('#editor[hidden]', { state: 'attached' });
       await underlines(page, PLAIN, true, 'the dialog closed');
       await page.keyboard.press('Control+Shift+P');
       await page.waitForSelector('#switcher:not([hidden])', { state: 'attached' });
       await underlines(page, PLAIN, false, 'the switcher is shown');
+      await blur(page);
+      await underlines(page, PLAIN, false, 'the switcher is shown, the keyboard on nothing');
       await page.keyboard.press('Escape');
       await page.waitForSelector('#switcher[hidden]', { state: 'attached' });
       await underlines(page, PLAIN, true, 'the switcher closed');
@@ -322,14 +367,81 @@ test('issue #228: the key of a button, underlined in its label while the list ha
         true,
         'Unpark and Read',
       );
+      // A ticket set and a pull request attached: Ticket and Pull requests keep the T and the P.
+      const prs = [
+        {
+          url: 'https://github.com/acme/web/pull/7',
+          repo: 'acme/web',
+          number: 7,
+          title: 'Pull request 7',
+          level: 'open',
+          error: null,
+          okAtNs: NOW,
+        },
+      ];
+      set({ prs, chip: windowChip(prs) }, false, {
+        ticket: { url: 'https://tickets.example/browse/TRY-1', text: 'TRY-1' },
+      });
+      await until(
+        async () => (await page.locator('#cards .header-ticket-button').textContent()) === 'Ticket',
+        'Ticket shown',
+      );
+      await until(
+        async () =>
+          (await page.locator('#cards .header-prs-button').textContent()) === 'Pull requests',
+        'Pull requests shown',
+      );
+      await underlines(
+        page,
+        {
+          ...PLAIN,
+          'header-ticket-button': ['Ticket', 0],
+          'header-prs-button': ['Pull requests', 0],
+        },
+        true,
+        'Ticket and Pull requests',
+      );
       set({});
       await until(
         async () => (await page.locator('#cards .header-park').textContent()) === 'Park',
         'Park shown again',
       );
-      await underlines(page, PLAIN, true, 'Park and Unread again');
+      await underlines(page, PLAIN, true, 'Park, Unread, + ticket and + PR again');
       await toZone(page, 'terminal');
       await underlines(page, PLAIN, false, 'the terminal has the keyboard');
+    },
+  );
+
+  await t.test(
+    'the header shows none while the list does not show the selected row (a filter hides it), its keys answering `no session selected`; Carry over keeps its own; back once the filter is cleared',
+    async (t) => {
+      const { page } = await world(t, chromium);
+      await clickRow(page, NEW);
+      await toZone(page, 'list');
+      await underlines(page, PLAIN, true, 'before');
+      await page.keyboard.press('/');
+      await page.keyboard.type('other');
+      await page.keyboard.press('Enter'); // the keyboard back on the list, the filter stays
+      await until(
+        async () => (await page.locator(`#list [data-id="${NEW}"]`).count()) === 0,
+        'the filter hides the selected session',
+      );
+      await showsText(page, '#focus-zone', /^Focus: list$/);
+      // Its header stays (its terminal runs in the window), but its keys say `no session selected`.
+      // Carry over keeps its own (`c` acts on a hidden selection's bar).
+      await underlines(
+        page,
+        { 'carry-apply': ['Carry over', 0] },
+        true,
+        'the selected row hidden: Carry over only',
+      );
+      assert.equal(await page.locator('#cards .header-done').isVisible(), true, 'the header stays');
+      await page.keyboard.press('Escape'); // clears the filter
+      await until(
+        async () => (await page.locator(`#list [data-id="${NEW}"]`).count()) === 1,
+        'the row listed again',
+      );
+      await underlines(page, PLAIN, true, 'the row listed again');
     },
   );
 
