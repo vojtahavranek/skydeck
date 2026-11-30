@@ -449,6 +449,10 @@ kbd {
 .bar code {
   font-family: var(--term-font);
 }
+/* Issue #234: a command in a bar is never broken across lines (a long path beside it may wrap). */
+.bar code.whole {
+  white-space: nowrap;
+}
 .bar-close {
   margin-left: auto;
   border: 0;

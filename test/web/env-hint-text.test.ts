@@ -21,6 +21,11 @@ test('the parts: the file and the command as code, the date in the zone given, a
     "~/.bashrc changed after this window's server took its environment (12 Nov at 18:02). New sessions here do not have the change yet. To apply it, open a new terminal and run skydeck window --restart, then restart the sessions that need it.",
   );
   assert.match(sentence, /a new terminal/);
+  assert.deepEqual(
+    parts.filter((part) => part.whole === true).map((part) => part.text),
+    ['skydeck window --restart'],
+    'the command alone is kept on one line; the file may wrap',
+  );
   assert.equal(parts[0]?.text, '~/.bashrc', 'the file first');
   assert.match(
     hintParts({ file: '~/.bashrc', takenAtNs: TAKEN }, NOW, 'UTC')

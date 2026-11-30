@@ -496,6 +496,57 @@ describe('the hint: the bar the server keeps', () => {
     assert.deepEqual(third.hint.payload(), later, 'a new instance too');
   });
 
+  test('a shown file modified again: the next check takes its later time, and × stores that one, so the next check shows nothing', (t) => {
+    const w = world(t);
+    const profile = fileAt(join(w.home, '.profile'), T0 - 10n * MIN);
+    w.hint.check();
+    const shown = { file: '~/.profile', takenAtNs: String(TAKEN) };
+    assert.deepEqual(w.hint.payload(), shown);
+    touch(profile, T0 - 5n * MIN);
+    w.hint.check();
+    assert.deepEqual(w.changes, [shown, shown], 'told again: the same words, a later time');
+    w.hint.dismiss();
+    assert.equal(w.box.kv.get(DISMISSED_KEY), String(T0 - 5n * MIN), 'the later time is stored');
+    w.hint.check();
+    assert.equal(w.hint.payload(), null, 'nothing shows after the ×');
+    assert.deepEqual(w.changes, [shown, shown, null]);
+  });
+
+  test('a changed that throws in dismiss() is logged, not thrown: the time is stored and nothing is shown', (t) => {
+    const w = world(t);
+    fileAt(join(w.home, '.profile'), T0 - MIN);
+    w.hint.check();
+    w.throwOnChange.on = true;
+    assert.doesNotThrow(() => w.hint.dismiss());
+    assert.equal(w.box.kv.get(DISMISSED_KEY), String(T0 - MIN));
+    assert.equal(w.hint.payload(), null);
+    assert.deepEqual(w.logs, ['env hint: the check failed (TypeError)']);
+  });
+
+  test('newest() answers null when the clock throws', (t) => {
+    const p = testPlatform(t);
+    fileAt(join(p.sandbox.home, '.profile'), T0 - MIN);
+    const hint = createEnvHint({
+      files: p.platform.files,
+      clock: {
+        monotonicNs: () => p.clock.monotonicNs(),
+        nowNs: () => {
+          throw new RangeError('no clock');
+        },
+      },
+      store: kvStore().store,
+      homeDir: p.sandbox.home,
+      loginShell: p.platform.loginShell,
+      serverEnv: {},
+      takenAtNs: TAKEN,
+      enabled: () => true,
+      changed: () => undefined,
+      log: () => undefined,
+      stopping: () => false,
+    });
+    assert.equal(hint.newest(), null);
+  });
+
   test('a fresh copy (a copy time after the files): null, with no dismissal', (t) => {
     const w = world(t);
     fileAt(join(w.home, '.profile'), T0 - 10n * MIN);

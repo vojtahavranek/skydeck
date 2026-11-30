@@ -6,11 +6,13 @@
 // a later change shows it again; a server with a fresh environment shows nothing; a file dated
 // later than now raises nothing until its date has passed. `GET /status` (what `doctor` reads)
 // looks afresh at each request, whatever the setting and the ×. The sandbox's login shell is the
-// stand-in, so its one startup file is `<home>/.profile`. Real clock: every time is many minutes
-// away from now, and but in the last case before now. In the test process (A19) on the sandbox's
-// platform; never a real home or a real startup file.
+// stand-in, so its one startup file is `<home>/.profile`; one case names zsh, with a ZDOTDIR in the
+// sandbox, to prove that the server hands the hint its login shell and its environment. Real
+// clock: every time is many minutes away from now and, but in the case of a file dated later than
+// now, before now. In the test process (A19) on the sandbox's platform; never a real home or a
+// real startup file.
 import assert from 'node:assert/strict';
-import { utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -298,5 +300,22 @@ describe('the environment hint through the server (S2 5.2)', () => {
     const off = await page.act({ kind: 'setting-set', key: 'window.envHint', value: 'off' });
     assert.equal(off.ok, true, JSON.stringify(off));
     assert.deepEqual((await status()).envChanged, changed, 'with the setting off');
+  });
+
+  test('the server hands the hint its login shell and its environment: zsh with a ZDOTDIR in the sandbox, a newer .zshrc there', async (t) => {
+    const h = hinted(t);
+    const zdotdir = join(h.d.s.home, '.config', 'zsh');
+    mkdirSync(zdotdir, { recursive: true });
+    const zshrc = join(zdotdir, '.zshrc');
+    writeFileSync(zshrc, 'export SOMETHING=1\n');
+    const seconds = Number((h.now() - HOUR) / 1_000_000_000n);
+    utimesSync(zshrc, seconds, seconds);
+    const server = await start(t, h, {
+      platform: (p) => ({ ...p, loginShell: '/bin/zsh', env: { ...p.env, ZDOTDIR: zdotdir } }),
+    });
+    assert.deepEqual(await nextHint(await server.page(), 'the bar for .zshrc'), {
+      file: '~/.config/zsh/.zshrc',
+      takenAtNs: String(h.taken),
+    });
   });
 });

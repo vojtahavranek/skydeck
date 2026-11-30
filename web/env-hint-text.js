@@ -1,6 +1,7 @@
 // Issue #234 (S2 5.2, 12.1): the words of the bar that says a startup file of the login shell
 // changed after the window's server took its environment, in parts as web/update-text.js's
-// `awayParts` gives them (a part with `code` is drawn as code). Pure: no DOM, no clock — the
+// `awayParts` gives them (a part with `code` is drawn as code; one with `whole` too is never broken
+// across lines: the command, while a long path may wrap). Pure: no DOM, no clock — the
 // caller gives its `now` in milliseconds and its time zone. The server's texts are put into the
 // sentence as they are; the page decides nothing.
 
@@ -14,7 +15,7 @@ import { dateTime } from './banner-text.js';
  * @param {EnvHintPayload} hint
  * @param {number} nowMs
  * @param {string} timeZone
- * @returns {{ text: string; code?: boolean }[]}
+ * @returns {{ text: string; code?: boolean; whole?: boolean }[]}
  */
 export function hintParts(hint, nowMs, timeZone) {
   const when = dateTime(hint.takenAtNs, nowMs, timeZone);
@@ -23,7 +24,7 @@ export function hintParts(hint, nowMs, timeZone) {
     {
       text: ` changed after this window's server took its environment${when === '' ? '' : ` (${when})`}. New sessions here do not have the change yet. To apply it, open a new terminal and run `,
     },
-    { text: 'skydeck window --restart', code: true },
+    { text: 'skydeck window --restart', code: true, whole: true },
     { text: ', then restart the sessions that need it.' },
   ];
 }

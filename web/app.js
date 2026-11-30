@@ -1368,6 +1368,7 @@ function showEnvHint(hint) {
       if (part.code !== true) return part.text;
       const code = document.createElement('code');
       code.textContent = part.text;
+      if (part.whole === true) code.classList.add('whole'); // the command: on one line
       return code;
     }),
   );
