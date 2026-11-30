@@ -70,7 +70,10 @@ skydeck window
 
 It starts skydeck's server in the background and opens an Edge window. Run it from a plain shell:
 every session in the window gets the environment of the shell that started the server (a Python
-virtual environment, `direnv` or an `AWS_PROFILE` included). You can close the terminal: the
+virtual environment, `direnv` or an `AWS_PROFILE` included). Change a startup file of your shell
+later (`~/.bashrc`, say) and a bar in the window says that new sessions there do not have the
+change yet, and how to bring it in: `skydeck window --restart` in a new terminal (install.md,
+"When a shell startup file changed"). You can close the terminal: the
 server runs on its own. Closing the window ends nothing either: the sessions keep running, and
 `skydeck window` opens it again. Try it first with a new session in a scratch folder, before you
 resume real work into it.
