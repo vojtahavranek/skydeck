@@ -22,6 +22,8 @@
 //   FAKE_SERVE_BOOT_ID      the boot id /ping reports (default: the current one; server.json
 //                           always carries the current one, so that its line stays alive)
 //   FAKE_SERVE_TERMINALS    how many terminals /status lists (default 0)
+//   FAKE_SERVE_ENV_AT       decimal ns: the time the environment was taken that server.json and
+//                           /status report as `envOrigin.atNs` (default: its own start)
 //   FAKE_SERVE_PAGES        the pages /status reports: a decimal number (default 0), or
 //                           `json:<JSON value>` for a count that is not a whole number
 //                           (`json:"3"`, `json:2.5`, `json:9007199254740993`)
@@ -145,6 +147,7 @@ refuseMalformed('FAKE_SERVE_RESTORE', /^(\[.*\]|silent-after:(0|[1-9][0-9]*))$/s
 );
 refuseMalformed('FAKE_SERVE_STATE', /^(starting(:(0|[1-9][0-9]*))?|stopping)$/);
 refuseMalformed('FAKE_SERVE_REQUESTS', /^\/./);
+refuseMalformed('FAKE_SERVE_ENV_AT', /^(0|[1-9][0-9]*)$/);
 
 const mode = env.FAKE_SERVE_MODE ?? 'serve';
 if (mode === 'exit') {
@@ -175,7 +178,7 @@ async function serve(silent: boolean): Promise<void> {
   const origin = env.SKYDECK_ENV_ORIGIN;
   const envOrigin = {
     dir: origin !== undefined && origin.startsWith('/') ? origin : process.cwd(),
-    atNs: startedAt,
+    atNs: env.FAKE_SERVE_ENV_AT ?? startedAt,
   };
   const port = 47613;
 

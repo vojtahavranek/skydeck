@@ -143,6 +143,45 @@ describe('starting (S2 5.2)', () => {
     assert.equal(json?.envOrigin.dir, origin);
   });
 
+  test('SKYDECK_ENV_AT not later than the start is recorded as the time the environment was taken (S2 16.5)', async (t) => {
+    const takenAt = String(BigInt(Date.now() - 2 * 3_600_000) * 1_000_000n);
+    const { d, test: running } = await startTestServer(t, { env: { SKYDECK_ENV_AT: takenAt } });
+    const json = readServerJson(d.platform.files, d.files.serverJson);
+    assert.ok(json !== null);
+    assert.equal(json.envOrigin.atNs, takenAt);
+    assert.notEqual(json.startedAt, takenAt);
+    assert.ok(BigInt(json.startedAt) > BigInt(takenAt));
+    const status = await controlClient(d.platform.net, d.files.serverSock).status();
+    assert.equal(status.envOrigin.atNs, takenAt);
+    assert.equal(status.startedAtNs, json.startedAt);
+    const iso = new Date(Number(BigInt(takenAt) / 1_000_000n)).toISOString();
+    const lines = running.logs().filter((line) => line.includes('its environment was taken'));
+    assert.equal(lines.length, 1, lines.join('\n'));
+    assert.ok(
+      lines[0]!.endsWith(
+        ` server: its environment was taken at ${iso} (carried over an update from the window)`,
+      ),
+      lines[0],
+    );
+  });
+
+  test('a SKYDECK_ENV_AT later than the start, or not a time, is ignored: the start is recorded, nothing is logged', async (t) => {
+    const later = String(BigInt(Date.now() + 3_600_000) * 1_000_000n);
+    for (const value of [later, 'soon']) {
+      const { d, test: running } = await startTestServer(t, { env: { SKYDECK_ENV_AT: value } });
+      const json = readServerJson(d.platform.files, d.files.serverJson);
+      assert.ok(json !== null, value);
+      assert.equal(json.envOrigin.atNs, json.startedAt, value);
+      const status = await controlClient(d.platform.net, d.files.serverSock).status();
+      assert.equal(status.envOrigin.atNs, json.startedAt, value);
+      assert.deepEqual(
+        running.logs().filter((line) => line.includes('its environment was taken')),
+        [],
+        value,
+      );
+    }
+  });
+
   test('a second server of the same checkout → ServeExit 0; of another checkout → 11', async (t) => {
     const { server, d } = await startTestServer(t);
     const holder = `\\(pid ${process.pid}, from ${d.platform.appRoot}\\)`;

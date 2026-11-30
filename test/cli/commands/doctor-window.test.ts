@@ -181,6 +181,22 @@ describe('doctor: the server', () => {
     assert.ok(stillRuns(m, fake), 'doctor does not stop it');
   });
 
+  test('a server whose environment was taken before its start: the environment line gives that time, not the start (S2 16.5)', async (t) => {
+    const m = machine(t);
+    const project = join(m.s.root, 'project');
+    mkdirSync(project);
+    const takenAt = 1_762_988_000_123_456_789n;
+    await startFakeServe(t, m, { SKYDECK_ENV_ORIGIN: project, FAKE_SERVE_ENV_AT: String(takenAt) });
+
+    const r = await doctor(m);
+
+    const line = lineOf(r, 'info', /the window's server runs:/);
+    assert.ok(
+      line.endsWith(`environment of skydeck window run in ${project} at 2025-11-12T22:53:20.123Z`),
+      line,
+    );
+  });
+
   test('a server of another build of this checkout: a problem naming --restart', async (t) => {
     const m = machine(t);
     await startFakeServe(t, m, { FAKE_SERVE_BUILD: 'ffffffffffffffff' });
