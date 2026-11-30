@@ -980,6 +980,151 @@ test('S2 12.9: dragging a session of Open', async (t) => {
   );
 
   await t.test(
+    'the list scrolls while a drag is held at its edges: down to the end (the drop then last), back up to its top, and stops once the pointer leaves the zone',
+    async (t) => {
+      const ids = Array.from({ length: 9 }, (_, n) => sid(40 + n));
+      const { page, w } = await world(t, chromium, dragList(ids.map((id) => ({ id }))), {
+        width: 900,
+        height: 360,
+      });
+      const body = await boxOf(page, '#list .list-body');
+      const scrolls = await page.evaluate(() => {
+        const one = document.querySelector('#list .list-body') as HTMLElement;
+        return one.scrollHeight > one.clientHeight;
+      });
+      assert.ok(scrolls, 'the list is taller than its body');
+      const x = body.x + 60;
+      await dragTo(page, at(await boxOf(page, rowSel(ids[0] as string))), {
+        x,
+        y: body.y + body.height - 4,
+      });
+      await page.waitForFunction(
+        () => (document.querySelector('#list .list-body') as HTMLElement).scrollTop > 0,
+        null,
+        { timeout: PAGE_WAIT_MS },
+      );
+      await page.waitForFunction(
+        () => {
+          const one = document.querySelector('#list .list-body') as HTMLElement;
+          return one.scrollTop + one.clientHeight >= one.scrollHeight - 1;
+        },
+        null,
+        { timeout: PAGE_WAIT_MS },
+      );
+      await page.mouse.move(x, body.y + 3, { steps: 4 });
+      await page.waitForFunction(
+        () => (document.querySelector('#list .list-body') as HTMLElement).scrollTop === 0,
+        null,
+        { timeout: PAGE_WAIT_MS },
+      );
+      // Out of the zone: the loop stops (two frames later the list is where it was).
+      await page.mouse.move(x, body.y + body.height - 4, { steps: 2 });
+      await page.waitForFunction(
+        () => (document.querySelector('#list .list-body') as HTMLElement).scrollTop > 0,
+        null,
+        { timeout: PAGE_WAIT_MS },
+      );
+      await page.mouse.move(x, body.y + body.height / 2, { steps: 2 });
+      const still = await page.evaluate(async () => {
+        const one = document.querySelector('#list .list-body') as HTMLElement;
+        const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        await frame();
+        const first = one.scrollTop;
+        await frame();
+        await frame();
+        return [first, one.scrollTop];
+      });
+      assert.equal(still[1], still[0], 'no scroll out of the zone');
+      // Back down to the end, and the drop there: last.
+      await page.mouse.move(x, body.y + body.height - 4, { steps: 2 });
+      await page.waitForFunction(
+        () => {
+          const one = document.querySelector('#list .list-body') as HTMLElement;
+          return one.scrollTop + one.clientHeight >= one.scrollHeight - 1;
+        },
+        null,
+        { timeout: PAGE_WAIT_MS },
+      );
+      await page.mouse.up();
+      await w.act(1);
+      assert.deepEqual(actsFrom(w, 0), [
+        { kind: 'reorder-to', sessionId: ids[0], within: 'open', before: null },
+      ]);
+    },
+  );
+
+  await t.test('a pen drags as the mouse does', async (t) => {
+    const { page, w } = await world(t, chromium, dragList(FOUR));
+    const cdp = await page.context().newCDPSession(page);
+    const from = at(await boxOf(page, rowSel(C)));
+    const to = at(await boxOf(page, rowSel(A)), 3);
+    const base = { x: from.x, button: 'left', pointerType: 'pen' } as const;
+    await cdp.send('Input.dispatchMouseEvent', {
+      ...base,
+      y: from.y,
+      type: 'mouseMoved',
+      button: 'none',
+    });
+    await cdp.send('Input.dispatchMouseEvent', {
+      ...base,
+      y: from.y,
+      type: 'mousePressed',
+      buttons: 1,
+      clickCount: 1,
+    });
+    for (const y of [from.y - 4, from.y - 12, (from.y + to.y) / 2, to.y]) {
+      await cdp.send('Input.dispatchMouseEvent', { ...base, y, type: 'mouseMoved', buttons: 1 });
+    }
+    assert.equal((await line(page)).shown, true, 'the line under a pen');
+    await cdp.send('Input.dispatchMouseEvent', {
+      ...base,
+      y: to.y,
+      type: 'mouseReleased',
+      buttons: 0,
+      clickCount: 1,
+    });
+    await w.act(1);
+    assert.deepEqual(actsFrom(w, 0), [
+      { kind: 'reorder-to', sessionId: C, within: 'open', before: A },
+    ]);
+  });
+
+  await t.test('touch still scrolls the list: no line, nothing dimmed, no act (A5)', async (t) => {
+    const ids = Array.from({ length: 14 }, (_, n) => sid(40 + n));
+    const { page, w } = await world(t, chromium, dragList(ids.map((id) => ({ id }))), {
+      width: 900,
+      height: 360,
+    });
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    const from = at(await boxOf(page, rowSel(ids[5] as string)));
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: from.x, y: from.y }],
+    });
+    let lineSeen = false;
+    let dimSeen = false;
+    for (let dy = 10; dy <= 120; dy += 10) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: from.x, y: from.y - dy }],
+      });
+      lineSeen ||= (await line(page)).shown;
+      dimSeen ||= (await dimmed(page)).length > 0;
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForFunction(
+      () => (document.querySelector('#list .list-body') as HTMLElement).scrollTop > 0,
+      null,
+      { timeout: PAGE_WAIT_MS },
+    );
+    assert.equal(lineSeen, false, 'no line');
+    assert.equal(dimSeen, false, 'nothing dimmed');
+    await settle(page);
+    assert.deepEqual(w.acts(), []);
+  });
+
+  await t.test(
     'against a real server: S2 dragged above S1, the slot chords reach the rows at their new numbers',
     async (t) => {
       const l = await launched(t, chromium);

@@ -17,12 +17,13 @@
 // dragged thing gone end it with nothing moved; the Esc does nothing else and is swallowed with its
 // repeats until its release, so that none reaches a terminal. A drag that ends with nothing sent
 // gives the keyboard back to the zone it was in at the press (a row's press moved it to the list).
+// Held near the body's top or bottom edge, a drag scrolls the list (`edgeStep`, each frame).
 // After a drop the dragged thing is selected with the list zone (no terminal takes the keyboard)
 // and stays dimmed until the list of the new order comes, or the refusal.
 
 /** @import { OpenBox, Place, Subject } from './list-drag-place.js' */
 /** @import { Zone } from './keys.js' */
-import { dropPlace, pressBegun } from './list-drag-place.js';
+import { dropPlace, edgeStep, pressBegun } from './list-drag-place.js';
 
 /**
  * What the gesture needs of the list (web/list.js, which alone knows what is drawn) and of app.js.
@@ -83,6 +84,8 @@ export function createListDrag(body, root, deps) {
   let swallow = false;
   /** An Esc that ended a drag is held: its repeats are swallowed until its keyup or a blur. */
   let escHeld = false;
+  /** The edge scroll's next frame. @type {number | null} */
+  let frame = null;
 
   /** @param {HTMLElement[]} next */
   const mark = (next) => {
@@ -169,8 +172,32 @@ export function createListDrag(body, root, deps) {
     }, 0);
   };
 
-  /** The edge scroll's next frame. @type {number | null} */
-  let frame = null;
+  /**
+   * The edge scroll: while a drag holds the pointer within EDGE_PX of the body's top or bottom, each
+   * frame scrolls the body by `edgeStep` (the place follows through the body's `scroll` event),
+   * until the step is 0 or the body scrolls no further; a move or a render starts it again.
+   */
+  const edgeFrame = () => {
+    frame = null;
+    if (phase !== 'dragging') {
+      return;
+    }
+    const visible = body.getBoundingClientRect();
+    const step = edgeStep(lastY, visible.top, visible.bottom);
+    if (step === 0) {
+      return;
+    }
+    const before = body.scrollTop;
+    body.scrollTop = before + step;
+    if (body.scrollTop !== before) {
+      frame = requestAnimationFrame(edgeFrame);
+    }
+  };
+  const startEdge = () => {
+    if (frame === null && phase === 'dragging') {
+      frame = requestAnimationFrame(edgeFrame);
+    }
+  };
   function stopEdge() {
     if (frame !== null) {
       cancelAnimationFrame(frame);
@@ -281,6 +308,7 @@ export function createListDrag(body, root, deps) {
         body.dataset['dragging'] = '';
         deps.began();
         look();
+        startEdge();
         return;
       }
       if (phase === 'dragging') {
@@ -289,6 +317,7 @@ export function createListDrag(body, root, deps) {
           return;
         }
         look();
+        startEdge();
       }
     },
     true,
@@ -396,6 +425,7 @@ export function createListDrag(body, root, deps) {
           return;
         }
         look();
+        startEdge();
         return;
       }
       if (phase === 'answered' && fresh) {
