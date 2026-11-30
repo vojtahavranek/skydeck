@@ -38,6 +38,7 @@ import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
+import { createEnvHint } from './env-hint.ts';
 import { readFavourites } from './favourites.ts';
 import type { KeeperHello } from './frames.ts';
 import type { ActionHandler, SlotHold, TerminalHub } from './hub.ts';
@@ -125,6 +126,9 @@ export interface ServerOptions {
    *  (`ENDED_AT_ONCE_MS` when absent), so that a page test on a loaded machine is not raced by
    *  it. `serve` never sets it. */
   shellEndedAtOnceMs?: number;
+  /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
+   *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
+  envHintEveryMs?: number;
 }
 
 export interface RunningServer {
@@ -678,6 +682,24 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       restoreRunning: () => restorer.running(),
       stopping: () => stopBegun,
     });
+    // Issue #234 (S2 5.2): the bar of a startup file modified after the environment was taken;
+    // what it shows to every page on each change (`pages` is read only when it changes).
+    const envHint = createEnvHint({
+      files: { stat: (path) => fs.stat(path) },
+      clock,
+      store: deck.store,
+      homeDir: platform.homeDir,
+      loginShell: platform.loginShell,
+      serverEnv: environment.env,
+      takenAtNs: BigInt(envOrigin.atNs),
+      enabled: () => deck.config.window.envHint === 'on',
+      changed: (payload) => {
+        pages.envHint(payload);
+      },
+      log: quietLog,
+      stopping: () => stopBegun,
+      ...(options.envHintEveryMs === undefined ? {} : { everyMs: options.envHintEveryMs }),
+    });
     // F42 (S2 12.1): Open's kept order, read before the first list; absent until the first move.
     const openOrder = createOpenOrder({
       store: deck.store,
@@ -830,8 +852,10 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       settings,
       settingsChanged: (payload) => {
         pages.settings(payload);
+        envHint.check(); // issue #234: off takes the bar away at once, on looks again
       },
       updates,
+      envHint,
       // F37 (S2 12.9): a session of Open moved by hand, for the page's last view.
       reorder: (page, sessionId, direction) => reorder.reorder(page.view, sessionId, direction),
       // S2 12.9 (dragging): a session of Open dropped at a place, for the page's last view.
@@ -1012,6 +1036,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       starting: () => !ready,
       seen: attending.seen,
       update: () => updates.payload(),
+      envHint: () => envHint.payload(),
       colours: (theme) => {
         themeFile.report(theme);
       },
@@ -1070,6 +1095,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       attention: attending.tick,
       tickets: ticketFetches,
       updates,
+      envHint,
       carryOver,
     });
     tick = startedTick;

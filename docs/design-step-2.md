@@ -538,6 +538,54 @@ printed. `skydeck window`, `skydeck window --restart`, a server replaced for a n
 `skydeck update` typed in a terminal start the server with the typing shell's environment, which has
 no such variable: a fresh copy, and the server's start is its time.
 
+**The hint that a startup file changed** (issue #234). A shell startup file changed after the
+copy was taken is in a new terminal but not in the window's sessions. While `window.envHint` is
+`"on"` (16.4, the default) the server shows a bar on every page (12.1) when a startup file of the
+account's login shell (`platform.loginShell`, by its base name, exact names only) was modified
+after `envOrigin.atNs` and not after now: bash, `~/.bashrc`, `~/.bash_profile`, `~/.bash_login`,
+`~/.profile`; zsh, `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin` in the home or, with a `ZDOTDIR`
+in the server's environment that is set, absolute and not the home, those four in it and also
+`~/.zshenv` (where `ZDOTDIR` is usually set), five paths; fish, `config.fish` in
+`$XDG_CONFIG_HOME/fish` (set and absolute) or `~/.config/fish`; any other shell, and none known,
+`~/.profile`. A missing file is skipped, a link is seen through its target (`stat`). The check
+reads file dates only (`src/window/env-hint.ts` is handed `stat` alone and no runner): no file's
+content is read, nothing is watched, no shell is run. The bar names the file modified most
+recently (`~/…`), the time the copy was taken, that new sessions here do not have the change yet,
+and what to do: open a new terminal, run `skydeck window --restart` there, then restart the
+sessions that need it. **When it looks**: at the server's first tick, then once a minute, counted
+on the clock that cannot step (10.1); and at once at the page's acts that start programs with the
+server's environment — `new`, `resume`, `restart`, `shell`, `restore` (8.2.3) —, before anything
+is started, also when the start is then refused; not at the command line's starts in the window
+(`POST /new`, `/resume`, `/restore`), which wait for the minute. A change of `window.envHint`
+looks at once: `off` takes a shown bar away and the bar's look stops (no `stat` at all), `on`
+looks again. **The ×** (`env-hint-seen`) hides the bar on every page and stores the shown file's
+modification time (`kv window_env_hint_dismissed`, 10.2); the bar shows again only for a file
+modified later. So it stays hidden across "Update now" and any server that starts with the same
+old environment (the same `SKYDECK_ENV_AT`), and a server with a fresh copy (`skydeck window
+--restart` in a terminal) has a copy newer than the files: no bar, with no click. **The limits**
+(named, not built):
+
+- files a startup file reads in, anything under `/etc`, `direnv`, variables exported by hand are
+  not looked at; any edit raises the bar, also one that changes no variable; a deleted startup
+  file is not noticed; a startup file replaced by one with an older date raises nothing;
+- `skydeck window --restart` typed in a terminal opened before the change copies the old
+  environment and makes the copy look new; a shell under a session in the window (7.10) is such a
+  terminal, since it has the server's copy;
+- a file dated later than now (a restored backup, a wrong clock) is skipped until its date has
+  passed, by the bar and by `doctor` alike — otherwise it would bring the bar back after every
+  restart, and one × would store its far date and hide every real change until then; so a wall
+  clock that steps back to before a shown file's date takes the bar away for one look (nothing is
+  stored), and it is back within the minute;
+- bash: all four files are looked at, though a bash login shell reads only the first of
+  `.bash_profile`, `.bash_login`, `.profile` that exists, so an edit of one it does not read raises
+  the bar too;
+- zsh started by another login shell: an account whose login shell is bash and whose bash startup
+  file starts zsh has its zsh files not looked at (the list follows the account's login shell);
+- a file written in the first few milliseconds after the copy can look older (the kernel stamps a
+  file with a clock that can lag the precise one);
+- the first update INTO this version cannot carry the copy's time (the old server sets no
+  `SKYDECK_ENV_AT`): that server records its own start, as before.
+
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it
 names is not alive by design 5.5's rule; so a second server of the same installation — another
@@ -6603,7 +6651,8 @@ command's, because the command is what runs:
   gets the variable (7.4 removes it); the server's own helpers (the keeper process, python3, `gh`,
   the ticket-status programs, the window's `git fetch`) and the updater's own programs see it, as
   they see `SKYDECK_ENV_ORIGIN`. The first update INTO a build that sets it cannot carry: the old
-  server sets nothing, and the new one records its own start, as before.
+  server sets nothing, and the new one records its own start, as before. So the bar of a changed
+  startup file (5.2) survives "Update now" as it is: the same copy time, and its × kept in `kv`.
 - **`--from-window <commit>`** (a flag the usage text does not name; with `--check` a usage
   error; refused under `CLAUDECODE` as the command is) changes these things and nothing else. The
   look makes **no fetch** (nothing can wait at a prompt, the network is not used) and the
