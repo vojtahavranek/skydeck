@@ -34,6 +34,7 @@ import {
   fieldText,
   keptText,
 } from './carry-over-text.js';
+import { setHotkeyLabel } from './hotkey.js';
 
 /**
  * @typedef {object} CarryDeps
@@ -203,9 +204,10 @@ export function createCarryOver(host, deps) {
   done.label.classList.add('carry-done');
   setText(done.text, DONE_TEXT);
   const apply = /** @type {HTMLButtonElement} */ (
-    element('button', 'card-button primary carry-apply', APPLY_TEXT)
+    element('button', 'card-button primary carry-apply')
   );
   apply.type = 'button';
+  setHotkeyLabel(apply, APPLY_TEXT, 'c'); // issue #228: the list's `c` comes here
   const dismiss = /** @type {HTMLButtonElement} */ (
     element('button', 'card-button carry-dismiss', DISMISS_TEXT)
   );

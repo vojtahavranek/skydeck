@@ -510,6 +510,16 @@ kbd {
 .zone.focused {
   border-top-color: var(--selline);
 }
+/* Issue #228 (S2 12.5, 12.9): the letter of a button's list key (web/hotkey.js), underlined only
+   while the list's keys work (app.js's `list-keys`) and only on a button that is not disabled. An
+   underline takes no room: its coming and going moves nothing. */
+.hotkey {
+  text-decoration: none;
+}
+.app.list-keys :is(.header-button, .carry-apply):not(:disabled, [aria-disabled='true']) .hotkey {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}
 .list-zone {
   display: flex;
   flex-direction: column;

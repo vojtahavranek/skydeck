@@ -2970,6 +2970,7 @@ function setZone(zone, moveFocus = true) {
   dom.rightZone.classList.toggle('focused', zone === 'terminal');
   dom.focusZone.textContent = zone === 'list' ? 'Focus: list' : 'Focus: terminal';
   renderList(zone);
+  markListKeys();
   if (!moveFocus) {
     return;
   }
@@ -3080,6 +3081,28 @@ document.addEventListener('focusin', (event) => {
   } else if (dom.rightZone.contains(target) && state.zone !== 'terminal') {
     setZone('terminal', false);
   }
+});
+
+/**
+ * Issue #228 (S2 12.5, 12.9): the class `list-keys` of `.app` while the list's keys work — the
+ * list zone, the keyboard on the list itself, no dialog, switcher or tour shown and the page not
+ * inert —, the rule `onKeyDown` acts on list keys by; under it the buttons' keys are underlined
+ * in their labels (web/hotkey.js, style.css). Kept at every move of the keyboard, every change of
+ * the zone (`setZone`) and of the page's inertness (a dialog, the switcher, the tour, the update's
+ * running form shown or closed), and after every key.
+ */
+function markListKeys() {
+  const works = state.zone === 'list' && listHasKeyboard() && !modal() && !appRoot.inert;
+  if (appRoot.classList.contains('list-keys') !== works) {
+    appRoot.classList.toggle('list-keys', works);
+  }
+}
+document.addEventListener('focusin', markListKeys);
+document.addEventListener('focusout', markListKeys);
+addEventListener('keyup', markListKeys, true);
+new MutationObserver(markListKeys).observe(appRoot, {
+  attributes: true,
+  attributeFilter: ['inert'],
 });
 
 // --- keys (S2 12.9) -----------------------------------------------------------------------------

@@ -3833,7 +3833,8 @@ was started with (below), and buttons Note, from issue #166 Restart (12.10: only
 tooltips `park it: it waits under Parked (k)` and `back under Open (k)`), and last `Unread` /
 `Read` (12.4: `Read` while the session has a mark seeing clears — ended, finished or unread —,
 else `Unread`; tooltips `mark it read (e)` and `mark it unread: it needs you until you come back to
-it (e)`; the act and the toast are those of `e`, 12.9). The buttons give way, none is cut (ruled
+it (e)`; the act and the toast are those of `e`, 12.9). From issue #228 the letter of a button's
+list key is underlined in its label while the list's keys work (12.9). The buttons give way, none is cut (ruled
 for #166): Restart is not shown while the header is 450 px wide inside or less, Unread / Read while
 it is 382 px or less, and Park / Unpark while it is 290 px or less (measured in the suite's font:
 with Restart, Unpark and Unread a button is cut below 372 px and the state lies under Note below
@@ -4704,6 +4705,25 @@ no key and no keyboard: it is not focusable and every mousedown on it is cancell
 drag leaves the keyboard where it was (in the shell, the session's terminal or the list). No single key of the
 list opens a shell (ruled): a sentence typed into the list by mistake would open one at its first
 `s` and type the rest into a login shell, to run at the next Enter.
+
+**The keys in the labels** (issue #228; the owner's decisions of 2026-11-29 and 2026-11-30). The
+list key of each button of the header (12.5) and of the carry-over bar's `Carry over` (12.6) is a
+letter of the button's label, and the page underlines it there, at the first place the letter
+stands, whatever its case: the N of `Note` (`n`), the R of `Restart` (`r`), the D of `Done` and the
+d of `Undone` (`d`), the k of `Park` and `Unpark` (`k`), the e of `Unread` and `Read` (`e`), the t
+of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `Pull requests` (`p`), the g of
+`+ group` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
+letter. The underline shows only while the list's keys work, by the rule the page acts on them
+by: the list zone, the keyboard on the list itself (not in the filter's field, not on a control),
+and no dialog, switcher or tour shown (the key help is none of them); with the keyboard anywhere
+else none shows, and a disabled button (`Carry over` while its act waits) shows none. An underline
+takes no room: its coming and going moves nothing. The letter is wrapped in an element of its own
+(`web/hotkey.js`) and no character is added, so the button's text and its accessible name stay
+the label; the tooltips still name the key in brackets. `Shell` (its key is a chord,
+Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and every other button
+of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
+were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
+↑ ↓ and Shift+↑ Shift+↓ do.
 
 **Marking unread** (12.4). In the list zone `e` marks the selected session unread, or read while
 it has a mark seeing clears (ended, finished, unread), as the header's `Unread` / `Read` does
@@ -6938,6 +6958,12 @@ In the browser suite, besides those:
   jump, the one guard for `k`, `d` and the end dialog, the key help's line, and the number freed:
   after `k` Ctrl+Shift+2 says `no session in slot 2`, and the next session takes 2; the moment a
   list comes held still against a scripted stand-in;
+- issue #228 (`test-page/hotkey.test.ts`; the split of a label in `test/web/hotkey.test.ts`): with
+  the keyboard on the list each button of the header and `Carry over` has exactly one letter
+  underlined, its key's, read from the computed style; none with the keyboard in the terminal or
+  the filter, under a dialog or the switcher, on `Shell`, on ✎ or on a disabled `Carry over`; the
+  text and the accessible name are the plain label, nothing moves, and `Undone`, `Unpark` and
+  `Read` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the
