@@ -522,20 +522,20 @@ with a project's `direnv`, virtual environment or `AWS_PROFILE` gives them to ev
 `server.json`, `GET /status` and `doctor` say where it came from (`environment of skydeck window
 run in <directory> at <time>`), and a change reaches new terminals only after `skydeck window
 --restart`. `serve` itself runs in `/`, so `skydeck window` passes its own working directory in
-`SKYDECK_ENV_ORIGIN`; `serve` takes the variable out of its environment (no program inherits it)
-and records that directory, with its own start time (or the time an update carried, below), as
-where its environment came from. A `serve` started by hand, without the variable, records its own
-working directory. A server started by an update from the window (16.5, "Update now") has the
-stopped server's environment: the updater is started with it and with the directory it came from
-as its working directory, and the `skydeck window` it runs passes that directory on, so the new
-server names the same directory; the updater
-is also given `SKYDECK_ENV_AT`, the time that environment was taken (16.5), which `serve` takes out
-as it takes `SKYDECK_ENV_ORIGIN` and records as `envOrigin.atNs` in place of its own start, so the
-new server also names the time the copy was taken. It takes the variable only when it is decimal
-nanoseconds as `server.json` holds a time and not later than its own start; any other value is
-ignored and not printed. `skydeck window`, `skydeck window --restart`, a server replaced for a new
-build and a `skydeck update` typed in a terminal start the server with the typing shell's
-environment, which has no such variable: a fresh copy, and the server's start is its time.
+`SKYDECK_ENV_ORIGIN`; `serve` takes the variable out of its environment (no program or shell of a
+session gets it, 7.4) and records that directory, with its own start time (or the time an update
+carried, below), as where its environment came from. A `serve` started by hand, without the
+variable, records its own working directory. A server started by an update from the window (16.5,
+"Update now") has the stopped server's environment: the updater is started with it and with the
+directory it came from as its working directory, and the `skydeck window` it runs passes that
+directory on, so the new server names the same directory; the updater is also given
+`SKYDECK_ENV_AT`, the time that environment was taken (16.5), which `serve` takes out as it takes
+`SKYDECK_ENV_ORIGIN` and records as `envOrigin.atNs` in place of its own start, so the new server
+also names the time the copy was taken. It takes the variable only when it is decimal nanoseconds as
+`server.json` holds a time and not later than its own start; any other value is ignored and not
+printed. `skydeck window`, `skydeck window --restart`, a server replaced for a new build and a
+`skydeck update` typed in a terminal start the server with the typing shell's environment, which has
+no such variable: a fresh copy, and the server's start is its time.
 
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it

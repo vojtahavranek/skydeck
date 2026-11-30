@@ -123,10 +123,11 @@ export function serverEnvironment(env: Env): {
 
 /**
  * S2 16.5: the time the server's environment was taken: the carried time (serverEnvironment's
- * `takenAt`) when there is one and it is not later than the server's start, else the start.
+ * `takenAt`) when there is one, it is a time (`isNsText`) and it is not later than the server's
+ * start, else the start. Never throws.
  */
 export function environmentTakenAt(carried: string | null, startedNs: Ns): Ns {
-  if (carried === null) return startedNs;
+  if (carried === null || !isNsText(carried)) return startedNs;
   const carriedNs = BigInt(carried);
   return carriedNs <= startedNs ? carriedNs : startedNs;
 }

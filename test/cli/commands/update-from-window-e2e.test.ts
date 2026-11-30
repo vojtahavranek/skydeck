@@ -361,11 +361,38 @@ describe('Update now end to end: a real server, the real launcher, a real fast-f
     assert.ok(stillRuns(standin.pid, standinStart), 'the terminal opened before still runs');
     assert.equal(h.d.deck.store.getKv('window_update_run'), null, 'the entry was read and removed');
 
-    // The terminal ends before the sandbox goes: the server stopped, its keeper killed, the
-    // stand-in gone, so that nothing writes into the sandbox while it is removed.
+    // A session started on the server that came back: its program does not get the variable that
+    // server's own environment holds (S2 7.4).
+    const later = await back.act({
+      kind: 'new',
+      dir: h.project,
+      label: 'after',
+      group: '',
+      flags: '',
+      cols: 80,
+      rows: 24,
+    });
+    assert.equal(later.ok, true, JSON.stringify(later));
+    await until(
+      () => readRecords(h.d.record).filter((r) => r.ev === 'start').length === 2,
+      'the second stand-in started',
+      WAIT_MS,
+    );
+    const second = readRecords(h.d.record).filter((r) => r.ev === 'start')[1];
+    assert.ok(second !== undefined && second.ev === 'start');
+    assert.notEqual(second.pid, standin.pid);
+    const secondStart = procStartOf(second.pid);
+    assert.ok(second.envNames.length > 0, 'the stand-in recorded its environment names');
+    assert.equal(second.envNames.includes('SKYDECK_ENV_AT'), false, second.envNames.join(' '));
+
+    // The terminals end before the sandbox goes: the server stopped, its keepers killed, the
+    // stand-ins gone, so that nothing writes into the sandbox while it is removed.
     await stopCopy(h);
     killKeepersIn(h.d.s, h.d.box.runtimeDir);
     await until(() => !stillRuns(standin.pid, standinStart), 'the stand-in ended', WAIT_MS);
+    if (secondStart !== null) {
+      await until(() => !stillRuns(second.pid, secondStart), 'the second stand-in ended', WAIT_MS);
+    }
   });
 
   test('an untracked file where the new commit puts one: the merge is refused, a server of the same build comes back, the page gets the reason, HEAD unmoved', async (t) => {

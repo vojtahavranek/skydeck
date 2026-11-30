@@ -168,7 +168,7 @@ test('serverEnvironment removes a SKYDECK_ENV_AT that is not decimal ns up to in
   }
 });
 
-test('environmentTakenAt: the carried time when it is not later than the start, else the start', () => {
+test('environmentTakenAt: the carried time when it is a time not later than the start, else the start (no throw for a text that is no time)', () => {
   const start = 1_762_988_000_000_000_000n;
   assert.equal(
     environmentTakenAt(String(start - 7_200_000_000_000n), start),
@@ -177,6 +177,9 @@ test('environmentTakenAt: the carried time when it is not later than the start, 
   assert.equal(environmentTakenAt(String(start), start), start);
   assert.equal(environmentTakenAt(String(start + 1n), start), start);
   assert.equal(environmentTakenAt(null, start), start);
+  for (const text of ['soon', '', '-1', '01', '1'.repeat(20)]) {
+    assert.equal(environmentTakenAt(text, start), start, JSON.stringify(text));
+  }
 });
 
 test('updaterEnvironment adds SKYDECK_ENV_AT and nothing else, and does not change its argument', () => {

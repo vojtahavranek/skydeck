@@ -851,6 +851,23 @@ test('tokenState rejects a state it does not know; status an answer of the wrong
   }
 });
 
+test('status refuses an answer whose time is more than int64, by the rule server.json is read by', async () => {
+  const good = fakeNet(
+    answering(200, { ...STATUS, envOrigin: { ...STATUS.envOrigin, atNs: '9223372036854775807' } }),
+  );
+  assert.equal(
+    (await controlClient(good.net, SOCK).status()).envOrigin.atNs,
+    '9223372036854775807',
+  );
+  for (const body of [
+    { ...STATUS, envOrigin: { ...STATUS.envOrigin, atNs: '9223372036854775808' } },
+    { ...STATUS, startedAtNs: '9223372036854775808' },
+  ]) {
+    const status = fakeNet(answering(200, body));
+    await assert.rejects(controlClient(status.net, SOCK).status(), /cannot be read/);
+  }
+});
+
 test('the client refuses an argument the server would refuse, and sends nothing', async () => {
   const { net, sent } = fakeNet(answering(200, { ok: true }));
   const client = controlClient(net, SOCK);
