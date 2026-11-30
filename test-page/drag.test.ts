@@ -872,6 +872,42 @@ test('S2 12.9: dragging a session of Open', async (t) => {
   );
 
   await t.test(
+    'while a drop is unanswered, another selection made by the arrow keys is scrolled into view',
+    async (t) => {
+      const ids = Array.from({ length: 12 }, (_, n) => sid(40 + n));
+      const { page, w } = await world(t, chromium, dragList(ids.map((id) => ({ id }))), {
+        width: 900,
+        height: 360,
+      });
+      const last = ids[11] as string;
+      await page.evaluate(() => {
+        const body = document.querySelector('#list .list-body') as HTMLElement;
+        body.scrollTop = body.scrollHeight;
+      });
+      // Dragged from the bottom, the list wheeled to its top, dropped before the second row.
+      await dragTo(
+        page,
+        at(await boxOf(page, rowSel(last))),
+        at(await boxOf(page, rowSel(last)), 3),
+      );
+      await page.mouse.wheel(0, -2000);
+      await until(async () => (await bodyTop(page)) === 0, 'wheeled to the top');
+      const target = await boxOf(page, rowSel(ids[1] as string));
+      await page.mouse.move(at(target, 3).x, at(target, 3).y, { steps: 3 });
+      await page.mouse.up();
+      await w.act(1);
+      await settle(page);
+      assert.equal(await bodyTop(page), 0, 'no scroll to the dropped row');
+      assert.equal(await zone(page), 'Focus: list');
+      const other = ids[10] as string;
+      assert.equal(await inView(page, rowSel(other)), false);
+      await page.keyboard.press('ArrowUp'); // from the dropped row, still drawn at its old place
+      await until(async () => (await selectedRow(page)) === other, 'the row above it selected');
+      await until(() => inView(page, rowSel(other)), 'the selected row in view');
+    },
+  );
+
+  await t.test(
     'beyond the fold: after a refusal the selected row is brought into view',
     async (t) => {
       const ids = Array.from({ length: 12 }, (_, n) => sid(40 + n));
@@ -968,7 +1004,7 @@ test('S2 12.9: dragging a session of Open', async (t) => {
   );
 
   await t.test(
-    'a release that went to another window: once the window has the focus again a new Esc reaches the terminal, once; the late release is no click',
+    'a release that went to another window: once the window has the focus again a new Esc reaches the terminal, once; a click made by a key acts; the late release is no click, the next press is',
     async (t) => {
       const rows = [{ id: A, term: TERM_A }, { id: B }, { id: C }];
       const { page, w } = await world(t, chromium, dragList(rows));
@@ -987,12 +1023,28 @@ test('S2 12.9: dragging a session of Open', async (t) => {
         inputs(w, from).map((one) => one['data']),
         ['\x1b'],
       );
+      // The mouse's clicks are swallowed until the next press; a click made by a key is not: Space
+      // on a focused chip turns it on.
+      const viewsBefore = views(w).length;
+      await page.locator('#list .list-chip').first().focus();
+      await page.keyboard.press('Space');
+      await until(
+        () =>
+          views(w)
+            .slice(viewsBefore)
+            .some((one) => Array.isArray(one['chips']) && one['chips'].length === 1),
+        'the chip turned on by Space',
+      );
       // The button, still down here, comes up over the pressed row: no click, no act.
       await page.mouse.move(at(await boxOf(page, rowSel(C))).x, at(await boxOf(page, rowSel(C))).y);
       await page.mouse.up();
       await settle(page);
       assert.deepEqual(w.acts(), []);
       assert.equal(await selectedRow(page), A);
+      // The next press is a click again.
+      const b = at(await boxOf(page, rowSel(B)));
+      await page.mouse.click(b.x, b.y);
+      await until(async () => (await selectedRow(page)) === B, 'a click after it selects B');
     },
   );
 
