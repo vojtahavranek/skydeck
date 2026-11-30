@@ -11,8 +11,9 @@
  * only, so that the set of numbers in use does not change (a gap stays a gap): a terminal can gain
  * a number and another lose its own.
  *
- * `assignSlots` takes any new order, so that another way of reordering (drag and drop) only needs
- * to say what the new order is.
+ * `assignSlots` takes any new order. Its second caller is the drop (drag and drop, S2 12.9):
+ * `placedRows` puts a session's unit, or a row inside its block, at a named place of Open, over the
+ * same units as the keys, and the numbers are handed out by the same rule.
  *
  * Imports: types only, from `protocol.ts`.
  */
@@ -194,4 +195,84 @@ export function planReorder(
     return moved;
   }
   return { ok: true, rows: moved.rows, slots: assignSlots(moved.rows) };
+}
+
+/**
+ * S2 12.9 (dragging): where a dropped session lands, by session ids as the page draws Open, never
+ * by positions. `within: 'open'`: the unit holding `sessionId` (its whole block when it is in one)
+ * goes before the unit whose first row is `before`, or after the last unit for null. `within:
+ * 'group'`: the row alone moves among its block's rows, before the block's row `before`, or last of
+ * the block for null.
+ */
+export interface DropPlace {
+  sessionId: string;
+  within: 'open' | 'group';
+  before: string | null;
+}
+
+/**
+ * The new drawn order of Open once `place.sessionId` is dropped at `place`, or why not. `open` is
+ * Open's rows as drawn without filter, every block open (`openRows`). A place the rows do not have
+ * (the session not in Open, `before` not the first row of a unit, or not a row of the same block,
+ * `group` for a row in no block) is refused with `REORDER_REFUSALS.changed`: the page names only
+ * what it draws, so the list changed meanwhile. A drop where the thing already is gives the same
+ * order.
+ */
+export function placedRows(
+  open: readonly RowPayload[],
+  place: DropPlace,
+): { ok: true; rows: RowPayload[] } | { ok: false; error: string } {
+  const changed = { ok: false, error: REORDER_REFUSALS.changed } as const;
+  const at = open.findIndex((row) => row.id === place.sessionId);
+  const row = open[at];
+  if (row === undefined) return changed;
+  const units = unitsOf(open);
+  const u = units.findIndex((unit) => unit.start <= at && at < unit.end);
+  const unit = units[u];
+  if (unit === undefined) return changed; // cannot happen: every row is in a unit
+  if (place.within === 'group') {
+    if (unit.end - unit.start < 2) return changed;
+    const block = open.slice(unit.start, unit.end);
+    const rest = block.filter((one) => one.id !== row.id);
+    let to = rest.length;
+    if (place.before !== null) {
+      if (place.before === row.id) return { ok: true, rows: [...open] };
+      to = rest.findIndex((one) => one.id === place.before);
+      if (to === -1) return changed;
+    }
+    return {
+      ok: true,
+      rows: [
+        ...open.slice(0, unit.start),
+        ...rest.slice(0, to),
+        row,
+        ...rest.slice(to),
+        ...open.slice(unit.end),
+      ],
+    };
+  }
+  const mine = open.slice(unit.start, unit.end);
+  const others = units.filter((_, index) => index !== u);
+  let to = others.length;
+  if (place.before !== null) {
+    if (open[unit.start]?.id === place.before) return { ok: true, rows: [...open] };
+    to = others.findIndex((one) => open[one.start]?.id === place.before);
+    if (to === -1) return changed;
+  }
+  const rows: RowPayload[] = [];
+  for (const [index, one] of others.entries()) {
+    if (index === to) rows.push(...mine);
+    rows.push(...open.slice(one.start, one.end));
+  }
+  if (to === others.length) rows.push(...mine);
+  return { ok: true, rows };
+}
+
+/** The drop of `place` over one sequence, as `planReorder` is the key move's: Open's new drawn
+ *  order and the numbers that change, or the refusal. The server's drop (reorder.ts's `planDrop`)
+ *  adds the kept order and its check. */
+export function planPlace(open: readonly RowPayload[], place: DropPlace): ReorderPlan {
+  const placed = placedRows(open, place);
+  if (!placed.ok) return placed;
+  return { ok: true, rows: placed.rows, slots: assignSlots(placed.rows) };
 }
