@@ -133,7 +133,11 @@ test('the words of the three additions (brief, Behaviour 1–3), in both modes',
   for (const mode of MODES) {
     const [, , , keys, around, restart, settings] = tourSteps(mode).map(textOf);
     // Behaviour 1: the second line of step 4, after the line of ↑ ↓ and Enter.
-    assert.equal(keys?.[1], 'Shift+↑ Shift+↓ move a session up or down in Open.', mode);
+    assert.equal(
+      keys?.[1],
+      'Shift+↑ Shift+↓ move a session up or down in Open, or drag it with the mouse.',
+      mode,
+    );
     assert.match(keys?.[0] ?? '', /Enter/, mode);
     // Behaviour 2: before the line about a new session.
     assert.equal(around?.[2], 'Ctrl+Shift+J goes to the next session that needs you.', mode);

@@ -188,6 +188,10 @@ export interface ResizeMessage {
  *  F37 (S2 12.9): `reorder` moves the session's row of Open one place up or down; the server
  *  computes the move over Open as it draws it and gives the slots out again
  *  (src/window/reorder.ts), refusing it while the page's last `view` sets a filter or a chip.
+ *  `reorder-to` is a drop (S2 12.9, dragging): the session `sessionId` lands before the session
+ *  `before` (null: last), inside Open (`within: 'open'`, its whole group with it when it is in
+ *  one) or inside its own group (`within: 'group'`); session ids as the page draws them, never
+ *  positions. The same rule hands the numbers out, the same refusals answer.
  *
  *  F40 (design 7.1, S2 12.6): `carry-over` answers the offer of `list.selected.carryOver` for the
  *  new session `sessionId`: `rev` is the offer as drawn, `fields` the ticked fields, `done` the
@@ -271,6 +275,14 @@ export type ActMessage =
   | { t: 'act'; id: number; kind: 'update-check' | 'update-look' | 'update-seen' }
   | { t: 'act'; id: number; kind: 'update-apply'; to: string }
   | { t: 'act'; id: number; kind: 'reorder'; sessionId: string; direction: 'up' | 'down' }
+  | {
+      t: 'act';
+      id: number;
+      kind: 'reorder-to';
+      sessionId: string;
+      within: 'open' | 'group';
+      before: string | null;
+    }
   | {
       t: 'act';
       id: number;
@@ -1266,6 +1278,15 @@ const ACTS: Readonly<Record<string, Check>> = {
     kind: ANY,
     sessionId: SESSION,
     direction: oneOf('up', 'down'),
+  }),
+  // S2 12.9 (dragging): a session of Open dropped before another one, or last.
+  'reorder-to': object({
+    t: ANY,
+    id: COUNT,
+    kind: ANY,
+    sessionId: SESSION,
+    within: oneOf('open', 'group'),
+    before: nullable(SESSION),
   }),
   // F40 (design 7.1, S2 12.6): the carry-over bar's two buttons; the server computes the offer again.
   'carry-over': object({

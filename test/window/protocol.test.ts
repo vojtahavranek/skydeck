@@ -1684,6 +1684,50 @@ describe("parsePageMessage: F37's reorder (S2 12.9)", () => {
   });
 });
 
+describe('parsePageMessage: reorder-to, a drop (S2 12.9, dragging)', () => {
+  const S2 = '22222222-2222-4222-8222-222222222222';
+  const before: PageMessage = {
+    t: 'act',
+    id: 7,
+    kind: 'reorder-to',
+    sessionId: S1,
+    within: 'open',
+    before: S2,
+  };
+  const last: PageMessage = {
+    t: 'act',
+    id: 8,
+    kind: 'reorder-to',
+    sessionId: S1,
+    within: 'group',
+    before: null,
+  };
+
+  test('act reorder-to before a session and last, in Open and in a group → ok and equal', () => {
+    assert.deepEqual(parsePageMessage(JSON.stringify(before)), { ok: true, value: before });
+    assert.deepEqual(parsePageMessage(JSON.stringify(last)), { ok: true, value: last });
+  });
+
+  test('each field missing, an extra field, another `within`, a `before` or a session id that is not one → refused', () => {
+    for (const field of Object.keys(before)) {
+      const copy: Record<string, unknown> = { ...before };
+      delete copy[field];
+      refused(page(copy));
+    }
+    refused(page({ ...before, [MARKER]: 1 }));
+    refused(page({ ...before, direction: 'up' }));
+    for (const within of ['OPEN', 'block', 'recent', '', 1, null, true]) {
+      refused(page({ ...before, within }));
+    }
+    for (const value of ['S2', `${S2}0`, '', 0, true, [S2]]) {
+      refused(page({ ...before, before: value }));
+    }
+    for (const value of ['S1', `${S1}0`, null, 1]) {
+      refused(page({ ...before, sessionId: value }));
+    }
+  });
+});
+
 describe('parsePageMessage: F30\'s end-session, with the dialog "Park"\'s mark (S2 12.15)', () => {
   const term = 'a1b2c3d4e5f6';
   const plain: PageMessage = { t: 'act', id: 7, kind: 'end-session', term, sessionId: S1 };

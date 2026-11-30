@@ -357,10 +357,16 @@ const send = (message) => connection?.send(message) ?? false;
 
 const list = createList(dom.list, {
   select: (id, how, change) => select(id, how, change),
-  caption: (section, group, change) => selectCaption(section, group, change),
+  caption: (section, group, change, how) => selectCaption(section, group, change, how),
   activate: (id) => activate(id),
   view: (change) => changeView(change),
   say: (text) => say(text),
+  // S2 12.9 (dragging): the list's drag of a session of Open.
+  reorderTo: (place) => reorderTo(place),
+  reorderBusy: () => reordering,
+  blocked: () => modal(),
+  zone: () => state.zone,
+  keyboardTo: (zone) => setZone(zone),
 });
 /**
  * The terminal views' dependencies: the session terminals' view and (issue #199) the shells'.
@@ -756,7 +762,8 @@ addEventListener('mouseup', () => {
 /** @type {ReturnType<typeof setTimeout> | null} */
 let keyMessageTimer = null;
 /** F37: this page's `reorder` waits for its answer; a press meanwhile does nothing (a held key
- *  moves the session at the round trip's pace). */
+ *  moves the session at the round trip's pace). S2 12.9: a drop's `reorder-to` too, and a drop
+ *  while one waits sends nothing. */
 let reordering = false;
 /** @param {string} text */
 function say(text) {
@@ -1082,12 +1089,15 @@ function select(id, how, change) {
  * it, ← on a session of its open card). No session is selected then: `view` and `focus` say
  * `selected: null`, so that the server sees none (S2 12.4's seen, notifications, the resume card),
  * and the pane shows the group card. The zone stays. `change` (← closing the block) goes in the
- * same `view` (ruled (1): no view names the block closed with a session of it selected).
+ * same `view` (ruled (1): no view names the block closed with a session of it selected). `list`
+ * (S2 12.9, a dropped closed group): the list zone takes the keyboard first, so that no terminal
+ * does.
  * @param {SectionPayload['name']} section
  * @param {string} group
  * @param {{ closed?: ClosedBlock[] }} [change]
+ * @param {'list'} [how]
  */
-function selectCaption(section, group, change) {
+function selectCaption(section, group, change, how) {
   state.newOpen = false;
   state.bringing = null;
   const same =
@@ -1103,6 +1113,9 @@ function selectCaption(section, group, change) {
   }
   if (!same) {
     sendFocus();
+  }
+  if (how === 'list') {
+    setZone('list');
   }
   render();
 }
@@ -3316,6 +3329,29 @@ function doChord(chord, event) {
       }
       return;
   }
+}
+
+/**
+ * S2 12.9 (dragging): a session of Open dropped at a place in the list (web/list-drag.js): the
+ * server moves it, as for Shift+↑ and Shift+↓ (the key move's `reorder` case below), or says why
+ * not in the key bar. One reorder act at a time (`reordering`; the list sends no drop while one
+ * waits). After an ok the list follows the session to its new place and a `view` asks for the list
+ * of the new order. Whether it was answered ok.
+ * @param {{ sessionId: string, within: 'open' | 'group', before: string | null }} place
+ * @returns {Promise<boolean>}
+ */
+function reorderTo(place) {
+  reordering = true;
+  return act({ kind: 'reorder-to', ...place }).then((result) => {
+    reordering = false;
+    if (!result.ok) {
+      say(result.error ?? result.lines[0] ?? 'the session was not moved');
+      return false;
+    }
+    list.follow(place.sessionId);
+    sendView();
+    return true;
+  });
 }
 
 /**

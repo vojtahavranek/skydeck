@@ -215,6 +215,106 @@ describe('the reorder act on the server (F37)', () => {
   });
 });
 
+describe('the reorder-to act on the server: a drop (S2 12.9, dragging)', () => {
+  const s2First = { sessionId: S2, within: 'open' as const, before: S1 };
+
+  test('words or a chip in the page’s view: the filter line first, also for a drop where the row already is', () => {
+    for (const place of [s2First, { sessionId: S1, within: 'open' as const, before: S1 }]) {
+      const { reorder, calls } = glue();
+      assert.deepEqual(reorder.reorderTo(view({ filter: 'demo' }), place), {
+        ok: false,
+        error: REORDER_REFUSALS.filter,
+      });
+      assert.deepEqual(reorder.reorderTo(view({ chips: ['running'] }), place), {
+        ok: false,
+        error: REORDER_REFUSALS.filter,
+      });
+      assert.deepEqual(calls, []);
+    }
+  });
+
+  test('a drop where the row already is: ok, and no setSlots, no persist, nothing remembered', () => {
+    const { reorder, calls, persisted, remembered, events } = glue();
+    for (const place of [
+      { sessionId: S1, within: 'open' as const, before: S1 },
+      { sessionId: S1, within: 'open' as const, before: S2 },
+      { sessionId: S2, within: 'open' as const, before: null },
+    ]) {
+      assert.deepEqual(reorder.reorderTo(view(), place), { ok: true });
+    }
+    assert.deepEqual(calls, []);
+    assert.deepEqual(persisted, []);
+    assert.deepEqual(events, []);
+    assert.equal(remembered(), 0);
+  });
+
+  test("the rule's refusal: the list changed meanwhile, nothing goes to the registry", () => {
+    const { reorder, calls } = glue();
+    for (const place of [
+      { sessionId: S3, within: 'open' as const, before: S1 },
+      { sessionId: S2, within: 'open' as const, before: S3 },
+      { sessionId: S2, within: 'group' as const, before: S1 },
+    ]) {
+      assert.deepEqual(reorder.reorderTo(view(), place), {
+        ok: false,
+        error: REORDER_REFUSALS.changed,
+      });
+    }
+    assert.deepEqual(calls, []);
+  });
+
+  test("the registry's refusals: the list changed meanwhile; the server is stopping; nothing remembered", () => {
+    const changed = glue(() => 'changed');
+    assert.deepEqual(changed.reorder.reorderTo(view(), s2First), {
+      ok: false,
+      error: REORDER_REFUSALS.changed,
+    });
+    assert.equal(changed.remembered(), 0);
+    assert.deepEqual(glue(() => 'stopping').reorder.reorderTo(view(), s2First), {
+      ok: false,
+      error: SERVER_STOPPING,
+    });
+  });
+
+  test('a drop: the slots of the plan to setSlots, the order to persist with them, adopted last, then remembered — as a key move', () => {
+    const { reorder, calls, events, persisted, kept, remembered } = glue();
+    assert.deepEqual(reorder.reorderTo(view(), s2First), { ok: true });
+    assert.deepEqual(calls, [
+      new Map([
+        ['000000000002', 1],
+        ['000000000001', 2],
+      ]),
+    ]);
+    assert.deepEqual(events, ['persist', 'adopt', 'changed']);
+    assert.deepEqual(persisted, [
+      {
+        moved: new Map([
+          ['000000000002', 1],
+          ['000000000001', 2],
+        ]),
+        order: [S2, S1],
+      },
+    ]);
+    assert.deepEqual(kept(), [S2, S1]);
+    assert.equal(remembered(), 1);
+    // The next drop reads the kept order: S2 last again.
+    assert.deepEqual(reorder.reorderTo(view(), { sessionId: S2, within: 'open', before: null }), {
+      ok: true,
+    });
+    assert.deepEqual(kept(), [S1, S2]);
+  });
+
+  test('a store that cannot be written: thrown, for the act to answer busy', () => {
+    const { reorder } = glue(() => {
+      throw Object.assign(new Error('database is locked'), {
+        code: 'ERR_SQLITE_ERROR',
+        errcode: 5,
+      });
+    });
+    assert.throws(() => reorder.reorderTo(view(), s2First), /locked/);
+  });
+});
+
 test('a session two terminals of the window show: a move of it, or of a row that would pass it, that would not read as intended is refused with its own line, nothing changed', () => {
   // S1 in slot 1 and, after a `/resume` inside a terminal, in slot 2 too; S2 and S3 a block in 3, 4.
   // Moved past the block S1 would get 4: its row would go to the terminal in slot 2, and the numbers

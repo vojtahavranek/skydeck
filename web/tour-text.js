@@ -115,7 +115,12 @@ export function tourSteps(mode) {
           listKey('Enter'),
           ' shows or resumes the session.',
         ],
-        [listKey('Shift+↑'), ' ', listKey('Shift+↓'), ' move a session up or down in Open.'],
+        [
+          listKey('Shift+↑'),
+          ' ',
+          listKey('Shift+↓'),
+          ' move a session up or down in Open, or drag it with the mouse.',
+        ],
         [
           listKey('l'),
           ' label · ',

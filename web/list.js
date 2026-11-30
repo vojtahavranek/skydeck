@@ -34,13 +34,22 @@
 // the zone changed — the focus a mousedown moves, before its mouseup —, so every element the list
 // draws is made once and kept: a row keeps its element and every element inside it across
 // renders, and a render only changes texts and `hidden`. Lines no longer drawn are removed.
+//
+// S2 12.9 (dragging): a row of Open, or a card's caption in Open, is dragged to a new place with
+// the mouse or a pen (web/list-drag.js, the gesture). The list hands it what it draws — the
+// subject under a press, Open's units measured (`openBox`), the elements to dim — and tells it of
+// every render (`redrawn`); while a drop settles no render scrolls to the selection, and the drop's
+// one scroll is `follow`'s (a closed caption too), or the refusal's. app.js sends the act
+// (`hooks.reorderTo`).
 
 /** @import { ClosedBlock, HiddenBy, ListMessage, RowPayload, SearchChip, SectionPayload, StackPayload, TerminalPayload } from '../src/window/protocol.ts' */
 /** @import { ListAction, Zone } from './keys.js' */
 /** @import { RowText } from './list-text.js' */
+/** @import { OpenBox, UnitBox } from './list-drag-place.js' */
 /** A closed block's caption (F9). @typedef {{ section: SectionPayload['name'], group: string }} Caption */
 import { needYouText } from './attention-text.js';
 import { createChips } from './chips.js';
+import { createListDrag } from './list-drag.js';
 import { serverNow } from './format.js';
 import {
   countsText,
@@ -68,13 +77,21 @@ import { captionNeedText } from './search-text.js';
  * @property {(id: string, how: 'click' | 'key' | 'list', change?: ViewChange) => void} select
  *   `list`: the list zone takes the keyboard first (F9: a click on a selected closed caption), so
  *   that no terminal does; `change` goes in the same `view` (F9: opening a caption, ruling 3)
- * @property {(section: SectionPayload['name'], group: string, change?: ViewChange) => void} caption
+ * @property {(section: SectionPayload['name'], group: string, change?: ViewChange, how?: 'list') => void} caption
  *   F9: selects the caption of the closed block of `group` in `section` (no session is selected
  *   then); `change` is the list's view change that goes in the same `view` (← closing the block:
- *   no view names a block closed while a session of it is selected, ruling 1)
+ *   no view names a block closed while a session of it is selected, ruling 1); `list` (a drop):
+ *   the list zone takes the keyboard
  * @property {(id: string) => void} activate
  * @property {(change: ViewChange) => void} view
  * @property {(text: string) => void} [say] a line for the key bar (a refused click, F3)
+ * @property {(place: { sessionId: string, within: 'open' | 'group', before: string | null })
+ *   => Promise<boolean>} reorderTo  S2 12.9 (dragging): sends the drop; true once answered ok
+ * @property {() => boolean} reorderBusy  a reorder act of the page waits for its answer
+ * @property {() => boolean} blocked  a dialog, the switcher or the tour is shown
+ * @property {() => Zone} zone  the zone now
+ * @property {(zone: Zone) => void} keyboardTo  gives the keyboard to `zone` (after a drag that
+ *   sent nothing: back where it was at the press)
  */
 
 /** The marks a row can show, each in an element of its own (list-text.js's kinds). */
@@ -844,6 +861,149 @@ export function createList(root, hooks) {
   };
 
   /**
+   * S2 12.9 (dragging): Open's units as drawn, measured — each single row, each card (its rows
+   * as drawn; none while closed, its first then the caption's `head`) — and Open's area: across
+   * the body, from its top to the next drawn section's header (the body's bottom when none).
+   * @returns {OpenBox}
+   */
+  const openBox = () => {
+    const frame = body.getBoundingClientRect();
+    const open = current?.sections.find((section) => section.name === 'open');
+    /** @type {UnitBox[]} */
+    const units = [];
+    let bottom = frame.bottom;
+    for (const [name, header] of headers) {
+      if (name !== 'open' && header.root.isConnected) {
+        bottom = Math.min(bottom, header.root.getBoundingClientRect().top);
+      }
+    }
+    /** @type {Map<string, UnitBox>} */
+    const cards = new Map();
+    /**
+     * @param {string} group
+     * @param {string} first
+     */
+    const cardUnit = (group, first) => {
+      let unit = cards.get(group);
+      const block = blocks.get(`open\n${group}`);
+      if (unit === undefined && block !== undefined) {
+        const box = block.root.getBoundingClientRect();
+        unit = {
+          first,
+          group,
+          top: box.top,
+          bottom: box.bottom,
+          left: box.left,
+          right: box.right,
+          rows: [],
+        };
+        cards.set(group, unit);
+        units.push(unit);
+      }
+      return unit;
+    };
+    /** @param {number} at */
+    const captionsAt = (at) => {
+      for (const one of open?.closedStacks ?? []) {
+        if (one.at === at) {
+          cardUnit(one.group, one.head);
+        }
+      }
+    };
+    (open?.rows ?? []).forEach((row, at) => {
+      captionsAt(at);
+      const drawn = rowElements.get(row.id);
+      if (drawn === undefined || !drawn.root.isConnected) {
+        return;
+      }
+      const box = drawn.root.getBoundingClientRect();
+      const one = { id: row.id, top: box.top, bottom: box.bottom };
+      const stack = row.stack ?? null;
+      if (stack === null) {
+        units.push({
+          first: row.id,
+          group: null,
+          top: box.top,
+          bottom: box.bottom,
+          left: box.left,
+          right: box.right,
+          rows: [one],
+        });
+      } else {
+        cardUnit(stack.group, row.id)?.rows.push(one);
+      }
+    });
+    captionsAt(open?.rows.length ?? 0);
+    return { left: frame.left, right: frame.right, top: frame.top, bottom, units };
+  };
+
+  /**
+   * The card of `group` in Open, or undefined.
+   * @param {string} group
+   */
+  const openCard = (group) => blocks.get(`open\n${group}`);
+
+  const drag = createListDrag(body, root, {
+    subjectAt: (target) => {
+      if (!(target instanceof Element) || !body.contains(target)) {
+        return null;
+      }
+      const row = target.closest('.list-row');
+      if (row instanceof HTMLElement) {
+        const id = row.dataset['id'] ?? '';
+        return placeOf(id)?.section === 'open' ? { kind: 'row', id } : null;
+      }
+      const head = target.closest('.block-head');
+      for (const [key, block] of blocks) {
+        if (block.head === head && key.startsWith('open\n')) {
+          return { kind: 'caption', group: key.slice('open\n'.length) };
+        }
+      }
+      return null;
+    },
+    openBox,
+    drawn: (subject) =>
+      subject.kind === 'row'
+        ? placeOf(subject.id)?.section === 'open'
+        : drawnBlock('open', subject.group) !== null,
+    dimmed: (subject, place) => {
+      if (subject.kind === 'caption') {
+        const card = openCard(subject.group);
+        return card === undefined ? [] : [card.root];
+      }
+      const group = placeOf(subject.id)?.row.stack?.group;
+      const card = place?.carry === true && group !== undefined ? openCard(group) : undefined;
+      const row = rowElements.get(subject.id);
+      return card !== undefined ? [card.root] : row === undefined ? [] : [row.root];
+    },
+    filtering,
+    began: () => {
+      clicks.first = null;
+    },
+    select: (subject, place) => {
+      if (subject.kind === 'caption' && drawnBlock('open', subject.group)?.caption != null) {
+        hooks.caption('open', subject.group, undefined, 'list');
+      } else {
+        hooks.select(place.sessionId, 'list');
+      }
+    },
+    refused: () => {
+      const line =
+        selectedCaption === null
+          ? selected === null
+            ? undefined
+            : rowElements.get(selected)?.root
+          : blocks.get(`${selectedCaption.section}\n${selectedCaption.group}`)?.head;
+      line?.scrollIntoView({ block: 'nearest' });
+    },
+    blocked: () => hooks.blocked(),
+    zone: () => hooks.zone(),
+    keyboardTo: (zone) => hooks.keyboardTo(zone),
+    reorderBusy: () => hooks.reorderBusy(),
+    reorderTo: (place) => hooks.reorderTo(place),
+  });
+
+  /**
    * @param {ListMessage | null} list
    * @param {string | null} selectedId
    * @param {Zone} zone
@@ -857,7 +1017,8 @@ export function createList(root, hooks) {
       return; // only the zone changed
     }
     const moved = selectedId !== selected || !sameCaption;
-    if (list !== current) {
+    const fresh = list !== current;
+    if (fresh) {
       receivedAt = performance.now();
     }
     current = list;
@@ -932,7 +1093,10 @@ export function createList(root, hooks) {
       const captionsAt = (at) => {
         for (const one of captions) {
           if (one.at === at) {
-            cardOf(one.group, one.size, one.needYou);
+            const card = cardOf(one.group, one.size, one.needYou);
+            if (one.head === following) {
+              followLine = card.head; // a dropped closed group: its caption (S2 12.9)
+            }
           }
         }
       };
@@ -1014,8 +1178,15 @@ export function createList(root, hooks) {
 
     // The selected line is scrolled into view when the selection changed and when it moved to
     // another section (a resume brings it to Open); never for a move inside its section, so that a
-    // list that arrives does not pull the list back from where the user scrolled it.
-    if (selectedLine !== null && (moved || sectionNow !== selectedSection)) {
+    // list that arrives does not pull the list back from where the user scrolled it. Nor for the
+    // dropped thing while its drop settles (S2 12.9): it would bring it in at its old place;
+    // `follow` scrolls to it in the list of the new order (a refusal: the drag's `refused`).
+    const settling = drag.settling();
+    const isDropped =
+      settling !== null &&
+      (selectedId === settling.sessionId ||
+        (caption?.section === 'open' && caption.group === settling.group));
+    if (selectedLine !== null && (moved || sectionNow !== selectedSection) && !isDropped) {
       /** @type {HTMLElement} */ (selectedLine).scrollIntoView({ block: 'nearest' });
     }
     selectedSection = sectionNow;
@@ -1042,6 +1213,7 @@ export function createList(root, hooks) {
         }
       }
     }
+    drag.redrawn(fresh);
   };
 
   /**

@@ -2296,6 +2296,95 @@ describe('reorder (F37, S2 12.9)', () => {
   });
 });
 
+// --- S2 12.9: reorder-to, a drop --------------------------------------------------------------
+
+describe('reorder-to (S2 12.9, dragging)', () => {
+  const drop: ActMessage = {
+    t: 'act',
+    id: 45,
+    kind: 'reorder-to',
+    sessionId: S2,
+    within: 'open',
+    before: S1,
+  };
+  const inGroup: ActMessage = {
+    t: 'act',
+    id: 46,
+    kind: 'reorder-to',
+    sessionId: S1,
+    within: 'group',
+    before: null,
+  };
+
+  test("without its dep: 'skydeck cannot do that action', nothing told", async (t) => {
+    const d = testDeck(t);
+    const h = harness(d);
+    assert.deepEqual(await h.act(drop), refused(45, 'skydeck cannot do that action'));
+    assert.deepEqual(h.told, []);
+  });
+
+  /** Actions whose `reorderTo` records its calls (with the page's view) and answers `answer`. */
+  function withReorderTo(
+    d: TestDeck,
+    answer: () => { ok: true } | { ok: false; error: string },
+  ): {
+    act(action: ActMessage, page?: PageInfo): Promise<ResultMessage>;
+    calls: string[];
+    told: string[];
+  } {
+    const h = harness(d);
+    const calls: string[] = [];
+    const actions = createActions({
+      deck: d.deck,
+      hub: h.hub,
+      terminalFor: () => {
+        throw new Error('no terminal is built for a drop');
+      },
+      openLink: async () => true,
+      log: (line) => h.logs.push(line),
+      changed: () => h.told.push('changed'),
+      prs: { fetch: () => undefined, refresh: () => undefined },
+      reorderTo(page, place) {
+        calls.push(`${JSON.stringify(place)} filter=${page.view?.filter ?? 'none'}`);
+        return answer();
+      },
+    });
+    return { act: (action, page = PAGE) => actions.act(page, action), calls, told: h.told };
+  }
+
+  test('reaches its dep with the page (its view) and the place; ok answers ok, nothing told', async (t) => {
+    const d = testDeck(t);
+    const h = withReorderTo(d, () => ({ ok: true }));
+    const view = { t: 'view' as const, filter: 'orb', unfolded: [], showDone: false, selected: S1 };
+    assert.deepEqual(await h.act(drop, { ...PAGE, view }), ok(45));
+    assert.deepEqual(await h.act(inGroup), ok(46));
+    assert.deepEqual(h.calls, [
+      `${JSON.stringify({ sessionId: S2, within: 'open', before: S1 })} filter=orb`,
+      `${JSON.stringify({ sessionId: S1, within: 'group', before: null })} filter=none`,
+    ]);
+    assert.deepEqual(h.told, [], "the registry's change tells the lists, not the act");
+  });
+
+  test("a refusal is the result's one line; a busy store is the busy line", async (t) => {
+    const d = testDeck(t);
+    const refusing = withReorderTo(d, () => ({
+      ok: false,
+      error: 'the list changed meanwhile; try again',
+    }));
+    assert.deepEqual(
+      await refusing.act(drop),
+      refused(45, 'the list changed meanwhile; try again'),
+    );
+    const busy = withReorderTo(d, () => {
+      throw Object.assign(new Error('database is locked'), {
+        code: 'ERR_SQLITE_ERROR',
+        errcode: 5,
+      });
+    });
+    assert.deepEqual(await busy.act(drop), refused(45, "skydeck's database is busy; try again"));
+  });
+});
+
 // --- F40: carry over after /clear --------------------------------------------------------------
 
 describe('carry-over and dismiss-carry-over (F40, design 7.1)', () => {

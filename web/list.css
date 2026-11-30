@@ -5,6 +5,7 @@
 
 /* The list scrolls its rows; the filter stays above them and the footer below. */
 .list-zone .list {
+  position: relative; /* holds the drop line of a drag (S2 12.9) */
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -512,4 +513,25 @@
   color: var(--need);
   font-weight: 400;
   white-space: pre; /* its leading space is the room before `·`: a flex item would drop it */
+}
+
+/* Dragging a session of Open (S2 12.9, web/list-drag.js): the line where it would land, above the
+   sticky bands, never under the pointer's events; what would move dimmed; the grabbing hand over
+   the list while a drag runs. */
+.list-drop {
+  position: absolute;
+  z-index: 3;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+  pointer-events: none;
+}
+.list [data-dragged] {
+  opacity: 0.45;
+}
+.list-body[data-dragging] {
+  cursor: grabbing;
+}
+.list-body[data-dragging] * {
+  cursor: grabbing;
 }

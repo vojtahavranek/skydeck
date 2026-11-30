@@ -36,7 +36,8 @@ window checks for a newer skydeck by itself (follow-up F38's choice), at "How of
 checked"; W53 checks the notes of what is new in the update dialog, at "What is new in
 the update dialog"; W54 checks the version number, at "The version number"; W55 checks marking a
 session unread, at "Marked unread"; W56 checks a session's shell (issue #199), at "A session's
-shell".
+shell"; W57 checks dragging a session of Open with a mouse and a pen (issue #179), at "Dragging a
+session in Open".
 
 Setup:
 
@@ -3822,3 +3823,57 @@ version, your login shell and the other shell of step 10; what `ps` listed in st
 `/exit` the throwaway session if it runs and mark it done.
 
 Not tried before this check was written: all of it, in Edge and with a real login shell.
+
+## Dragging a session in Open
+
+The check of dragging a session or a group in Open (issue #179; design-step-2.md 12.9, its
+paragraph "Dragging", and 7.6; [install.md](install.md), "Using the window", Keys): W57, in your
+window on Windows, with a real mouse, a pen if you have one and a touch screen if one is at hand.
+The tests drag with the pointer events of headless Chromium, a pen and a touch through its
+protocol; only here does a real mouse, pen and finger meet Edge.
+
+## W57. Throwaway sessions dragged with a mouse and a pen (real claude)
+
+Setup: skydeck updated to a commit that has the drag (`skydeck update`, W32), then the window open
+(`skydeck window`); the throwaway folder there (`mkdir -p ~/skydeck-try`). Three times:
+Ctrl+Shift+N, the throwaway folder, a label `drag-1`, `drag-2`, `drag-3` in turn, Enter; then give
+`drag-2` and `drag-3` the group `DRG-1` (`g` in the list). Expected: under Open `drag-1`, then a
+card `DRG-1` with `drag-2` and `drag-3`, numbered 1 2 3.
+
+1. **A row, with the mouse.** Press `drag-1` and move the mouse down past the card, slowly.
+   Expected: from a few pixels on a line shows between the rows, `drag-1` is dimmed, over the card
+   the line jumps to the card's top or bottom edge; let go below the card. Expected: `drag-1` is
+   last with number 3, the card's rows are 1 and 2, `drag-1` selected with `Focus: list`;
+   Ctrl+Shift+3 shows `drag-1`'s terminal.
+2. **A click stays a click.** Click `drag-2` once: it is selected and its terminal has the keyboard,
+   as before. Double-click `drag-1`: its terminal shows. Click the card's caption: the card closes;
+   again: it opens.
+3. **A row inside its group, and out of it.** The card is now the first under Open, `drag-1` below
+   it. Drag `drag-3` above `drag-2` inside the card: the line is inside the card, and after the drop
+   `drag-3` is the card's first row. Drag `drag-2` below `drag-1`: the whole card is dimmed while
+   you drag, and after the drop the card stands below `drag-1`, whole (`drag-1` 1, the card's rows
+   2 and 3).
+4. **A caption, closed.** Click `drag-1` (so that the card holds no selection), close the card
+   (click its caption) and drag the caption above `drag-1`: the closed card moves to the top, the
+   caption stays selected, and `drag-1` has the number 3.
+5. **Esc and a blur.** Click `drag-1` (its terminal shows and has the keyboard), then start
+   dragging `drag-1` up, and press Esc while you hold the button: the line goes, nothing moves, the
+   keyboard is back in that terminal and Claude Code got no Esc (its prompt is as it was). Start
+   another drag, and while you hold the button Alt+Tab to another program and let go there. Come
+   back to the window: nothing moved. Then, in `drag-1`'s terminal, send `Count slowly from 1 to
+   100, one number per line.` and press Esc while it answers: Claude Code stops (the Esc reaches
+   it).
+6. **The edge.** Make the window low enough for the list to scroll; drag a row to the list's bottom
+   edge and hold: the list scrolls down, faster nearer the edge; at the top edge it scrolls up.
+   Press Esc before you let go (nothing moves), and make the window as high as before.
+7. **A pen** (if you have one). With the pen, drag the closed card's caption (the top line of
+   Open) below `drag-1`. Expected: the same as with the mouse (the card moves below `drag-1`); write
+   down whether the pen dragged it or scrolled the list instead.
+8. **Touch** (if a touch screen is at hand). Swipe up over the rows with a finger. Expected: the
+   list scrolls; no line shows, nothing moves.
+
+Write down: for each step whether it went as expected, and the words where they differ; your Edge
+version; for step 7, the pen's model and what it did. At the end, `/exit` the throwaway sessions
+and mark them done.
+
+Not tried before this check was written: all of it, in Edge with a real mouse, a pen and touch.

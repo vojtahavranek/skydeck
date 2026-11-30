@@ -821,6 +821,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       // F37 (S2 12.9): a session of Open moved by hand, for the page's last view.
       reorder: (page, sessionId, direction) => reorder.reorder(page.view, sessionId, direction),
+      // S2 12.9 (dragging): a session of Open dropped at a place, for the page's last view.
+      reorderTo: (page, place) => reorder.reorderTo(page.view, place),
       carryOver,
       // S2 12.4: the mark unread, attention's (made below, before any action can come).
       mark: (row, kind) => attending.mark(row, kind),
