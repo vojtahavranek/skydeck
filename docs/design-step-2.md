@@ -231,6 +231,7 @@ Added to design 11:
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
+| `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
 Nothing in `web/` decides a rule that the server also needs: the page renders what the server
@@ -3342,6 +3343,18 @@ every page (`act update-seen`). The look's
 answer goes to every page, so a control the look found stale goes on every page. The page decides
 no rule (4.3): what is known, and whether it can be applied, is the server's, and so are which
 notes an update brings, their order, their limits and their code runs.
+
+**The bar of a changed startup file** (issue #234, 5.2). Under the update's result bar (both can
+show, each with its ×), `#env-hint`, a bar in the same style, shows while the server's `env-hint`
+(8.2.3) is not null: `<file> changed after this window's server took its environment (<date>).
+New sessions here do not have the change yet. To apply it, open a new terminal and run skydeck
+window --restart, then restart the sessions that need it.`, the file and the command as code.
+The date is absolute, `12 Nov at 18:02` (with the year in another year), in the page's time zone
+(`dateTime` of `web/banner-text.js`): a bar can stay for days, and a "today" would turn false;
+without a readable time the parenthesis is left out. Its × sends `act env-hint-seen` and leaves the
+keyboard where it was (a click on it takes none, as on the other bars' ×); the server's `env-hint`
+null then hides it on every page, this one too, and a page loaded or connected later gets no bar.
+The words are `web/env-hint-text.js`'s, a pure function; the page decides nothing of when it shows.
 
 **The theme's mode** (follow-up F13, 2026-11-18: so that the theme can also be chosen by
 hand; from follow-up F39, 2026-11-22, chosen in the settings screen, no longer by the title bar's

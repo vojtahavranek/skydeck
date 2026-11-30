@@ -46,6 +46,11 @@
 // (`#update-result`) says how the last update from the window ended until its × (`act
 // update-seen`) dismisses it on every page.
 //
+// Issue #234 (S2 5.2, 12.1): the bar under it (`#env-hint`) says that a startup file of the login
+// shell changed after the window's server took its environment, and how to apply the change, as
+// the server's `env-hint` says (null hides it); its × sends `act env-hint-seen`, and the server's
+// `env-hint` null hides it on every page, this one too.
+//
 // Follow-up F41 (S2 12.14): the tour of the window of web/tour.js. It starts by itself once, at a
 // list while the page is connected and no dialog is shown, when this browser has not seen it
 // (`tour.fresh()`), and again from the key help's `Take the tour` and the switcher's `> tour`,
@@ -69,7 +74,7 @@
 // Order at load (S2 8.2.2): the launch token leaves the address first, before anything can open a
 // connection; then the stored key is read; then the connection opens.
 
-/** @import { ClosedBlock, ExitMessage, ListMessage, ResultMessage, RowPayload, SearchChip, SectionPayload, ServerMessage, ShellPayload, SwitchItem, TerminalPayload, WelcomeMessage } from '../src/window/protocol.ts' */
+/** @import { ClosedBlock, EnvHintPayload, ExitMessage, ListMessage, ResultMessage, RowPayload, SearchChip, SectionPayload, ServerMessage, ShellPayload, SwitchItem, TerminalPayload, WelcomeMessage } from '../src/window/protocol.ts' */
 /** @import { EditWhat, ListAction, WindowChord, Zone } from './keys.js' */
 /** @import { Change } from './connection.js' */
 /** @import { Pane } from './pane.js' */
@@ -107,6 +112,7 @@ import { createTheme } from './theme.js';
 import { createToast } from './toast.js';
 import { createUpdateDialog } from './update.js';
 import { awayParts, resultText, showsNotice, UPDATE_TEXTS } from './update-text.js';
+import { hintParts } from './env-hint-text.js';
 
 // S2 8.2.2: before anything else.
 let token = takeToken();
@@ -169,6 +175,8 @@ const dom = {
   updateButton: byId('update-button'),
   updateResult: byId('update-result'),
   updateResultText: byId('update-result-text'),
+  envHint: byId('env-hint'),
+  envHintText: byId('env-hint-text'),
   toast: byId('toast'),
   notifyOn: /** @type {HTMLButtonElement} */ (byId('notify-on')),
   switcher: byId('switcher'),
@@ -725,6 +733,12 @@ byId('update-result-close').addEventListener('click', () => {
     keepKeyboard();
   });
 });
+// Issue #234: the bar's × closes it on every page (the server's `env-hint` null hides it).
+byId('env-hint-close').addEventListener('click', () => {
+  void act({ kind: 'env-hint-seen' }).then(() => {
+    keepKeyboard();
+  });
+});
 // The page's chrome takes no keyboard on a mouse click (ruled, review 2 round three): a click on
 // the title bar, the key bar or the notice's × leaves the keyboard where it was — in the filter,
 // say, so that what the user types next does not land on the list. Their buttons still work, and
@@ -734,6 +748,7 @@ for (const chrome of [
   document.querySelector('.keybar'),
   byId('info-close'),
   byId('update-result-close'),
+  byId('env-hint-close'),
 ]) {
   chrome?.addEventListener('mousedown', (event) => event.preventDefault());
 }
@@ -1336,6 +1351,27 @@ function showUpdateResult(result) {
   }
   dom.updateResultText.textContent = resultText(result);
   dom.updateResult.hidden = false;
+}
+
+/**
+ * Issue #234: the bar of a changed startup file, as the server's `env-hint` says; null hides it.
+ * @param {EnvHintPayload | null} hint
+ */
+function showEnvHint(hint) {
+  if (hint === null) {
+    dom.envHint.hidden = true;
+    return;
+  }
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  dom.envHintText.replaceChildren(
+    ...hintParts(hint, Date.now(), zone).map((part) => {
+      if (part.code !== true) return part.text;
+      const code = document.createElement('code');
+      code.textContent = part.text;
+      return code;
+    }),
+  );
+  dom.envHint.hidden = false;
 }
 
 /**
@@ -2501,6 +2537,10 @@ function received(message) {
     case 'update':
       // F38: the check's state; the title bar's control, the dialog and the settings follow.
       updateState(message.update);
+      return;
+    case 'env-hint':
+      // Issue #234: the bar of a changed startup file, or null.
+      showEnvHint(message.hint);
       return;
     case 'notify':
       // S2 13, B15: none for the session that is selected while this page has focus.
