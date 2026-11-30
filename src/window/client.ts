@@ -593,14 +593,27 @@ function readKeepAlive(value: unknown): StatusAnswer['keepAlive'] | null {
   return { mode, state, since, error };
 }
 
+/**
+ * Issue #234: the status' `envChanged` — an object of a text `file` and a time `changedAtNs`, or
+ * null; absent (undefined) from a server of an older build; 'bad' for any other form.
+ */
+function readEnvChanged(value: unknown): StatusAnswer['envChanged'] | 'bad' {
+  if (value === undefined || value === null) return value;
+  if (!isObject(value)) return 'bad';
+  const { file, changedAtNs } = value;
+  return isText(file) && isNsText(changedAtNs) ? { file, changedAtNs } : 'bad';
+}
+
 const readStatus: Reader<StatusAnswer> = (body) => {
   if (!isObject(body)) {
     return null;
   }
   const { starting, pages, terminals, python, build, checkout, startedAtNs, envOrigin } = body;
   const { windowExpectedMs } = body;
+  const envChanged = readEnvChanged(body['envChanged']);
   if (
     (starting !== undefined && typeof starting !== 'boolean') ||
+    envChanged === 'bad' ||
     // Plan C20: a whole number of ms or null; absent from a server of an older build.
     !(
       windowExpectedMs === undefined ||
@@ -638,6 +651,8 @@ const readStatus: Reader<StatusAnswer> = (body) => {
     envOrigin: { dir: envOrigin['dir'], atNs: envOrigin['atNs'] },
     // Left out when the server sent none: absent and null both mean that it expects no window.
     ...(windowExpectedMs === undefined ? {} : { windowExpectedMs }),
+    // Left out when the server sent none (a server of an older build).
+    ...(envChanged === undefined ? {} : { envChanged }),
   };
 };
 

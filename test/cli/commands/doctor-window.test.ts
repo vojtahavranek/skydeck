@@ -197,6 +197,50 @@ describe('doctor: the server', () => {
     );
   });
 
+  test('a startup file newer than the environment: one info line right after the server’s, with the file, the time and the command (issue #234)', async (t) => {
+    const m = machine(t);
+    const changedAt = 1_762_988_000_123_456_789n;
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_CHANGED: `~/.bashrc|${changedAt}` });
+
+    const r = await doctor(m);
+
+    const at = r.lines.findIndex((line) => /the window's server runs:/.test(line));
+    assert.ok(at >= 0, r.stdout);
+    assert.equal(
+      r.lines[at + 1],
+      "info     ~/.bashrc changed at 2025-11-12T22:53:20.123Z, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it",
+      r.stdout,
+    );
+  });
+
+  test('no such line when the server sends none, or null (issue #234)', async (t) => {
+    for (const envChanged of [undefined, 'null']) {
+      const m = machine(t);
+      await startFakeServe(
+        t,
+        m,
+        envChanged === undefined ? {} : { FAKE_SERVE_ENV_CHANGED: envChanged },
+      );
+
+      const r = await doctor(m);
+
+      lineOf(r, 'info', /the window's server runs:/);
+      noLine(r, /changed at .*after the window's server took its environment/);
+    }
+  });
+
+  test('a hostile file name from the server is shown sanitised (issue #234)', async (t) => {
+    const m = machine(t);
+    const hostile = '~/.x\u001b[31m\nproblem  forged\u202e\u001b]8;;http://e\u0007y';
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_CHANGED: `${hostile}|1762988000123456789` });
+
+    const r = await doctor(m);
+
+    assert.doesNotMatch(r.stdout, /[\u001b\u009b\u202a-\u202e\u2066-\u2069]/);
+    assert.ok(!r.lines.some((line) => line.startsWith('problem  forged')), r.stdout);
+    lineOf(r, 'info', /^info {5}~\/\.x problem {2}forged.*changed at 2025-11-12T22:53:20\.123Z/);
+  });
+
   test('a server of another build of this checkout: a problem naming --restart', async (t) => {
     const m = machine(t);
     await startFakeServe(t, m, { FAKE_SERVE_BUILD: 'ffffffffffffffff' });

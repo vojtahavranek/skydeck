@@ -868,6 +868,34 @@ test('status refuses an answer whose time is more than int64, by the rule server
   }
 });
 
+test('status: envChanged (issue #234) — absent leaves no key, null stays null, an object comes back as it is; another form refuses the answer', async () => {
+  const without = fakeNet(answering(200, STATUS));
+  assert.equal('envChanged' in (await controlClient(without.net, SOCK).status()), false);
+  const none = fakeNet(answering(200, { ...STATUS, envChanged: null }));
+  assert.equal((await controlClient(none.net, SOCK).status()).envChanged, null);
+  const changed = { file: '~/.bashrc', changedAtNs: '1794474000000000000' };
+  const some = fakeNet(answering(200, { ...STATUS, envChanged: changed }));
+  assert.deepEqual((await controlClient(some.net, SOCK).status()).envChanged, changed);
+  for (const envChanged of [
+    5,
+    '~/.bashrc',
+    [],
+    { changedAtNs: '1794474000000000000' },
+    { file: 5, changedAtNs: '1794474000000000000' },
+    { file: '~/.bashrc' },
+    { file: '~/.bashrc', changedAtNs: 1794474000000000000 },
+    { file: '~/.bashrc', changedAtNs: 'soon' },
+    { file: '~/.bashrc', changedAtNs: '9223372036854775808' },
+  ]) {
+    const status = fakeNet(answering(200, { ...STATUS, envChanged }));
+    await assert.rejects(
+      controlClient(status.net, SOCK).status(),
+      /cannot be read/,
+      JSON.stringify(envChanged),
+    );
+  }
+});
+
 test('the client refuses an argument the server would refuse, and sends nothing', async () => {
   const { net, sent } = fakeNet(answering(200, { ok: true }));
   const client = controlClient(net, SOCK);

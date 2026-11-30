@@ -1453,6 +1453,11 @@ export interface StatusAnswer {
   /** Plan C20: the milliseconds left while the server expects a window back; absent (a server of
    *  an older build) and null mean that it expects none. */
   windowExpectedMs?: number | null;
+  /** Issue #234 (S2 5.2): a fresh look at the startup files of the login shell — the one modified
+   *  most recently after the environment was taken and not after now (`~/…`, sanitised) and when —,
+   *  whatever `window.envHint` and the bar's × say; null: none is. Absent: a server of an older
+   *  build, which does not look. */
+  envChanged?: { file: string; changedAtNs: NsText } | null;
 }
 export interface TokenAnswer {
   id: string;

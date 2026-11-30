@@ -1191,6 +1191,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 startDoneNs,
                 pages.count(),
               ),
+              // Issue #234: a fresh look at each request, whatever the setting and the ×.
+              envChanged: envHint.newest(),
             }),
             tokens,
             shutdown: () => {

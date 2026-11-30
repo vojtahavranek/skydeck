@@ -4,7 +4,8 @@
 // and at a change of `window.envHint`; × (`env-hint-seen`) closes it on every page and is stored,
 // so that a second server with the same environment (what "Update now" leaves) shows nothing, and
 // a later change shows it again; a server with a fresh environment shows nothing; a file dated
-// later than now raises nothing until its date has passed. The sandbox's login shell is the
+// later than now raises nothing until its date has passed. `GET /status` (what `doctor` reads)
+// looks afresh at each request, whatever the setting and the ×. The sandbox's login shell is the
 // stand-in, so its one startup file is `<home>/.profile`. Real clock: every time is many minutes
 // away from now, and but in the last case before now. In the test process (A19) on the sandbox's
 // platform; never a real home or a real startup file.
@@ -15,6 +16,7 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import type { Ns } from '../../src/platform/types.ts';
+import { controlClient } from '../../src/window/client.ts';
 import { DISMISSED_KEY } from '../../src/window/env-hint.ts';
 import type { EnvHintPayload } from '../../src/window/protocol.ts';
 import { sleep } from '../helpers/keeper.ts';
@@ -258,5 +260,43 @@ describe('the environment hint through the server (S2 5.2)', () => {
     assert.deepEqual(hints(page), [null]);
     h.profileAt(h.now() - 10n * MIN);
     assert.deepEqual(await nextHint(page, 'the bar', WAIT_MS), h.shown);
+  });
+
+  test('GET /status names the newest startup file after the copy, afresh at each request, whatever the setting and the ×', async (t) => {
+    const h = hinted(t);
+    const status = (): ReturnType<ReturnType<typeof controlClient>['status']> =>
+      controlClient(h.d.platform.net, h.d.files.serverSock).status();
+    h.profileAt(h.taken - HOUR);
+    const server = await start(t, h, { envHintEveryMs: 3_600_000 });
+    assert.equal((await status()).envChanged, null, 'older than the copy');
+    h.profileAt(h.now() + HOUR);
+    assert.equal((await status()).envChanged, null, 'dated later than now');
+    const at = h.now() - HOUR;
+    h.profileAt(at);
+    const changed = {
+      file: '~/.profile',
+      changedAtNs: String((at / 1_000_000_000n) * 1_000_000_000n),
+    };
+    assert.deepEqual((await status()).envChanged, changed, 'a fresh look, with no tick');
+    const page = await server.page();
+    assert.equal(await nextHint(page, 'the first tick’s look: none yet'), null);
+    // An act that looks, so that the bar shows and its × has something to dismiss.
+    const missing = join(h.d.s.root, 'not-there');
+    await page.act({
+      kind: 'new',
+      dir: missing,
+      label: '',
+      group: '',
+      flags: '',
+      cols: 80,
+      rows: 24,
+    });
+    assert.deepEqual(await nextHint(page, 'the bar'), h.shown);
+    const seen = await page.act({ kind: 'env-hint-seen' });
+    assert.equal(seen.ok, true, JSON.stringify(seen));
+    assert.deepEqual((await status()).envChanged, changed, 'after the ×');
+    const off = await page.act({ kind: 'setting-set', key: 'window.envHint', value: 'off' });
+    assert.equal(off.ok, true, JSON.stringify(off));
+    assert.deepEqual((await status()).envChanged, changed, 'with the setting off');
   });
 });
