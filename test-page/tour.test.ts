@@ -477,7 +477,7 @@ test('the tour of the window', async (t) => {
       await page.keyboard.press('Control+Shift+H');
       assert.equal(await shownText(page, '#help'), '', 'no help over the tour');
       // A list key acts on nothing; a click on a row selects nothing.
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       const row = await page.locator(`#list [data-id="${S2}"]`).boundingBox();
       assert.ok(row !== null);
       await page.mouse.click(row.x + row.width / 2, row.y + row.height / 2);

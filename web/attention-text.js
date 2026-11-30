@@ -68,19 +68,19 @@ export function needsYou(row) {
   return typeof row.needsYou === 'boolean' ? row.needsYou : (row.attention ?? null) !== null;
 }
 
-/** S2 12.4: the toasts of `u` and the header's control once the server took the act. */
+/** S2 12.4: the toasts of `e` and the header's control once the server took the act. */
 export const UNREAD_TEXTS = {
   unread: 'Marked unread: it needs you until you come back to it.',
   read: 'Marked read.',
 };
 
 /**
- * S2 12.4: the act `u` and the header's control send for a row — `read` while its `attention` is
+ * S2 12.4: the act `e` and the header's control send for a row — `read` while its `attention` is
  * one seeing clears (ended, finished, unread), else `unread` — and the header control's words,
  * `Read` or `Unread`, with its tooltip. The server decides the rest: an ask, a done session and a
  * session not started yet are refused there, in the words of the toast. `answered`: this page's own
  * act on the session that the server took and that no list since shows yet (the answer comes
- * before the list): the next act is its opposite, so that `u` again is its undo at once.
+ * before the list): the next act is its opposite, so that `e` again is its undo at once.
  * @param {Pick<RowPayload, 'attention'>} row
  * @param {'unread' | 'read' | null} [answered]
  * @returns {{ kind: 'unread' | 'read', label: string, tip: string }}
@@ -92,11 +92,11 @@ export function unreadAct(row, answered = null) {
       ? reason === 'ended' || reason === 'finished' || reason === 'unread'
       : answered === 'unread';
   return read
-    ? { kind: 'read', label: 'Read', tip: 'mark it read (u)' }
+    ? { kind: 'read', label: 'Read', tip: 'mark it read (e)' }
     : {
         kind: 'unread',
         label: 'Unread',
-        tip: 'mark it unread: it needs you until you come back to it (u)',
+        tip: 'mark it unread: it needs you until you come back to it (e)',
       };
 }
 

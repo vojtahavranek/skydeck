@@ -3,8 +3,8 @@
 // (Enter, Space, Esc, Tab inside), the keyboard's place (idle, working, turning working), held
 // keys, the dialog's own session (it closes by itself, it never acts on another), the title as
 // text, the themes and a small window. Follow-up F44's dialog "Park" (S2 12.15), the same dialog
-// for `w` and the header's Park: which `w` asks first, its words, each button and its toast, the
-// keyboard's start (End when idle, Keep when working), held keys and words typed with a `w`, its
+// for `k` and the header's Park: which `k` asks first, its words, each button and its toast, the
+// keyboard's start (End when idle, Keep when working), held keys and words typed with a `k`, its
 // own session, the selection after each button. Against a scripted stand-in server (`editWorld`)
 // that answers each `act` as the case says.
 import assert from 'node:assert/strict';
@@ -457,7 +457,7 @@ test('F30: the dialog "Mark done" for a session the window can end', async (t) =
       // A window chord says so and does nothing; a list key does nothing.
       await page.keyboard.press('Control+Shift+L');
       assert.equal(await keyMessage(page), 'close the dialog first (Esc)');
-      await page.keyboard.press('j');
+      await page.keyboard.press('k');
       assert.equal((await ender(page)).focus, KEEP);
       await page.click('#end-dialog .end-keep');
       await w.act(1);
@@ -661,12 +661,12 @@ test('F30: the dialog "Mark done" for a session the window can end', async (t) =
       await clickRow(page, S1);
       await toZone(page, 'list');
       let n = 0;
-      // No `w` in them: since F44 `w` is the list's key that parks (S2 12.15), and parks at once;
-      // nor a `u` before the `d`: since the mark unread `u` marks the session unread (S2 12.4), so
-      // `seed` where `used` was (after the `d` the dialog has the keyboard, so `touch` is fine).
+      // No `k` in them: `k` is the list's key that parks (S2 12.15), and parks at once; nor an `e`
+      // before the `d`: the mark unread `e` marks the session unread (S2 12.4), so `mud` and
+      // `food` (after the `d` the dialog has the keyboard, so `touch` and `tests` are fine).
       // (A word with an `r` before its `d`, `worked`, opens the dialog "Restart" first, which its
       // Enter cancels: issue #166, test-page/restart.test.ts.)
-      for (const typed of ['do not touch the tests', 'done\n', 'd ', 'seed\n', 'fixed\n']) {
+      for (const typed of ['do not touch the tests', 'done\n', 'd ', 'mud\n', 'food\n']) {
         await page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
         await toZone(page, 'list');
         for (const character of typed) {
@@ -962,11 +962,11 @@ const PARKED_FIELDS = { parked: true, parkedAtNs: '1794473940000000000' };
 const UNKNOWN = 'skydeck cannot tell whether it is working: ending it now may stop a turn.';
 const ASKING = 'It is asking you something: ending it now stops the current turn.';
 
-/** Selects `id` in the list and gives the list the keyboard, then presses `w`. */
+/** Selects `id` in the list and gives the list the keyboard, then presses `k`. */
 async function wFrom(page: Page, id: string): Promise<void> {
   await clickRow(page, id);
   await toZone(page, 'list');
-  await page.keyboard.press('w');
+  await page.keyboard.press('k');
 }
 
 /** Keys dispatched on the list in one task, before any list or answer can come. */
@@ -982,8 +982,8 @@ async function inOneTask(page: Page, keys: KeyboardEventInit[]): Promise<void> {
 }
 
 /**
- * The list that shows S1 under Parked (the outcome of this page's `w`, which decides it), then S1
- * back under Open as `more` says (un-parked elsewhere): a next `w` on it is a fresh one.
+ * The list that shows S1 under Parked (the outcome of this page's `k`, which decides it), then S1
+ * back under Open as `more` says (un-parked elsewhere): a next `k` on it is a fresh one.
  */
 async function parkedAndBack(d: Deck, more: Row = {}): Promise<void> {
   d.set({
@@ -1007,7 +1007,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   const chromium = await browser(t);
 
   await t.test(
-    'which `w` asks first: only a running session not parked that the window can end (also one marked done); the rest park at once, with the toast that says where to end it',
+    'which `k` asks first: only a running session not parked that the window can end (also one marked done); the rest park at once, with the toast that says where to end it',
     async (t) => {
       const S6 = '5a0e8b6d-3c7f-4ebf-8b8c-7d6e5f4a3b2c';
       const S7 = '6b1f9c7e-4d8a-4fca-9c9d-8e7f6a5b4c3d';
@@ -1093,7 +1093,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   );
 
   await t.test(
-    'a parked session that runs: `w` un-parks it at once, no dialog; `d` opens the dialog "Mark done" as before',
+    'a parked session that runs: `k` un-parks it at once, no dialog; `d` opens the dialog "Mark done" as before',
     async (t) => {
       const d = await deck(t, chromium, {
         sections: {
@@ -1182,7 +1182,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   );
 
   await t.test(
-    'Park, keep it running: `w` as before the dialog, its words and Undo; Cancel, Esc and a click on Cancel: nothing, the keyboard back on the list',
+    'Park, keep it running: `k` as before the dialog, its words and Undo; Cancel, Esc and a click on Cancel: nothing, the keyboard back on the list',
     async (t) => {
       const { page, w } = await one(t, chromium);
       await wFrom(page, S1);
@@ -1243,7 +1243,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
       assert.equal(await keyMessage(page), 'close the dialog first (Esc)');
       assert.equal((await ender(page)).focus, PARK_END);
       // A list key is a typed character here (ruled on review 1): the keyboard goes to Cancel.
-      await page.keyboard.press('j');
+      await page.keyboard.press('e');
       assert.equal((await ender(page)).focus, CANCEL);
       assert.deepEqual(w.acts(), []);
     },
@@ -1291,17 +1291,17 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   );
 
   await t.test(
-    'held keys: a held `w` does nothing (its auto-repeats are no typed characters), and then a fresh Enter ends and parks the idle session; auto-repeated Enter and Space press nothing; a fresh Enter held on presses once',
+    'held keys: a held `k` does nothing (its auto-repeats are no typed characters), and then a fresh Enter ends and parks the idle session; auto-repeated Enter and Space press nothing; a fresh Enter held on presses once',
     async (t) => {
       const { page, w } = await one(t, chromium);
       await clickRow(page, S1);
       await toZone(page, 'list');
-      await page.keyboard.down('w');
+      await page.keyboard.down('k');
       await shown(page, true);
-      for (let i = 0; i < 4; i++) await page.keyboard.down('w'); // held: auto-repeats
-      await page.keyboard.up('w');
+      for (let i = 0; i < 4; i++) await page.keyboard.down('k'); // held: auto-repeats
+      await page.keyboard.up('k');
       await sleep(300);
-      assert.deepEqual(w.acts(), [], 'the held w parked nothing');
+      assert.deepEqual(w.acts(), [], 'the held k parked nothing');
       assert.equal((await ender(page)).focus, PARK_END, 'still on End');
       // Auto-repeats with no press in the dialog (keys held since before it opened).
       const cdp = await page.context().newCDPSession(page);
@@ -1363,7 +1363,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   );
 
   await t.test(
-    'w then a fresh Enter, at once: an idle session ended and parked (the owner’s quick path), a working one parked and kept running; words with a `w` typed into the list, and `w` then Space, end and park nothing; `w`, Tab or Shift+Tab, Space presses the button reached (ruled on review 1)',
+    'k then a fresh Enter, at once: an idle session ended and parked (the owner’s quick path), a working one parked and kept running; words with a `k` typed into the list, and `k` then Space, end and park nothing; `k`, Tab or Shift+Tab, Space presses the button reached (ruled on review 1)',
     async (t) => {
       for (const working of [false, true]) {
         const more = working ? { state: 'working' } : {};
@@ -1372,7 +1372,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
         await clickRow(page, S1);
         await toZone(page, 'list');
         await inOneTask(page, [
-          { key: 'w', code: 'KeyW' },
+          { key: 'k', code: 'KeyK' },
           { key: 'Enter', code: 'Enter' },
         ]);
         const act = await w.act(1);
@@ -1388,11 +1388,11 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
         w.answer(act, { ok: true, ...(working ? {} : { ended: false }) });
         await shown(page, false);
         await parkedAndBack(d, more);
-        // Words: the `w` opens the dialog, the next character (Space too, where the dialog put the
+        // Words: the `k` opens the dialog, the next character (Space too, where the dialog put the
         // keyboard) sends it to Cancel, and a Space or an Enter after that cancels. (No `n`, `l`,
-        // `t`, `g`, `p` or `d` in them: those are the list's keys for other dialogs; `a` shows done
-        // sessions.)
-        for (const typed of ['wow\n', 'wow', 'would\n', 'wow what a show ', 'ww\n', 'w w\n']) {
+        // `t`, `g`, `p`, `d` or `r` outside the dialog: those are the list's keys for other
+        // dialogs, and no `e`, which marks unread; `a` shows done sessions.)
+        for (const typed of ['kick\n', 'kick', 'kook\n', 'kook a kook ', 'kk\n', 'k k\n']) {
           await clickRow(page, S1);
           await toZone(page, 'list');
           for (const character of typed) {
@@ -1412,23 +1412,23 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
             `${JSON.stringify(typed)}, working ${working}: nothing sent`,
           );
         }
-        // `w` then Space: a typed character where the dialog put the keyboard (End or Keep): the
+        // `k` then Space: a typed character where the dialog put the keyboard (End or Keep): the
         // dialog stays, on Cancel, and nothing is sent.
         await clickRow(page, S1);
         await toZone(page, 'list');
-        await page.keyboard.press('w');
+        await page.keyboard.press('k');
         await shown(page, true);
         await page.keyboard.press('Space');
         await sleep(200);
         assert.deepEqual([(await ender(page)).shown, (await ender(page)).focus], [true, CANCEL]);
         await page.keyboard.press('Escape');
         await shown(page, false);
-        assert.equal(w.acts().length, 1, `w Space, working ${working}: nothing sent`);
+        assert.equal(w.acts().length, 1, `k Space, working ${working}: nothing sent`);
         // The user's own move, then Space: it presses the button reached (Tab from End to Keep;
         // Shift+Tab from Keep to End).
         await clickRow(page, S1);
         await toZone(page, 'list');
-        await page.keyboard.press('w');
+        await page.keyboard.press('k');
         await shown(page, true);
         await page.keyboard.press(working ? 'Shift+Tab' : 'Tab');
         assert.equal((await ender(page)).focus, working ? PARK_END : PARK_KEEP);
@@ -1763,7 +1763,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
   );
 
   await t.test(
-    'review 2: a modifier alone, and the page’s own window chords, leave the keyboard where it is: `w`, Shift, Control, Alt, CapsLock, Ctrl+Shift+L, Enter still ends and parks the idle session',
+    'review 2: a modifier alone, and the page’s own window chords, leave the keyboard where it is: `k`, Shift, Control, Alt, CapsLock, Ctrl+Shift+L, Enter still ends and parks the idle session',
     async (t) => {
       const { page, w } = await one(t, chromium);
       await wFrom(page, S1);
@@ -1906,7 +1906,7 @@ test('F44: the dialog "Park" for a session the window can end', async (t) => {
       await toZone(page, 'list');
       await page.keyboard.press('Control+Shift+H');
       await eventually(help, 'the help shown');
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       await shown(page, true);
       assert.equal(await help(), false, 'the help went');
       await page.keyboard.press('Escape');

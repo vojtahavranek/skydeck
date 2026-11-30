@@ -939,7 +939,7 @@ test("the carry-over bar's keys (F40)", async (t) => {
       assert.equal(await keyboardAt(s.page), 'bar:group');
       await s.page.keyboard.press('Space');
       assert.equal((await barOf(s.page)).fields[1]?.[2], false, 'Space unticks group');
-      for (const key of ['d', 'j', 'c']) await s.page.keyboard.press(key);
+      for (const key of ['d', 'k', 'c']) await s.page.keyboard.press(key);
       assert.equal(await keyboardAt(s.page), 'bar:group', 'no list key acts');
       assert.equal(await selectedRow(s.page), NEW);
       assert.deepEqual(actsOf(s.w, 'done'), []);

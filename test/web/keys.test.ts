@@ -264,8 +264,6 @@ describe('listKey (S2 12.9)', () => {
   const table: ReadonlyArray<readonly [name: string, e: KeyLike, action: ListAction]> = [
     ['↓', ev('ArrowDown', 'ArrowDown'), { kind: 'move', by: 1 }],
     ['↑', ev('ArrowUp', 'ArrowUp'), { kind: 'move', by: -1 }],
-    ['j', ev('j', 'KeyJ'), { kind: 'move', by: 1 }],
-    ['k', ev('k', 'KeyK'), { kind: 'move', by: -1 }],
     ['Home', ev('Home', 'Home'), { kind: 'move', by: 'home' }],
     ['End', ev('End', 'End'), { kind: 'move', by: 'end' }],
     ['PgUp', ev('PageUp', 'PageUp'), { kind: 'move', by: 'page-up' }],
@@ -294,10 +292,10 @@ describe('listKey (S2 12.9)', () => {
     ['t', ev('t', 'KeyT'), { kind: 'edit', what: 'ticket' }],
     ['p', ev('p', 'KeyP'), { kind: 'edit', what: 'pr' }],
     ['d', ev('d', 'KeyD'), { kind: 'done' }],
-    // Follow-up F44: park, or unpark a parked one.
-    ['w', ev('w', 'KeyW'), { kind: 'park' }],
-    // S2 12.4: the mark unread, or read.
-    ['u', ev('u', 'KeyU'), { kind: 'unread' }],
+    // Follow-up F44: park, or unpark a parked one (issue #228: `k`, the letter of Park).
+    ['k', ev('k', 'KeyK'), { kind: 'park' }],
+    // S2 12.4: the mark unread, or read (issue #228: `e`, the letter of Unread and Read).
+    ['e', ev('e', 'KeyE'), { kind: 'unread' }],
   ];
   for (const [name, e, action] of table) {
     test(name, () => {
@@ -306,37 +304,57 @@ describe('listKey (S2 12.9)', () => {
   }
 
   test('letters are matched by the character typed', () => {
-    // Dvorak: the physical C key types j, the physical V key types k.
-    assert.deepEqual(listKey(ev('j', 'KeyC')), { kind: 'move', by: 1 });
-    assert.deepEqual(listKey(ev('k', 'KeyV')), { kind: 'move', by: -1 });
+    // Dvorak: the physical V key types k, the physical D key types e.
+    assert.deepEqual(listKey(ev('k', 'KeyV')), { kind: 'park' });
+    assert.deepEqual(listKey(ev('e', 'KeyD')), { kind: 'unread' });
+    // ... and the physical K key (Dvorak's t) is the ticket, not Park.
+    assert.deepEqual(listKey(ev('t', 'KeyK')), { kind: 'edit', what: 'ticket' });
     assert.equal(listKey(ev('ů', 'Semicolon')), null);
   });
 
-  test('F44: `w` parks on a US and on a Czech (QWERTZ) layout, matched by the character; `W` is no key, nor `w` with Ctrl, Alt or Meta', () => {
-    // Both layouts type w on the same key; a Dvorak one on the physical comma key.
-    assert.deepEqual(listKey(ev('w', 'KeyW')), { kind: 'park' });
-    assert.deepEqual(listKey(ev('w', 'Comma')), { kind: 'park' });
-    assert.equal(listKey(ev('W', 'KeyW', 'shift')), null);
-    assert.equal(listKey(ev('W', 'KeyW')), null, 'Caps Lock alone');
+  test('F44, #228: `k` parks on a US and on a Czech (QWERTZ) layout, matched by the character; `K` is no key, nor `k` with Ctrl, Alt or Meta', () => {
+    // Both layouts type k on the same key; a Dvorak one on the physical V key.
+    assert.deepEqual(listKey(ev('k', 'KeyK')), { kind: 'park' });
+    assert.deepEqual(listKey(ev('k', 'KeyV')), { kind: 'park' });
+    assert.equal(listKey(ev('K', 'KeyK', 'shift')), null);
+    assert.equal(listKey(ev('K', 'KeyK')), null, 'Caps Lock alone parks nothing');
+    // Shift under Caps Lock types the lower-case letter, chosen by Shift: `k`, as every letter key.
+    assert.deepEqual(listKey(ev('k', 'KeyK', 'shift')), { kind: 'park' });
     for (const mod of ['ctrl', 'alt', 'meta'] as const) {
-      assert.equal(listKey(ev('w', 'KeyW', mod)), null, `${mod}+w`);
+      assert.equal(listKey(ev('k', 'KeyK', mod)), null, `${mod}+k`);
     }
   });
 
-  test('S2 12.4: `u` marks unread on a US and on a Czech (QWERTZ) layout, matched by the character; `U` is no key, nor `u` with Ctrl, Alt or Meta', () => {
-    assert.deepEqual(listKey(ev('u', 'KeyU')), { kind: 'unread' });
-    assert.deepEqual(listKey(ev('u', 'KeyF')), { kind: 'unread' }, 'Dvorak types u on the F key');
-    assert.equal(listKey(ev('U', 'KeyU', 'shift')), null);
-    assert.equal(listKey(ev('U', 'KeyU')), null, 'Caps Lock alone');
+  test('S2 12.4, #228: `e` marks unread on a US and on a Czech (QWERTZ) layout, matched by the character; `E` is no key, nor `e` with Ctrl, Alt or Meta', () => {
+    assert.deepEqual(listKey(ev('e', 'KeyE')), { kind: 'unread' });
+    assert.deepEqual(listKey(ev('e', 'KeyD')), { kind: 'unread' }, 'Dvorak types e on the D key');
+    assert.equal(listKey(ev('E', 'KeyE', 'shift')), null);
+    assert.equal(listKey(ev('E', 'KeyE')), null, 'Caps Lock alone');
     for (const mod of ['ctrl', 'alt', 'meta'] as const) {
-      assert.equal(listKey(ev('u', 'KeyU', mod)), null, `${mod}+u`);
+      assert.equal(listKey(ev('e', 'KeyE', mod)), null, `${mod}+e`);
     }
   });
 
-  test('upper-case letters are not the list keys (as in step 1), but Shift+J and Shift+K (F37)', () => {
+  test('#228: `j`, `w` and `u` are no keys any more, on a US, a Czech and a Dvorak layout', () => {
+    for (const [key, code] of [
+      ['j', 'KeyJ'],
+      ['w', 'KeyW'],
+      ['u', 'KeyU'],
+      ['j', 'KeyC'], // Dvorak
+      ['w', 'Comma'], // Dvorak
+      ['u', 'KeyF'], // Dvorak
+    ] as const) {
+      assert.equal(listKey(ev(key, code)), null, `${key} on ${code}`);
+      assert.equal(listKey(ev(key.toUpperCase(), code, 'shift')), null, `Shift+${key}`);
+      assert.equal(listKey(ev(key.toUpperCase(), code)), null, `${key} under Caps Lock`);
+    }
+  });
+
+  test('upper-case letters are not the list keys (as in step 1), Shift+J and Shift+K neither (#228)', () => {
     assert.equal(listKey(ev('A', 'KeyA', 'shift')), null);
     assert.equal(listKey(ev('L', 'KeyL', 'shift')), null);
-    assert.deepEqual(listKey(ev('J', 'KeyJ', 'shift')), { kind: 'reorder', by: 1 });
+    assert.equal(listKey(ev('J', 'KeyJ', 'shift')), null);
+    assert.equal(listKey(ev('K', 'KeyK', 'shift')), null);
     // Caps Lock alone types J and K without Shift: they move nothing.
     assert.equal(listKey(ev('J', 'KeyJ')), null);
     assert.equal(listKey(ev('K', 'KeyK')), null);
@@ -347,7 +365,8 @@ describe('listKey (S2 12.9)', () => {
       for (const c of ['l', 'g', 'n', 't', 'p', 'd']) {
         assert.equal(listKey(ev(c, `Key${c.toUpperCase()}`, mod)), null, `${mod}+${c}`);
       }
-      assert.equal(listKey(ev('j', 'KeyJ', mod)), null);
+      assert.equal(listKey(ev('k', 'KeyK', mod)), null);
+      assert.equal(listKey(ev('e', 'KeyE', mod)), null);
       assert.equal(listKey(ev('/', 'Slash', mod)), null);
       assert.equal(listKey(ev('ArrowDown', 'ArrowDown', mod)), null);
       assert.equal(listKey(ev('Enter', 'Enter', mod)), null);
@@ -361,25 +380,20 @@ describe('listKey (S2 12.9)', () => {
     assert.equal(listKey(ev('F2', 'F2', 'shift')), null);
   });
 
-  // Follow-up F37: a session of Open one place up or down, on a US and a Czech layout (j and k sit
-  // on the same keys on both; a letter is matched by the character typed).
-  for (const layout of ['US', 'Czech']) {
-    test(`${layout}: Shift+↑ and Shift+K move up, Shift+↓ and Shift+J move down (F37)`, () => {
-      const up = { kind: 'reorder', by: -1 };
-      const down = { kind: 'reorder', by: 1 };
-      assert.deepEqual(listKey(ev('ArrowUp', 'ArrowUp', 'shift')), up);
-      assert.deepEqual(listKey(ev('ArrowDown', 'ArrowDown', 'shift')), down);
-      assert.deepEqual(listKey(ev('K', 'KeyK', 'shift')), up);
-      assert.deepEqual(listKey(ev('J', 'KeyJ', 'shift')), down);
-      // Shift under Caps Lock types the lower-case letter: still Shift with that key.
-      assert.deepEqual(listKey(ev('k', 'KeyK', 'shift')), up);
-      assert.deepEqual(listKey(ev('j', 'KeyJ', 'shift')), down);
-      // Matched by the character: Dvorak's physical V key types k.
-      assert.deepEqual(listKey(ev('K', 'KeyV', 'shift')), up);
-    });
-  }
+  // Follow-up F37: a session of Open one place up or down (the arrows are the same keys on every
+  // layout). Issue #228: Shift with a letter moves nothing any more.
+  test('Shift+↑ moves up, Shift+↓ moves down (F37); Shift+K, Shift+J and Shift with their lower-case letter under Caps Lock do not reorder (#228)', () => {
+    assert.deepEqual(listKey(ev('ArrowUp', 'ArrowUp', 'shift')), { kind: 'reorder', by: -1 });
+    assert.deepEqual(listKey(ev('ArrowDown', 'ArrowDown', 'shift')), { kind: 'reorder', by: 1 });
+    assert.equal(listKey(ev('K', 'KeyK', 'shift')), null);
+    assert.equal(listKey(ev('J', 'KeyJ', 'shift')), null);
+    assert.equal(listKey(ev('K', 'KeyV', 'shift')), null, 'Dvorak');
+    // Under Caps Lock, Shift types the lower-case letter: `k` parks as every letter key acts.
+    assert.deepEqual(listKey(ev('k', 'KeyK', 'shift')), { kind: 'park' });
+    assert.equal(listKey(ev('j', 'KeyJ', 'shift')), null);
+  });
 
-  test('F37: Ctrl, Alt or Meta with the move keys is nothing; j, k, ↑ and ↓ alone still move the selection', () => {
+  test('F37: Ctrl, Alt or Meta with the move keys is nothing; ↑ and ↓ alone still move the selection, `j` and `k` do not (#228)', () => {
     for (const mod of ['ctrl', 'alt', 'meta'] as const) {
       for (const [key, code] of [
         ['K', 'KeyK'],
@@ -390,8 +404,8 @@ describe('listKey (S2 12.9)', () => {
         assert.equal(listKey(ev(key, code, mod, 'shift')), null, `${mod}+Shift+${key}`);
       }
     }
-    assert.deepEqual(listKey(ev('j', 'KeyJ')), { kind: 'move', by: 1 });
-    assert.deepEqual(listKey(ev('k', 'KeyK')), { kind: 'move', by: -1 });
+    assert.equal(listKey(ev('j', 'KeyJ')), null);
+    assert.deepEqual(listKey(ev('k', 'KeyK')), { kind: 'park' });
     assert.deepEqual(listKey(ev('ArrowDown', 'ArrowDown')), { kind: 'move', by: 1 });
     assert.deepEqual(listKey(ev('ArrowUp', 'ArrowUp')), { kind: 'move', by: -1 });
   });
@@ -549,7 +563,7 @@ describe('cancels (S2 12.9, what the page cancels)', () => {
   test('every list key the page acted on, in the list zone', () => {
     for (const e of [
       ev('ArrowDown', 'ArrowDown'),
-      ev('j', 'KeyJ'),
+      ev('k', 'KeyK'),
       ev('Home', 'Home'),
       ev('ArrowLeft', 'ArrowLeft'),
       ev('Enter', 'Enter'),
@@ -562,15 +576,15 @@ describe('cancels (S2 12.9, what the page cancels)', () => {
   });
 
   test('a text field of the page keeps the characters it is given (handled false)', () => {
-    // While the filter's text box has the keyboard, `j`, `l` and `/` type into it.
-    assert.equal(cancels(ev('j', 'KeyJ'), 'list', false), false);
+    // While the filter's text box has the keyboard, `k`, `l` and `/` type into it.
+    assert.equal(cancels(ev('k', 'KeyK'), 'list', false), false);
     assert.equal(cancels(ev('l', 'KeyL'), 'list', false), false);
     assert.equal(cancels(ev('/', 'Slash'), 'list', false), false);
     assert.equal(cancels(ev('v', 'KeyV', 'ctrl'), 'list', false), false); // a paste into it
   });
 
   test('in the terminal zone the list keys, the stage D keys too, go to the program', () => {
-    for (const e of [ev('l', 'KeyL'), ev('F2', 'F2'), ev('j', 'KeyJ'), ev('Escape', 'Escape')]) {
+    for (const e of [ev('l', 'KeyL'), ev('F2', 'F2'), ev('k', 'KeyK'), ev('Escape', 'Escape')]) {
       assert.notEqual(listKey(e), null);
       assert.equal(cancels(e, 'terminal', false), false, e.key);
     }

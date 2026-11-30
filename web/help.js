@@ -59,11 +59,8 @@ const SECTIONS = [
     zone: 'list',
     title: 'In the list',
     lines: [
-      [['↑', '↓', 'j', 'k'], 'move'],
-      [
-        ['Shift+↑', 'Shift+↓', 'Shift+K', 'Shift+J'],
-        'move the session up or down in Open; the slot numbers follow',
-      ],
+      [['↑', '↓'], 'move'],
+      [['Shift+↑', 'Shift+↓'], 'move the session up or down in Open; the slot numbers follow'],
       [['Home', 'End', 'PgUp', 'PgDn'], 'the first, the last, a page up, a page down'],
       [['←', '→'], 'fold or unfold Earlier; close or open a group'],
       [['Enter'], 'show a running session’s terminal; resume one that is not running'],
@@ -81,11 +78,11 @@ const SECTIONS = [
       [['p'], 'pull requests: attach one'],
       [['d'], 'done, or undone for a done session (an Undo follows a done)'],
       [
-        ['w'],
+        ['k'],
         'park: the session waits under Parked until you send it a prompt; one running in a terminal of this window asks first whether to end it; on a parked one, unpark (an Undo follows a park)',
       ],
       [
-        ['u'],
+        ['e'],
         'unread: the session needs you again until you come back to it (select it again, or type into it); on one marked unread, finished or ended, mark it read',
       ],
       [

@@ -131,23 +131,24 @@ export function terminalKey(e) {
 }
 
 /**
- * The list zone's keys (S2 12.9). A character key (`j`, `k`, `/`, `a`, `l`, …) takes no Ctrl,
- * Alt or Meta; Shift may be held, since it chose the character (`/` is Shift+ú on a Czech
- * layout), and an upper-case letter is another key. A named key (arrows, Home, Enter, Esc, F2 …)
- * takes no modifier. The reload keys are F5, Shift+F5, Ctrl+F5, Ctrl+R, Ctrl+Shift+R and the
+ * The list zone's keys (S2 12.9). A character key (`/`, `a`, `l`, …) takes no Ctrl, Alt or Meta;
+ * Shift may be held, since it chose the character (`/` is Shift+ú on a Czech layout), and an
+ * upper-case letter is another key. A named key (arrows, Home, Enter, Esc, F2 …) takes no
+ * modifier. The reload keys are F5, Shift+F5, Ctrl+F5, Ctrl+R, Ctrl+Shift+R and the
  * BrowserRefresh key alone, with Shift or with Ctrl (S2 12.9, 15.3). The keys of stage D (plan D
  * 2.4): `l` and F2 edit the label, `g` the group, `n` the note, `p` the pull requests; `d` marks
  * done, or undone for a done row (app.js decides which). Follow-up F18: `t` edits the ticket.
- * Follow-up F37: Shift+↑ and Shift+K move the selected session of Open one place up, Shift+↓ and
- * Shift+J one place down (`reorder`) — Shift alone with the key that types k/K or j/J, so Shift+k
- * under Caps Lock too; Caps Lock alone (`K` without Shift) moves nothing. Follow-up F40: `c` gives
- * the keyboard to the carry-over bar (`carry`). Issue #188: `f` opens the resume card's "Other
- * flags…" (`flags`). Follow-up F44: `w` ("waits") parks the selected session, or un-parks a
- * parked one (`park`; app.js decides which). Issue #166: `r` opens the dialog "Restart" (`restart`).
- * S2 12.4: `u` marks the selected session unread, or read while it has a mark seeing clears
- * (`unread`; app.js picks the act from the row's attention). Issue #199: no single key of the
- * list opens a shell (ruled): a sentence typed into the list by mistake would open one at its first
- * `s` and type the rest into it; Ctrl+Shift+S does, in both zones.
+ * Follow-up F37: Shift+↑ moves the selected session of Open one place up, Shift+↓ one place down
+ * (`reorder`). Follow-up F40: `c` gives the keyboard to the carry-over bar (`carry`). Issue #188:
+ * `f` opens the resume card's "Other flags…" (`flags`). Follow-up F44: `k` (Par*k*) parks the
+ * selected session, or un-parks a parked one (`park`; app.js decides which). Issue #166: `r`
+ * opens the dialog "Restart" (`restart`). S2 12.4: `e` (Unr*e*ad) marks the selected session
+ * unread, or read while it has a mark seeing clears (`unread`; app.js picks the act from the
+ * row's attention). Issue #228: the letter of every key a button of the header or of the
+ * carry-over bar offers stands in its label, where the page underlines it; so no letter moves
+ * the selection or a session (the arrows do), and `j`, `w` and `u` are no keys. Issue #199: no
+ * single key of the list opens a shell (ruled): a sentence typed into the list by mistake would
+ * open one at its first `s` and type the rest into it; Ctrl+Shift+S does, in both zones.
  * @param {KeyLike} e
  * @returns {ListAction | null}
  */
@@ -159,20 +160,14 @@ export function listKey(e) {
     return null;
   }
   if (hasOnly(e, 'shift')) {
-    switch (lowerKey(e)) {
-      case 'k':
-      case 'arrowup':
+    switch (e.key) {
+      case 'ArrowUp':
         return { kind: 'reorder', by: -1 };
-      case 'j':
-      case 'arrowdown':
+      case 'ArrowDown':
         return { kind: 'reorder', by: 1 };
     }
   }
   switch (e.key) {
-    case 'j':
-      return { kind: 'move', by: 1 };
-    case 'k':
-      return { kind: 'move', by: -1 };
     case '/':
       return { kind: 'filter' };
     case 'a':
@@ -193,11 +188,11 @@ export function listKey(e) {
       return { kind: 'carry' };
     case 'f':
       return { kind: 'flags' };
-    case 'w':
+    case 'k':
       return { kind: 'park' };
     case 'r':
       return { kind: 'restart' };
-    case 'u':
+    case 'e':
       return { kind: 'unread' };
   }
   if (e.shiftKey) {
@@ -273,7 +268,7 @@ export function switcherKey(e) {
  *   the page applied (stage D's too), and keys it used
  *   outside the table (Enter in the find bar). While a text field of the page has the keyboard
  *   (the filter, the new form) the caller passes false for the keys it leaves to the field, so
- *   that `j` or `/` type there. A key xterm.js sends is cancelled by xterm.js, not by the page.
+ *   that `k` or `/` type there. A key xterm.js sends is cancelled by xterm.js, not by the page.
  * - In the terminal zone F5, Shift+F5, Ctrl+F5 and Ctrl+R go to the program only while xterm.js
  *   has the keyboard; while something of the page has it (the find bar, the New form, a card, the
  *   ended bar) the caller takes them as the page's reload (`listKey` gives `reload` in any zone)

@@ -1032,8 +1032,8 @@ Setup:
   look that the dialog is there before you type: its heading names the session, and its field has
   the keyboard (the cursor blinks in it). When the key bar says `the … is not here yet; press …
   again` instead (for up to a second right after a save), no dialog opened: type nothing, and
-  press that key again. Text typed while the list has the keyboard is list keys: `k` moves to the
-  row above, which may be a real session, `d` marks the selected row done (on a session running in
+  press that key again. Text typed while the list has the keyboard is list keys: `k` parks the
+  selected row, which may be a real session, `d` marks the selected row done (on a session running in
   the window it opens the dialog `Mark done`, where a following Enter or Space marks it done and
   keeps it running; nothing is ended), Enter resumes or shows it.
 - No step marks a real session done, edits a real note or closes a window. After `d` the selection
@@ -1264,7 +1264,7 @@ Setup:
   Close), click `Resume` on the bar first and wait until it runs; when it has no terminal in the
   window at all (after a restart of the PC or of WSL), its resume card shows instead: click `Resume
   here` on the card and wait until it runs. Type nothing otherwise: text typed while the list has
-  the keyboard is list keys — `k` moves to the row above, which may be a real session, `n` opens its
+  the keyboard is list keys — `k` parks the selected row, which may be a real session, `n` opens its
   note, `l` its label, `d` marks it done (on a session running in the window it opens the dialog `Mark done`, where a following Enter or Space marks it done and keeps it running; nothing is ended).
 - **The other throwaway session**, in a terminal of your own: open one more WSL terminal, **T**, and
   in it `cd ~/skydeck-try && claude`; send it one prompt (`say hello in one word`). In the window
@@ -1463,7 +1463,7 @@ Setup:
   step names — its directory, the folder you gave it, at the start of the header's second line,
   and once you have written it down its short id (on that line, after the directory, the times and
   where the title comes from). Type nothing otherwise: text typed while the list has the keyboard
-  is list keys — `k` moves to the row above, which may be a real session, `n` opens its note, `l`
+  is list keys — `k` parks the selected row, which may be a real session, `n` opens its note, `l`
   its label, `d` marks it done (on a session running in the window it opens the dialog `Mark done`, where a following Enter or Space marks it done and keeps it running; nothing is ended).
 - **The story prompt** is `write a story of about 1,500 words about a lighthouse; reply in this
   chat, with no tool and no file`: Claude Code writes for a while, and its row says `working`
@@ -1649,7 +1649,7 @@ Setup:
   the keyboard: the filter's field when its border has the selection's colour and its caret
   blinks in it (click into it first), the switcher's field while the switcher's panel is shown
   over the window. Type nothing otherwise: text typed while the list has the keyboard is list
-  keys — `k` moves to the row above, which may be a real session, `n` opens its note, `l` its
+  keys — `k` parks the selected row, which may be a real session, `n` opens its note, `l` its
   label, `d` marks it done (on a session running in the window it opens the dialog `Mark done`, where a following Enter or Space marks it done and keeps it running; nothing is ended) —, and text typed while a terminal has it reaches that session's
   program. When the field shows no caret, click into it first. In the filter's field press no
   Enter: Enter gives the keyboard to the list, where the next letter is a list key. No step
@@ -2389,7 +2389,7 @@ title>` and whose field has the keyboard (the cursor blinks in it); when the key
 ticket is not here yet; press t again` instead, or nothing shows, no dialog opened: type nothing,
 and click the header's `Ticket` (or `+ ticket`) again — or press `t` again only once the key bar
 says `Focus: list` (else first click the throwaway session's row). Typed into the list, `k` would
-move to a real session and `d` mark it done (on a session running in the window it opens the dialog
+park a real session and `d` mark it done (on a session running in the window it opens the dialog
 `Mark done`, where a following Enter or Space marks it done and keeps it running; nothing is
 ended); typed while the terminal has the keyboard, it goes
 to the throwaway session's prompt.
@@ -2459,7 +2459,7 @@ text only into an open dialog**: after `t` or a click on `+ ticket` / `Ticket`, 
 is there whose heading reads `Ticket — <the throwaway session's title>` and whose field has the
 keyboard (the cursor blinks in it); when the key bar says `the ticket is not here yet; press t
 again` instead, no dialog opened: type nothing, and press `t` again. Typed into the list, `k`
-would move to a real session and `d` mark it done (on a session running in the window it opens the
+would park a real session and `d` mark it done (on a session running in the window it opens the
 dialog `Mark done`, where a following Enter or Space marks it done and keeps it running; nothing is
 ended). **The list takes a key only while the key bar
 says `Focus: list`**; press Ctrl+Shift+L until it does (a click on a running row gives the keyboard
@@ -2880,9 +2880,9 @@ as the ones after them.
    selection and `Focus: list` stay on `move-3`. Ctrl+Shift+2 shows `move-3`'s terminal,
    Ctrl+Shift+3 `move-2`'s, Ctrl+Shift+1 `move-1`'s.
 3. **The letters.** Click `move-3` (the second row), then Ctrl+Shift+L (`Focus: list`): Shift+K
-   moves it to the top (number 1), Shift+J back down one place, Shift+↓ down again. Then turn Caps
-   Lock on and press `k` and `K` without Shift: nothing moves, neither the selection nor a row;
-   Shift+K under Caps Lock moves `move-3` up. Turn Caps Lock off.
+   and Shift+J move nothing, neither the selection nor a row, and the key bar says nothing; then
+   Shift+↑ moves it to the top (number 1), Shift+↓ back down one place. Then turn Caps Lock on and
+   press `K` and `J` without Shift: nothing moves, nothing is parked. Turn Caps Lock off.
 4. **The Czech layout.** Switch Windows to the Czech layout (W8) and do step 3 again. Expected: the
    same. Switch back.
 5. **What does not move.** On the top row Shift+↑: the key bar says `already at the top of Open`,
@@ -3366,7 +3366,7 @@ terminal of the window first, or read the numbers below as the free ones, ascend
 terminal of the window under Open has no number, skip W50 for now: from issue #189 that row takes a
 parked session's number at once, and steps 2 to 6 and 8 would read otherwise. Throughout:
 type a word only where the step says the keyboard is (the key bar names the zone, `Focus: list` or
-`Focus: terminal`; Ctrl+Shift+L switches it). In the list a letter is a key: `w` parks (a session
+`Focus: terminal`; Ctrl+Shift+L switches it). In the list a letter is a key: `k` parks (a session
 running in the window asks first, in the dialog `Park: <title>`), `d` marks done, `l`, `n` and `t`
 open a dialog. In that dialog the outlined button has the keyboard: → moves it, Enter presses it.
 
@@ -3374,8 +3374,8 @@ open a dialog. In that dialog the outlined button has the keyboard: → moves it
    directory field (`/home/<you>/skydeck-try`), a label `park-1`, `park-2`, `park-3` in turn, Enter.
    In each, once Claude Code's prompt shows, type `Reply with the single word ok.` and Enter.
    Expected: under Open `park-1`, `park-2`, `park-3` with the numbers 1, 2, 3.
-2. **`w`, the dialog and the toast.** Click `park-2`, then Ctrl+Shift+L until the key bar says
-   `Focus: list`, then `w`. Expected: a dialog over the window, `Park: park-2`, `This session is
+2. **`k`, the dialog and the toast.** Click `park-2`, then Ctrl+Shift+L until the key bar says
+   `Focus: list`, then `k`. Expected: a dialog over the window, `Park: park-2`, `This session is
    still running.`, the buttons `End session and park`, `Park, keep it running` and `Cancel`, the
    first one outlined. Press →: `Park, keep it running` is outlined; press Enter. Expected: the
    dialog closes and `park-2` is under a new section **Parked**, after Open, with the mark
@@ -3384,12 +3384,12 @@ open a dialog. In that dialog the outlined button has the keyboard: → moves it
    selection is on `park-3` (the row after it), the key bar still says `Focus: list`, the list did
    not scroll, and `park-3`'s prompt is empty (nothing was typed into it). Ctrl+Shift+2 says `no
    session in slot 2`.
-3. **Undo.** Click `park-2` under Parked, Ctrl+Shift+L until `Focus: list`, then `w`: it is back
+3. **Undo.** Click `park-2` under Parked, Ctrl+Shift+L until `Focus: list`, then `k`: it is back
    under Open with the number 2, still selected, and no toast shows (and no dialog: un-parking never
-   asks). Press `w` again, → and Enter in the dialog, and, while its toast shows (5 seconds), click
+   asks). Press `k` again, → and Enter in the dialog, and, while its toast shows (5 seconds), click
    `Undo`. Expected: `park-2` is back under Open with the number 2,
    at its place by the number, and selected again.
-4. **The number taken.** With `park-2` selected, Ctrl+Shift+L until `Focus: list`, then `w` again,
+4. **The number taken.** With `park-2` selected, Ctrl+Shift+L until `Focus: list`, then `k` again,
    → and Enter in the dialog. Then Ctrl+Shift+N,
    the throwaway folder, label `park-4`, Enter. Expected: `park-4` takes the number 2, and
    Ctrl+Shift+2 shows its terminal.
@@ -3405,7 +3405,7 @@ open a dialog. In that dialog the outlined button has the keyboard: → moves it
    seconds `park-3` is under Open with the number 3.
 7. **A parked session that asks.** Click `park-1`, Enter (`Focus: terminal`), type `Use the Bash
    tool to run the command date.` and Enter, and wait until Claude Code asks for the permission
-   (keep the window in front). Then Ctrl+Shift+L (`Focus: list`) and `w`: the dialog says `It is
+   (keep the window in front). Then Ctrl+Shift+L (`Focus: list`) and `k`: the dialog says `It is
    asking you something: ending it now stops the current turn.` with `Park, keep it running`
    outlined; press Enter. Expected: `park-1` is
    under Parked with its `asks` mark beside `parked 0s`; the title bar's `need you` count leaves
@@ -3416,28 +3416,28 @@ open a dialog. In that dialog the outlined button has the keyboard: → moves it
 8. **A restart.** In W: `skydeck window --restart`. Expected: once the window is back, `park-1` is
    still under Parked with no number, the other rows keep their numbers, and Ctrl+Shift+1 says `no
    session in slot 1`.
-9. **Three `w` in a row.** Click the top row of Open, Ctrl+Shift+L (`Focus: list`), then three
-   times, each once the selection has moved: `w`, and in the dialog → and Enter. Expected: three
-   sessions parked, one per `w`;
+9. **Three `k` in a row.** Click the top row of Open, Ctrl+Shift+L (`Focus: list`), then three
+   times, each once the selection has moved: `k`, and in the dialog → and Enter. Expected: three
+   sessions parked, one per `k`;
    each time the selection is on the next row of Open (on the last, the one before it; when Open
    is empty, none), the list did not jump, the key bar said `Focus: list` throughout, and no
-   session's prompt holds a `w` or anything else you did not type.
-10. **`w` on a row under Parked.** Make the window low (drag its bottom edge up) until the list
+   session's prompt holds a `k` or anything else you did not type.
+10. **`k` on a row under Parked.** Make the window low (drag its bottom edge up) until the list
     scrolls, and scroll the list down so that its top (where Open is) is out of view. Click the
-    middle row of Parked, then `w`. Expected: that session is back under Open with the lowest free
+    middle row of Parked, then `k`. Expected: that session is back under Open with the lowest free
     number, still selected, its row scrolled into view; `Focus: list`; no toast; the other rows of
     Parked are as they were. Give the window its size back.
 11. **`/clear` in a parked session.** Click a parked session that runs, Enter (`Focus: terminal`),
     type `/clear` and Enter. Expected: within a few seconds the old session is still under Parked
     (not running), and the session Claude Code goes on with is under Open with the lowest free
     number, not parked.
-12. **The Czech layout.** Switch Windows to the Czech layout (W8): `w` on a row of Open opens the
-    dialog and parks it (→, Enter), and `w` on it under Parked un-parks it, as in steps 2 and 10.
+12. **The Czech layout.** Switch Windows to the Czech layout (W8): `k` on a row of Open opens the
+    dialog and parks it (→, Enter), and `k` on it under Parked un-parks it, as in steps 2 and 10.
     Switch back.
 13. **End session and park.** Start one more throwaway session (Ctrl+Shift+N, the throwaway
     folder, label `park-5`, Enter) and, once Claude Code's prompt shows, type `Reply with the
     single word ok.` and Enter; wait for the answer. Click its row, Ctrl+Shift+L (`Focus: list`),
-    `w`: the dialog shows with `End session and park` outlined; press Enter. Expected: the toast
+    `k`: the dialog shows with `End session and park` outlined; press Enter. Expected: the toast
     says `Ending the session…`, then within 10 seconds `Ended and parked: listed under Parked.`
     with `Undo`; `park-5` is under Parked, not running, with no number and no `ended` or `asks`
     mark; its terminal is gone; the selection moved to the row after it (or before it) with
@@ -3447,25 +3447,25 @@ open a dialog. In that dialog the outlined button has the keyboard: → moves it
     the same conversation and runs under Parked, still parked, with no number.
 14. **The dialog while it works.** Click a session that runs under Open, Enter (`Focus:
     terminal`), type `Count slowly from 1 to 40, one number per line.` and Enter; while it answers,
-    Ctrl+Shift+L (`Focus: list`) and `w`. Expected: the dialog also says `It is working: ending it
+    Ctrl+Shift+L (`Focus: list`) and `k`. Expected: the dialog also says `It is working: ending it
     now stops the current turn.`, and `Park, keep it running` is outlined (not the End button).
     Press Esc: the dialog closes, nothing was parked, and the session goes on answering.
 15. **Words typed by mistake.** Once every session under Open waits for your next prompt (no
-    answer under way), click the top row of Open, Ctrl+Shift+L (`Focus: list`), and type `wow what
-    a show ` (with the last space). Expected: each `w` opens the dialog, a letter after it puts the
-    outline on `Cancel`, and the space after the word closes it; the last word's `w` and space
+    answer under way), click the top row of Open, Ctrl+Shift+L (`Focus: list`), and type `kook a
+    book ` (with the last space). Expected: the first `k` opens the dialog, a letter after it puts
+    the outline on `Cancel`, and the space after the word closes it; the last word's `k` and space
     leave it open with `Cancel` outlined (press Esc); nothing is ended and nothing is parked; the
-    `a` shows the done sessions (press `a` again). Then `w` and in the dialog type `x`:
+    `a` shows the done sessions (press `a` again). Then `k` and in the dialog type `x`:
     `Cancel` is outlined; press ← and Tab: the outline stays on `Cancel`; press Enter: the dialog
-    closes, nothing done. Then `w` and Space: `Cancel` is outlined, the dialog stays; Esc. Then
-    hold `w` for a second and release it: the dialog shows with `End session and park` outlined
+    closes, nothing done. Then `k` and Space: `Cancel` is outlined, the dialog stays; Esc. Then
+    hold `k` for a second and release it: the dialog shows with `End session and park` outlined
     (not `Cancel`); press Tab, then Space: `Park, keep it running` is pressed, the session is
-    parked and keeps running; click `Undo` in the toast. Then, on an idle row: `w`, ↓, Enter, and
-    `w`, Backspace, Enter: each time the outline goes to `Cancel` at the second key and Enter
+    parked and keeps running; click `Undo` in the toast. Then, on an idle row: `k`, ↓, Enter, and
+    `k`, Backspace, Enter: each time the outline goes to `Cancel` at the second key and Enter
     closes the dialog; nothing is ended or parked, and the selection has not moved.
 16. **A session that asks.** In a session under Open, Enter (`Focus: terminal`), type `Use the Bash
     tool to run the command date.` and Enter, and wait until Claude Code asks for the permission.
-    Ctrl+Shift+L (`Focus: list`), `w`. Expected: the dialog also says `It is asking you something:
+    Ctrl+Shift+L (`Focus: list`), `k`. Expected: the dialog also says `It is asking you something:
     ending it now stops the current turn.`, and `Park, keep it running` is outlined. Esc, then answer
     the permission in its terminal.
 17. **The end.** For each throwaway session: type `/exit` and Enter in its terminal, then `d` in
@@ -3494,7 +3494,7 @@ terminal shows Claude Code's prompt and the key bar says `Focus: terminal` (else
 until it does), type `Reply with the single word ok, in this chat, with no tool and no file.` and
 Enter, and wait for the answer. Note the number before its row in Open. Throughout: type a word
 only where the step says the keyboard is (the key bar names the zone; a field shows its caret). In
-the list a letter is a key: `d` marks the session done, `w` parks it (for this running session it
+the list a letter is a key: `d` marks the session done, `k` parks it (for this running session it
 asks first, in the dialog `Park: <title>`), `l`, `n` and `t` open a dialog on it.
 
 1. **The dialog.** Click the throwaway's row, then press `Restart` in the header. Expected: a
@@ -3701,15 +3701,15 @@ notification.
 Setup: skydeck updated to a commit that has the mark unread (`skydeck update`, W32), then the
 window open (`skydeck window`); the throwaway folder there (`mkdir -p ~/skydeck-try`). Throughout:
 type a word only where the step says the keyboard is (the key bar names the zone, `Focus: list` or
-`Focus: terminal`; Ctrl+Shift+L switches it). In the list a letter is a key: `u` marks unread or
+`Focus: terminal`; Ctrl+Shift+L switches it). In the list a letter is a key: `e` marks unread or
 read, `d` marks done.
 
 1. **Two throwaway sessions.** Twice: Ctrl+Shift+N, the throwaway folder's full path in the
    directory field (`/home/<you>/skydeck-try`), a label `unread-1`, then `unread-2`, Enter. In each,
    once Claude Code's prompt shows, type `Reply with the single word ok.` and Enter, and wait for
    the answer.
-2. **`u` and the toast.** Click `unread-1`, wait 2 seconds, Ctrl+Shift+L until `Focus: list`, then
-   `u`. Expected: its row gets a blue bar at its left, a bold title and
+2. **`e` and the toast.** Click `unread-1`, wait 2 seconds, Ctrl+Shift+L until `Focus: list`, then
+   `e`. Expected: its row gets a blue bar at its left, a bold title and
    the line `marked unread · 0s` (later `1m`); the toast says `Marked unread: it needs you until you
    come back to it.` with no Undo; the title bar starts with `1 needs you`, the taskbar's title is
    `(1) skydeck`; the header's button after `Park` says `Read`. No desktop notification.
@@ -3719,28 +3719,28 @@ read, `d` marks done.
    shows `marked unread`.
 4. **Coming back.** Click `unread-2`, then `unread-1` again, and count: the mark is still there at
    one second and gone at about 1.5 seconds; the count and the `(1)` go too.
-5. **Typing.** With `unread-1` selected and `Focus: list`, `u` (`Marked unread: …`). Then Enter
+5. **Typing.** With `unread-1` selected and `Focus: list`, `e` (`Marked unread: …`). Then Enter
    (`Focus: terminal`) and type one letter without Enter. Expected: the mark goes at once. Delete
    the letter (Backspace).
-6. **`u` again, and the header.** Ctrl+Shift+L (`Focus: list`), `u`, then `u` again. Expected:
+6. **`e` again, and the header.** Ctrl+Shift+L (`Focus: list`), `e`, then `e` again. Expected:
    `Marked unread: …`, then `Marked read.`, and the mark is gone; the header's button says
    `Unread`. Click it: marked unread; click it again (`Read`): read.
 7. **A turn that ends while it is unread.** Enter (`Focus: terminal`), type `Count slowly from 1
-   to 30, one number per line.` and Enter; at once Ctrl+Shift+L and `u`, then click another
+   to 30, one number per line.` and Enter; at once Ctrl+Shift+L and `e`, then click another
    Windows program and wait until the turn has ended (about half a minute). Expected: a desktop
    notification for `unread-1`; back in the window, without selecting another row first, its row
    shows `finished · not seen`. Click `unread-2`, then `unread-1`, and wait 2 seconds: the mark is
    gone, and no `marked unread` shows afterwards.
 8. **A session that asks, and one marked done.** In `unread-2` type `Use the Bash tool to run the
-   command date.` and Enter, and wait until Claude Code asks for the permission. Ctrl+Shift+L, `u`.
+   command date.` and Enter, and wait until Claude Code asks for the permission. Ctrl+Shift+L, `e`.
    Expected: `it asks something: it needs you until it is answered`, nothing changed. Refuse the
    permission in its terminal (Esc). Then mark `unread-2` done (`d`, `Mark done, keep it running`),
-   `a` to show done sessions, select it, `u`. Expected: `it is marked done: a done session needs
+   `a` to show done sessions, select it, `e`. Expected: `it is marked done: a done session needs
    nothing`. `d` again to undo the done mark, and `a`.
 9. **A restart.** Mark `unread-1` unread, then in W: `skydeck window --restart`. Expected: once the
    window is back, with `unread-1` still selected, its mark is there after 5 seconds; click
    another row and back: read.
-10. **Two layouts.** On a US and on a Czech layout, `u` in the list marks and reads; `U` (Shift)
+10. **Two layouts.** On a US and on a Czech layout, `e` in the list marks and reads; `E` (Shift)
     does nothing.
 
 Write down: for each step whether it went as expected, and the words where they differ; your Edge

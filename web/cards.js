@@ -46,6 +46,7 @@ import {
   titleSourceText,
 } from './header-text.js';
 import { unreadAct } from './attention-text.js';
+import { setHotkeyLabel } from './hotkey.js';
 import { elsewhereText, rowText } from './list-text.js';
 import { offersRestart, RESTART_TEXTS, RESTART_TIP } from './restart-text.js';
 import { groupCardText } from './search-text.js';
@@ -323,17 +324,24 @@ function textSelected() {
  * A button of the header (D17): it cancels its mousedown, so that a click on it takes no keyboard
  * and leaves it where it was; a held Enter on it acts once, and so does a double click (D15: the
  * second click would find what the first one changed — Done a done row, and send `undone`; review 2
- * of task 38). A press from the keyboard has no click count.
+ * of task 38). A press from the keyboard has no click count. Issue #228: `key`, the list key the
+ * button stands for, is underlined in its label (web/hotkey.js); the label is then set with
+ * `setHotkeyLabel` on every change.
  * @param {string} className
  * @param {string} text
  * @param {string} tip
  * @param {() => void} run
+ * @param {string} [key]
  * @returns {HTMLButtonElement}
  */
-function headerButton(className, text, tip, run) {
+function headerButton(className, text, tip, run, key) {
   const button = /** @type {HTMLButtonElement} */ (element('button', `header-button ${className}`));
   button.type = 'button';
-  button.textContent = text;
+  if (key === undefined) {
+    button.textContent = text;
+  } else {
+    setHotkeyLabel(button, text, key);
+  }
   button.title = tip;
   button.addEventListener('mousedown', (event) => event.preventDefault());
   button.addEventListener('keydown', refuseHeldEnter);
@@ -396,22 +404,36 @@ export function createCards(root, deps) {
   const groupEdit = headerButton('header-group-edit', '✎', 'edit the group (g)', () =>
     editHere('group'),
   );
-  const groupAdd = headerButton('header-group-add', '+ group', 'set a group (g)', () =>
-    editHere('group'),
+  const groupAdd = headerButton(
+    'header-group-add',
+    '+ group',
+    'set a group (g)',
+    () => editHere('group'),
+    'g',
   );
   const state = element('span', 'header-state');
   const stateText = element('span', 'header-state-text');
   state.append(stateText);
-  const noteButton = headerButton('header-note-button', 'Note', 'the note (n)', () =>
-    editHere('note'),
+  const noteButton = headerButton(
+    'header-note-button',
+    'Note',
+    'the note (n)',
+    () => editHere('note'),
+    'n',
   );
   // Issue #166: Restart, between Note and Done, while the session can be restarted (S2 12.5). It is
   // in the header only then (`showRestart`), not merely hidden: no other pane holds a button of it.
-  const restartButton = headerButton('header-restart', 'Restart', RESTART_TIP, () => {
-    if (headId !== '') {
-      deps.restart(headId);
-    }
-  });
+  const restartButton = headerButton(
+    'header-restart',
+    'Restart',
+    RESTART_TIP,
+    () => {
+      if (headId !== '') {
+        deps.restart(headId);
+      }
+    },
+    'r',
+  );
   // Issue #199: Shell, before Restart, while the header's terminal runs in the window (S2 12.5);
   // in the header only then (`showShell`). Its dot says that a shell is open, shown or hidden.
   const shellButton = headerButton('header-shell', SHELL_TEXTS.control, SHELL_TEXTS.open, () => {
@@ -428,21 +450,28 @@ export function createCards(root, deps) {
   shellMark.hidden = true;
   shellButton.replaceChildren(shellLabel, shellMark);
   // D15: done, or undone for a done row; one act per session at a time is app.js's.
-  const doneButton = headerButton('header-done', 'Done', 'mark it done (d)', () => {
-    if (headId !== '') {
-      deps.done(headId);
-    }
-  });
+  const doneButton = headerButton(
+    'header-done',
+    'Done',
+    'mark it done (d)',
+    () => {
+      if (headId !== '') {
+        deps.done(headId);
+      }
+    },
+    'd',
+  );
   // F44 (S2 12.15): park, or unpark a parked row; the selection stays with the session.
   const parkButton = headerButton(
     'header-park',
     'Park',
-    'park it: it waits under Parked (w)',
+    'park it: it waits under Parked (k)',
     () => {
       if (headId !== '') {
         deps.park(headId);
       }
     },
+    'k',
   );
   // S2 12.4: mark it unread, or read while it has a mark seeing clears (`unreadAct`).
   const unreadButton = headerButton(
@@ -454,6 +483,7 @@ export function createCards(root, deps) {
         deps.unread(headId);
       }
     },
+    'e',
   );
   const actions = element('span', 'header-actions');
   actions.append(noteButton, doneButton, parkButton, unreadButton);
@@ -540,8 +570,12 @@ export function createCards(root, deps) {
       openLink(ticketLink);
     }
   });
-  const ticketButton = headerButton('header-ticket-button', '+ ticket', 'set a ticket (t)', () =>
-    editHere('ticket'),
+  const ticketButton = headerButton(
+    'header-ticket-button',
+    '+ ticket',
+    'set a ticket (t)',
+    () => editHere('ticket'),
+    't',
   );
   const chip = element('span', 'header-chip');
   const chipWords = element('span', 'header-chip-text');
@@ -549,8 +583,12 @@ export function createCards(root, deps) {
   chip.append(chipWords, chipMerged);
   const items = element('span', 'header-pr-items');
   const prsNone = element('span', 'header-prs-none', 'no pull request');
-  const prsButton = headerButton('header-prs-button', '+ PR', 'the pull requests (p)', () =>
-    editHere('pr'),
+  const prsButton = headerButton(
+    'header-prs-button',
+    '+ PR',
+    'the pull requests (p)',
+    () => editHere('pr'),
+    'p',
   );
   const prsLine = element('div', 'header-prs');
   prsLine.append(ticketItem, chip, prsNone, items, ticketButton, prsButton);
@@ -1191,15 +1229,15 @@ export function createCards(root, deps) {
       setText(stateText, term?.restarting === true ? RESTART_TEXTS.state : stateOf(row));
       showRestart(offersRestart(row));
       showShell(shell);
-      setText(doneButton, row.done ? 'Undone' : 'Done');
+      setHotkeyLabel(doneButton, row.done ? 'Undone' : 'Done', 'd');
       setTip(doneButton, row.done ? 'show it again (d)' : 'mark it done (d)');
-      setText(parkButton, row.parked === true ? 'Unpark' : 'Park');
+      setHotkeyLabel(parkButton, row.parked === true ? 'Unpark' : 'Park', 'k');
       setTip(
         parkButton,
-        row.parked === true ? 'back under Open (w)' : 'park it: it waits under Parked (w)',
+        row.parked === true ? 'back under Open (k)' : 'park it: it waits under Parked (k)',
       );
       const unread = unreadAct(row, deps.unreadAnswered(row.id));
-      setText(unreadButton, unread.label);
+      setHotkeyLabel(unreadButton, unread.label, 'e');
       setTip(unreadButton, unread.tip);
       setText(dir, row.dir ?? 'directory not known');
       // One line, cut with an ellipsis (a fixed height; ruled): the whole path in the tooltip.
@@ -1240,12 +1278,12 @@ export function createCards(root, deps) {
         setData(ticketItem, 'status', 'true');
         setData(ticketItem, 'category', ticketShown.category);
       }
-      setText(ticketButton, ticketSet ? 'Ticket' : '+ ticket');
+      setHotkeyLabel(ticketButton, ticketSet ? 'Ticket' : '+ ticket', 't');
       setTip(ticketButton, ticketSet ? 'the ticket (t)' : 'set a ticket (t)');
       // None attached exactly when there is no chip (S2 12.3).
       const none = row.chip === null;
       setHidden(prsNone, !none);
-      setText(prsButton, none ? '+ PR' : 'Pull requests');
+      setHotkeyLabel(prsButton, none ? '+ PR' : 'Pull requests', 'p');
       const open = splitPrs(Array.isArray(row.prs) ? row.prs : []).open;
       const key = open.map((pr) => pr.url).join('\n');
       if (key !== itemsKey) {

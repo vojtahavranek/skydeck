@@ -439,7 +439,7 @@ test("the new form's group suggestion", async (t) => {
       await w.page.keyboard.down('Enter');
       await w.page.keyboard.down('Enter'); // held
       await w.page.keyboard.up('Enter');
-      for (const key of ['j', 'k', 'd', 'l', 'g', 'n', 'p', '/', 'ArrowDown', 'ArrowUp']) {
+      for (const key of ['k', 'e', 'd', 'l', 'g', 'n', 'p', '/', 'ArrowDown', 'ArrowUp']) {
         await w.page.keyboard.press(key);
       }
       assert.equal(await activeIs(w.page), 'card-group-chip mono');

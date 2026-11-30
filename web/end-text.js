@@ -5,7 +5,7 @@
 // how and is connected); every other session is marked done at once, as before.
 //
 // Follow-up F44's dialog "Park" (S2 12.15) is the same dialog with its own words (`PARK_TEXTS`):
-// `w` or the header's `Park` on a session not parked that the window can end asks first
+// `k` or the header's `Park` on a session not parked that the window can end asks first
 // (`asksPark`), and the dialog follows its session with the words of a parking, also closing when
 // the session is parked elsewhere (`dialogFollows` with the mark `park`).
 //
@@ -46,7 +46,7 @@ export const END_TEXTS = {
   shell: 'Ending the session ends its shell too.',
 };
 
-/** @typedef {'done' | 'park'} DialogMark the dialog's mark: Done's (`d`) or Park's (`w`) */
+/** @typedef {'done' | 'park'} DialogMark the dialog's mark: Done's (`d`) or Park's (`k`) */
 
 /**
  * The dialog "Park"'s words, and the toasts of a park: as Done's, with the words of a parking.
@@ -69,7 +69,7 @@ export const PARK_TEXTS = {
   ended: 'Ended and parked: listed under Parked.',
   /** The toast once the wait is over and the program still runs (with Undo). */
   notEnded: 'Parked. It has not ended yet: end it inside claude if it stays open.',
-  /** The toast of `w` on a session that runs and cannot be ended from the window. */
+  /** The toast of `k` on a session that runs and cannot be ended from the window. */
   cannotEnd: 'Parked. skydeck cannot end this one: end it in its terminal.',
   /** That toast for a session Claude Code runs in its background (F34). */
   cannotEndBackground: "Parked. It runs in Claude Code's background: end it in claude agents.",
@@ -131,7 +131,7 @@ export function asksFirst(row) {
 }
 
 /**
- * F44 (S2 12.15): whether `w` or `Park` on `row` asks first: a session not parked that the window
+ * F44 (S2 12.15): whether `k` or `Park` on `row` asks first: a session not parked that the window
  * can end (also one marked done: parking ends its done mark).
  * @param {RowPayload} row
  * @returns {boolean}
@@ -141,7 +141,7 @@ export function asksPark(row) {
 }
 
 /**
- * The toast of `d` (or, with the mark `park`, of `w`) on a running session the window cannot end:
+ * The toast of `d` (or, with the mark `park`, of `k`) on a running session the window cannot end:
  * F34's for a session Claude Code runs in its background, else `cannotEnd`.
  * @param {RowPayload} row
  * @param {DialogMark} [mark]

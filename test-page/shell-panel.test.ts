@@ -342,7 +342,7 @@ test("issue #199: the key opens, shows and hides the session's shell", async (t)
       await mark(l.page, 'typed');
 
       for (const delay of [0, 120]) {
-        await l.page.keyboard.type('yes, she is so shy ss', { delay });
+        await l.page.keyboard.type('yo, his sis is so shy ss', { delay });
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
 
@@ -894,7 +894,7 @@ test('issue #199: after a reload, a reconnect and a server restart every shell i
       await untilKeyboard(page, 'shell');
       await page.keyboard.press('Control+Shift+L');
       await untilKeyboard(page, 'list');
-      await page.keyboard.press('k');
+      await page.keyboard.press('ArrowUp');
       await until(async () => (await shownTerm(page)) === l.term, "S1's terminal shown again");
       await untilPanel(page, true);
       await page.keyboard.press('Control+Shift+L');
@@ -1068,7 +1068,7 @@ test("issue #199: the session's end and its restart on the page", async (t) => {
       assert.equal(await dialogShellLine(page), SHELL_LINE, 'the dialog "Mark done" says it');
       await page.keyboard.press('Escape');
       await page.waitForSelector('#end-dialog[hidden]', { state: 'attached' });
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       assert.equal(await dialogShellLine(page), SHELL_LINE, 'the dialog "Park" says it');
       await page.keyboard.press('Escape');
       await page.waitForSelector('#end-dialog[hidden]', { state: 'attached' });
@@ -1443,11 +1443,11 @@ test("issue #199: the keyboard where the user put it, a held key, a shell that i
       await untilKeyboard(page, 'list');
       // S1 selected, its shell asked for from the list, then S2 selected again (the keyboard in
       // the list all the while): the list that brings S1's shell gives it no keyboard.
-      await page.keyboard.press('k');
+      await page.keyboard.press('ArrowUp');
       await until(async () => (await shownTerm(page)) === TERM_A, "S1's terminal shown");
       await page.keyboard.press('Control+Shift+S');
       const asked = await w.act(1);
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       await until(async () => (await shownTerm(page)) === TERM_C, "S2's terminal shown");
       await untilPanel(page, true); // S2's own shell
 
@@ -1460,9 +1460,9 @@ test("issue #199: the keyboard where the user put it, a held key, a shell that i
       w.answer(asked, { ok: true });
 
       // Both shells attached (S1's shown once), S2's shown: the window hidden keeps S2's only.
-      await page.keyboard.press('k');
+      await page.keyboard.press('ArrowUp');
       await untilPanel(page, true);
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       await until(async () => (await shownTerm(page)) === TERM_C, "S2's terminal shown again");
       await untilPanel(page, true);
       assert.equal(await shellBoxes(page), 2);

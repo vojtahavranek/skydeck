@@ -1,6 +1,6 @@
-// Follow-up F37, F42 (S2 12.9): moving the selected session of Open by key on the page — Shift+↑ and
-// Shift+K up, Shift+↓ and Shift+J down — sends `act reorder` for the selected session; a refusal's
-// line shows in the key bar; the selection, the zone and the keyboard stay; one act at a time; a
+// Follow-up F37, F42 (S2 12.9): moving the selected session of Open by key on the page — Shift+↑
+// up, Shift+↓ down; since issue #228 Shift+K and Shift+J move nothing — sends `act reorder` for the
+// selected session; a refusal's line shows in the key bar; the selection, the zone and the keyboard stay; one act at a time; a
 // `view` after an ok; the moved row scrolled into view. Against a scripted stand-in server
 // (`editWorld`), and once against a real test server: after a move the slot chord reaches the row
 // that shows that number.
@@ -90,16 +90,14 @@ test('F37: moving a session of Open by key', async (t) => {
   const chromium = await browser(t);
 
   await t.test(
-    'each of the four keys sends act reorder for the selected session; after ok a view; the selection and the zone stay',
+    'each of the two keys sends act reorder for the selected session; after ok a view; the selection and the zone stay; Shift+K and Shift+J send nothing (issue #228)',
     async (t) => {
       const { page, w } = await world(t, chromium);
       await clickRow(page, S2);
       await toZone(page, 'list');
       const cases: [string, 'up' | 'down'][] = [
         ['Shift+ArrowUp', 'up'],
-        ['Shift+K', 'up'],
         ['Shift+ArrowDown', 'down'],
-        ['Shift+J', 'down'],
       ];
       for (const [n, [key, direction]] of cases.entries()) {
         await page.keyboard.press(key);
@@ -111,6 +109,18 @@ test('F37: moving a session of Open by key', async (t) => {
         assert.equal(await selectedRow(page), S2, key);
         assert.equal(await zone(page), 'Focus: list', key);
       }
+      assert.equal(await keyMessage(page), '');
+      // Issue #228: the letters move nothing any more, neither the session nor the selection.
+      const sentBefore = w.sent.length;
+      for (const key of ['Shift+K', 'Shift+J']) await page.keyboard.press(key);
+      await sleep(300);
+      assert.equal(w.acts().length, cases.length, 'no act for Shift+K or Shift+J');
+      assert.deepEqual(
+        w.sent.slice(sentBefore).filter((one) => one['t'] === 'view'),
+        [],
+        'no view either',
+      );
+      assert.equal(await selectedRow(page), S2);
       assert.equal(await keyMessage(page), '');
     },
   );
@@ -142,7 +152,7 @@ test('F37: moving a session of Open by key', async (t) => {
       await page.keyboard.press('Shift+ArrowUp');
       const first = await w.act(1);
       await page.keyboard.press('Shift+ArrowUp');
-      await page.keyboard.press('Shift+K');
+      await page.keyboard.press('Shift+ArrowDown');
       await sleep(300);
       assert.equal(w.acts().length, 1, 'one act at a time');
       w.answer(first, { ok: true });
@@ -200,7 +210,7 @@ test('F37: moving a session of Open by key', async (t) => {
         ),
       'the caption selected',
     );
-    for (const key of ['Shift+ArrowUp', 'Shift+J']) {
+    for (const key of ['Shift+ArrowUp', 'Shift+ArrowDown']) {
       await page.evaluate(() => {
         (document.querySelector('#key-message') as HTMLElement).textContent = '';
       });

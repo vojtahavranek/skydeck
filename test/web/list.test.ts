@@ -213,7 +213,7 @@ describe('rowText: a running row has two lines', () => {
         [
           'parked',
           'parked 6d',
-          'parked 6d ago: it waits; a prompt in it, or w, brings it back under Open',
+          'parked 6d ago: it waits; a prompt in it, or k, brings it back under Open',
         ],
       ],
     );
@@ -226,7 +226,7 @@ describe('rowText: a running row has two lines', () => {
       );
       assert.deepEqual(
         plain.marks.map((mark) => [mark.text, mark.tip]),
-        [['parked', 'parked: it waits; a prompt in it, or w, brings it back under Open']],
+        [['parked', 'parked: it waits; a prompt in it, or k, brings it back under Open']],
         String(parkedAtNs),
       );
     }

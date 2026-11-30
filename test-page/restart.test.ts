@@ -340,7 +340,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
       assert.equal(await active(page), '#list', 'Cancel: the keyboard back where it was');
       // A sentence typed into the list by mistake: `r`, letters, a space, Enter; and a word with a
       // `d` after its `r`, then Enter (the `d` reaches no list key while the dialog is shown; no
-      // `w` before it, which would park the session, F44).
+      // `k` or `e` before it, which would park the session, F44, or mark it unread).
       for (const typed of ['run the tests', 'ordered']) {
         await toZone(page, 'list');
         await page.keyboard.type(typed);
@@ -553,13 +553,13 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
   );
 
   await t.test(
-    'F44’s one guard: `w` (the dialog "Park": keep it running) and then `r` at once, before the list that shows the park, open no dialog for the session just parked; once that list came, `r` on it asks as for any',
+    'F44’s one guard: `k` (the dialog "Park": keep it running) and then `r` at once, before the list that shows the park, open no dialog for the session just parked; once that list came, `r` on it asks as for any',
     async (t) => {
       const d = await one(t, chromium);
       const { page, w } = d;
       await clickRow(page, S1);
       await toZone(page, 'list');
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       await page.waitForSelector('#end-dialog:not([hidden])', {
         state: 'attached',
         timeout: PAGE_WAIT_MS,

@@ -3435,7 +3435,7 @@ command-line flag. Check W48.
 - **A parked row** (follow-up F44, 12.15) carries the mark `parked 6d` — how long it has been
   parked, in skydeck's one age format (`parked` alone when the time cannot be read), drawn as the
   `done` mark is, repainted with the other ages —, whose tooltip is `parked 6d ago: it waits; a
-  prompt in it, or w, brings it back under Open`. It shows no number, also while it runs in a
+  prompt in it, or k, brings it back under Open`. It shows no number, also while it runs in a
   terminal of the window (7.6). Its other marks, its attention mark and second line included
   (12.4), show as on any row.
 - **The selected line** — a row, a row inside a block's card, a selected closed caption — has an
@@ -3654,7 +3654,7 @@ A session **needs you** for one of four reasons, in this order:
    `ended-unexpectedly` at the next refresh: `window_end_seq` is set (10.2). It ends when seen.
 3. **finished**: `turn_ended_seq` is greater than `seen_seq`, and the session is running and idle.
    It ends when seen or when the next turn starts.
-4. **unread**: the user marked it so (`u` or the header's `Unread`, 12.5, 12.9): `unread_seq` is
+4. **unread**: the user marked it so (`e` or the header's `Unread`, 12.5, 12.9): `unread_seq` is
    greater than `seen_seq` (migration 7, 10.2), and the session is not done (a done session needs
    nothing); running or not, so a row under Recent or Earlier can be marked too. It ends when the
    user comes back to it (below: "The mark unread") or marks it read.
@@ -3758,7 +3758,7 @@ makes the row. The hold is `src/window/seen.ts` on the server's clock (`Clock.af
 clock does not move).
 
 **The mark unread** (the owner's decision of 2026-11-25: "when you come back to it"). The user
-marks the selected session unread with `u` in the list or the header's `Unread` (12.5, 12.9), and
+marks the selected session unread with `e` in the list or the header's `Unread` (12.5, 12.9), and
 marks it read with the same key or control (`Read` while the session has a mark seeing clears:
 ended, finished or unread; `act unread`, `act read`, 8.2.3). The mark is in the store (migration 7,
 10.2): it survives a server restart and shows in every window. A session that asks is not changed
@@ -3768,7 +3768,7 @@ each is said in a toast. The mark is read again only by:
 - a selection that moves to the session from another row or from none, by a key, a click, the
   switcher or Ctrl+Shift+J, in a page that has focus, held 1.5 s (the hold above);
 - typing into its terminal (above), at once;
-- `u` or the header's `Read`.
+- `e` or the header's `Read`.
 
 Not by staying on the session after marking it (the page that marked it, and every other page that
 has it selected at that moment, hold nothing for it until their selection moves away and back),
@@ -3784,7 +3784,7 @@ reconnects reports again; a fact the page states, from which the server judges).
 or reconnects with none selected and whose user then selects the session comes back to it. A
 change of focus alone keeps what it was; typing makes it anew; marking
 the session unread makes every hold of it not anew and drops a typing not yet taken. A selection
-the page moves by itself after a key (the next row after `w` or `d`, a selection that follows
+the page moves by itself after a key (the next row after `k` or `d`, a selection that follows
 `/clear`) counts as a move. Attention writes no seen for a session that will be unread after its
 writes unless it is seen anew, not even in the write of its turn end (10.3); for every other session
 nothing changes. A server restart forgets the holds; the mark is in the store, and the pages come
@@ -3830,17 +3830,18 @@ it), the state pill, the project directory, "opened <time> · last active <age>"
 click copies the whole id), where the title comes from, from follow-up F16 the flags the session
 was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
 `endable` and not marked done), Done / Undone and, from follow-up F44, Park / Unpark (12.15:
-tooltips `park it: it waits under Parked (w)` and `back under Open (w)`), and last `Unread` /
+tooltips `park it: it waits under Parked (k)` and `back under Open (k)`), and last `Unread` /
 `Read` (12.4: `Read` while the session has a mark seeing clears — ended, finished or unread —,
-else `Unread`; tooltips `mark it read (u)` and `mark it unread: it needs you until you come back to
-it (u)`; the act and the toast are those of `u`, 12.9). The buttons give way, none is cut (ruled
+else `Unread`; tooltips `mark it read (e)` and `mark it unread: it needs you until you come back to
+it (e)`; the act and the toast are those of `e`, 12.9). From issue #228 the letter of a button's
+list key is underlined in its label while the list's keys work (12.9). The buttons give way, none is cut (ruled
 for #166): Restart is not shown while the header is 450 px wide inside or less, Unread / Read while
 it is 382 px or less, and Park / Unpark while it is 290 px or less (measured in the suite's font:
 with Restart, Unpark and Unread a button is cut below 372 px and the state lies under Note below
 403 px; with Unpark and Unread, below 306 and 338 px; with Unpark alone, below 241 and 272 px; the
 rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
 shows no Restart, one up to about 810 px no Unread / Read and one up to about 718 px no Park /
-Unpark (at 640 px Park was cut before); `r`, `u`, `w` and `skydeck park` remain. A done row at the narrowest windows (below about
+Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain. A done row at the narrowest windows (below about
 650 px, with the list at 400 px) is the one case where the state may lie under Note (`Undone` is
 wider than `Done`); no button is cut there. From issue #199 a button **Shell** stands before
 Restart (before Done without it) while the pane is a terminal of the window that is not ended
@@ -4705,21 +4706,43 @@ drag leaves the keyboard where it was (in the shell, the session's terminal or t
 list opens a shell (ruled): a sentence typed into the list by mistake would open one at its first
 `s` and type the rest into a login shell, to run at the next Enter.
 
-**Marking unread** (12.4). In the list zone `u` marks the selected session unread, or read while
+**The keys in the labels** (issue #228; the owner's decisions of 2026-11-29 and 2026-11-30). The
+list key of each button of the header (12.5) and of the carry-over bar's `Carry over` (12.6) is a
+letter of the button's label, and the page underlines it there, at the first place the letter
+stands, whatever its case: the N of `Note` (`n`), the R of `Restart` (`r`), the D of `Done` and the
+d of `Undone` (`d`), the k of `Park` and `Unpark` (`k`), the e of `Unread` and `Read` (`e`), the t
+of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `Pull requests` (`p`), the g of
+`+ group` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
+letter. The underline shows only while the list's keys work, by the rule the page acts on them
+by: the list zone, the keyboard on the list itself (not in the filter's field, not on a control),
+and no dialog, switcher or tour shown (the key help is none of them); with the keyboard anywhere
+else none shows, and a disabled button (`Carry over` while its act waits) shows none. The header's
+buttons show it only while the list also shows the selected row (ruled on review, on the owner's
+"only while the keys work"): a selected session that a filter hides keeps its header, but its keys
+say `no session selected` there, so its buttons show none until the row is listed again; `Carry
+over` keeps its underline then, since `c` acts on a hidden selection's bar too. An underline
+takes no room: its coming and going moves nothing. The letter is wrapped in an element of its own
+(`web/hotkey.js`) and no character is added, so the button's text and its accessible name stay
+the label; the tooltips still name the key in brackets. `Shell` (its key is a chord,
+Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and every other button
+of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
+were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
+↑ ↓ and Shift+↑ Shift+↓ do.
+
+**Marking unread** (12.4). In the list zone `e` marks the selected session unread, or read while
 it has a mark seeing clears (ended, finished, unread), as the header's `Unread` / `Read` does
 (12.5): the page sends `unread` or `read` (8.2.3), picked from the row's `attention`, and the server
 decides the rest. The toast says what was done — `Marked unread: it needs you until you come back to
-it.`, `Marked read.` —, with no Undo (`u` again is its undo), or why nothing was: `it asks
+it.`, `Marked read.` —, with no Undo (`e` again is its undo), or why nothing was: `it asks
 something: it needs you until it is answered`, `it is marked done: a done session needs nothing`,
-`this session has not started yet; mark it once it runs`. A held `u` acts once (its auto-repeats
+`this session has not started yet; mark it once it runs`. A held `e` acts once (its auto-repeats
 do nothing), one act per session at a time; the selection and the keyboard stay. On a hidden
 selection and a selected caption it says `no session selected`, as `d` does.
 
 **Moving a session of Open** (follow-up F37, 2026-11-21; follow-up F42, 2026-11-23: any row). In
-the list zone, with a session of Open selected, Shift+↑ or Shift+K moves it one place up and
-Shift+↓ or Shift+J one place down: Shift alone with the key that types k/K or j/J (so Shift+k under
-Caps Lock too); Caps Lock alone (`K` without Shift) moves nothing, and `j` `k` ↑ ↓ still move the
-selection. Every row of Open moves (F42): a numbered terminal of the window, a tenth or later one
+the list zone, with a session of Open selected, Shift+↑ moves it one place up and Shift+↓ one place
+down, and ↑ ↓ alone still move the selection. No letter moves (issue #228, the owner's decision of
+2026-11-30): Shift+K and Shift+J, which did until then, do nothing, and `k` parks (12.15). Every row of Open moves (F42): a numbered terminal of the window, a tenth or later one
 without a number, a session running in another terminal and one in Claude Code's background. The
 page sends `reorder` (8.2.3); the server computes the move over Open as that page draws it without
 filter, every block open (4.3: the page decides no rule), and keeps Open's new order (12.1). A move
@@ -4815,7 +4838,8 @@ Two focus zones; the terminal is the default. Clicking a running row focuses its
 clicking a row that is not running focuses the list (so Enter resumes). Ctrl+Shift+L toggles; Esc
 never leaves the terminal — while xterm.js has the keyboard; Esc in the page's own new form closes
 the form (12.6), and Esc in a resume card's `Other flags…` goes back to the card (issue #188,
-12.6). In the list: as in step 1's interactive list, ↑ ↓ `j` `k` move, `/`
+12.6). In the list: ↑ ↓ move (not `j` `k` as in step 1's interactive list: from issue #228 every letter
+key of the list that a button offers is a letter of the button's label, 12.5), `/`
 filters, `l` label, `g` group, `n` note, `t` ticket (follow-up F18, 12.5), `p` attach a pull
 request, `d` done, `a` show done; new in the window, `c` (carry over after `/clear`, follow-up
 F40: the keyboard to the bar of 12.6), `f` (issue #188: the selected session's resume card's
@@ -4833,7 +4857,7 @@ clears the field), so from the field the terminal is one more Esc away (ruled by
 plan task 27). Folding Earlier (← or a click on its header) with the selection inside it first
 selects the line above it that can hold the selection — a row, or a closed caption (12.2) —; during
 a typed search nothing folds (under chips alone Earlier folds, follow-up F35). On a block (12.2; stage E, plan E7 as ruled on 2026-11-16; as cards
-since follow-up F9, 2026-11-17): ↑ ↓ (`j` `k`, Home, End, PgUp, PgDn) move through the rows and the
+since follow-up F9, 2026-11-17): ↑ ↓ (Home, End, PgUp, PgDn) move through the rows and the
 closed captions in the list's order, over open captions, and with nothing selected they start at the
 first of them. ← on any session of an open card closes the block and selects its caption, as folding
 Earlier first selects the line above it (in the list zone, where the user sees the selection move; a
@@ -4897,7 +4921,7 @@ session at all), never its card. The header's Done on such
 a session takes its toast from the row, since it is in no section: `Marked done. Stays under Open
 while it runs; …` while it runs or starts, else `Marked done: hidden from the list. …` (ruled by
 the lead on 2026-11-15). The list keys (`l`, F2,
-`g`, `n`, `t`, `p`, `d`, from follow-up F44 `w`, from the mark unread `u`) act only on a row the list shows: on a hidden selection, and on a selected
+`g`, `n`, `t`, `p`, `d`, from follow-up F44 `k`, from the mark unread `e`) act only on a row the list shows: on a hidden selection, and on a selected
 caption, they say `no session selected` and send nothing. `c` (follow-up F40) is the exception: it
 acts whenever the right side shows the carry-over bar, a hidden selection's too (after `/clear`
 the new session has a new title and often no row under a filter). A named limit: when Ctrl+Tab, a slot chord or a click on its
@@ -4916,15 +4940,15 @@ still the selected one (moved away meanwhile, the selection stays where the user
 same section is selected, else the one before it in that section, else none; never a row of Open.
 From follow-up F44 that row can still run: under Parked a running session sits beside stopped ones,
 so "never a row of Open" no longer means "never a running row". It is selected with the keyboard
-kept in the list, as after `w`, and only while the user stayed in the list (below).
+kept in the list, as after `k`, and only while the user stayed in the list (below).
 The Undo of that `d` selects the session again once it is back in the list, if the selection is
 still where that `d` left it (the row it selected, or none); if the user moved it meanwhile, it
 stays (ruled for plan D task 37). That list decides once: a row it still has (running, under
 Open) moves nothing later either; a run of `d` marks one row each time (ruled 2026-11-15 on review 2
 of plan D task 37). The header's Done leaves the selection to the main rule.
 
-**After `w`** (follow-up F44, 12.15; the owner's decision of 2026-11-24, beside the exception for
-`d` and on purpose unlike it). When this page's own `w` in the list has parked the selected session
+**After `k`** (follow-up F44, 12.15; the owner's decision of 2026-11-24, beside the exception for
+`d` and on purpose unlike it). When this page's own `k` in the list has parked the selected session
 — at once, or through either button of the dialog "Park" (12.15), the End button too —,
 the selection moves to the row after it in the section it left, else the one before it, else none
 (no row and no caption is selected, the right side shows no session, and no later list selects a
@@ -4936,8 +4960,8 @@ write), before that list is drawn and without waiting for the answer; when the a
 the page asks for a list with a `view` and that list decides; a list that still has the row in its
 section is older than the write, and only the row's place in it is kept. So the list stays where it
 was: the next row is the one beside the cursor, and the parked row is never scrolled to under
-Parked. A refused `w` moves nothing; when the user moved meanwhile, the selection stays. **Moving**
-is, for `w` and for `d`'s exception above alike, decided by where the user is WHEN that list comes,
+Parked. A refused `k` moves nothing; when the user moved meanwhile, the selection stays. **Moving**
+is, for `k` and for `d`'s exception above alike, decided by where the user is WHEN that list comes,
 not by where they went meanwhile (there and back again still moves on): the list moves the
 selection on only while the session is still the selected one and was not chosen again since (by
 Enter, which shows or resumes it, a click or a double click on its row, or a chord), the list has
@@ -4945,32 +4969,32 @@ the keyboard's zone, the new session's form is not open and no dialog is shown (
 included). Anything else counts as the user having moved: another row selected, the terminal
 (Enter, Esc, a click there, the zone chord), the form, a dialog, or the same session chosen again.
 Otherwise a key pressed in that moment would hand the keyboard to the next row's terminal, or the
-next key to the next row (`w` then Enter on a stopped row resumes it; the next letter belongs to
-it), acting on a session the user never chose. So `w` followed at once by Enter or Esc leaves the selection,
+next key to the next row (`k` then Enter on a stopped row resumes it; the next letter belongs to
+it), acting on a session the user never chose. So `k` followed at once by Enter or Esc leaves the selection,
 and the keyboard, with the parked session's own terminal (a prompt typed there brings it back, as
 any prompt does); the same after a button of the dialog "Park" (the terminal of a session it ended
 is closed: the keys reach no program). The
-keyboard stays in the list, so a run of `w` parks one row each and types nothing into the next
-session, also when that one runs. **`w` on a row under Parked** un-parks it and keeps the selection
+keyboard stays in the list, so a run of `k` parks one row each and types nothing into the next
+session, also when that one runs. **`k` on a row under Parked** un-parks it and keeps the selection
 with the session: it goes back under Open (or Recent, Earlier), stays selected, and the list follows
 it there by the rule for a selected row that moved to another section (no call of its own), so a run
-of `w` under Parked is the toggle on one session (a named limit: to un-park several, move to each).
-The toast's Undo of a `w` selects the session again once it is no longer under Parked, if the
-selection is still where that `w` left it (that row, or none); moved meanwhile, it stays. The
+of `k` under Parked is the toggle on one session (a named limit: to un-park several, move to each).
+The toast's Undo of a `k` selects the session again once it is no longer under Parked, if the
+selection is still where that `k` left it (that row, or none); moved meanwhile, it stays. The
 header's Park and Unpark leave the selection to the main rule (it stays with the session), and the
-list then scrolls to the row in its new section by that same rule. **One guard** for `w`, `d` and
-the end dialog: while this page's own `w`, `d` or end of a session has not been decided by its list
-yet, a `w` and a `d` on that session do nothing (the header's Park and Done too), and from issue
+list then scrolls to the row in its new section by that same rule. **One guard** for `k`, `d` and
+the end dialog: while this page's own `k`, `d` or end of a session has not been decided by its list
+yet, a `k` and a `d` on that session do nothing (the header's Park and Done too), and from issue
 #166 an `r` (and the header's Restart) opens no dialog "Restart" for it, so a second key on
-the row just marked never un-parks what `w` parked, marks done what `w` parked, or parks what `d`
+the row just marked never un-parks what `k` parked, marks done what `k` parked, or parks what `d`
 marked. The end dialog needs no check of its own: it opens only past `d`'s (as the dialog "Park"
-past `w`'s), and while it is shown it is modal, so no list key and no header control is reachable. The second click of
+past `k`'s), and while it is shown it is modal, so no list key and no header control is reachable. The second click of
 a double click on a button of the header, or on a pull request's × in its dialog, does nothing
 (ruled for plan D task 38), nor does it on a block's caption, wherever the list has moved under
 it: such a double click opens or closes the block once, and its second click selects no row, takes
 no keyboard and resumes nothing (ruled for plan E task 97; the caption since follow-up F9, before it
 the `+n more` line and `×n`). A held
-`d` or `w` acts once, at its first keydown, and not while its own action for that session waits. Enter changes meaning: it shows a running session's terminal, or resumes one
+`d` or `k` acts once, at its first keydown, and not while its own action for that session waits. Enter changes meaning: it shows a running session's terminal, or resumes one
 that is not running (12.6), where step 1 opened a detail view (the header is the detail). Step 1's
 `R` and `q` have no use here: Enter resumes, the window refreshes by itself, and a window is
 closed as any window; `r` is the window's own key here: it restarts a session (issue #166,
@@ -5003,7 +5027,7 @@ the dialog that selects no text gives the keyboard back to its field, and whenev
 as anywhere. While a
 dialog is shown the page moves the keyboard nowhere by itself — not for a resume's or a new's
 answer, a list or a render: the rest of a note must never be typed into Claude Code, whose line
-breaks would submit it — and acts on no list key (`j` or `d` typed in the field are text). Every
+breaks would submit it — and acts on no list key (`k` or `d` typed in the field are text). Every
 window chord but Ctrl+Shift+H says `close the edit first (Esc)` and does nothing else; in a field
 Ctrl+Shift+V stays the browser's paste. When the dialog closes, whatever closed it, a terminal that
 this page's resume or new brought meanwhile takes the keyboard, else the zone's holder gets it, at
@@ -5042,7 +5066,7 @@ text.
 **The quick switcher** (12.8; stage E, plan E11) is modal by the dialogs' rule: a scrim covers the
 window, the page under it takes no keyboard, and while the switcher is shown the page moves the
 keyboard nowhere by itself (not for a resume's answer, a list or a render) and acts on no list key
-(`j`, `d` or `/` typed are text in its field). Ctrl+Shift+P closes it; every other window chord,
+(`k`, `d` or `/` typed are text in its field). Ctrl+Shift+P closes it; every other window chord,
 Ctrl+Shift+H too, says `close the switcher first (Esc)` and does nothing else (its footer names its
 keys, and the help never covers its items); the reload keys reload as usual, since nothing typed
 there is worth keeping. Opening it hides the help. Stage D's toast lies under its panel and over
@@ -5136,7 +5160,7 @@ shell too.`; it follows every list while the dialog is shown, so it comes and go
 The dialog "Restart" says nothing of it: a restart keeps the shell (7.10, 12.6).
 
 **The dialog "Park"** (follow-up F44, 12.15; the owner's decision of 2026-11-25) is this dialog for
-`w` and the header's `Park`, in a parking's words: `End session and park` ends the session as `End
+`k` and the header's `Park`, in a parking's words: `End session and park` ends the session as `End
 session and mark done` does and parks it in place of marking it done. Two rules differ (12.15 says
 them and why): there the keyboard starts on the End button when the session is known to be idle,
 with a warning line for every other state, and any key but the dialog's own (and a modifier alone,
@@ -5616,7 +5640,7 @@ none: no made-up data.
   | the list | The list | every session, one row each, of this window and of any terminal; Open, Recent (the last 7 days) and Earlier; the number 1–9 is the slot |
   | the right side | The right side | the selected session's terminal when it runs in the window, else its card, with the way to resume it, also with other flags (issue #188); from issue #199 `Ctrl+Shift+S opens a shell under the terminal, in the session’s folder.` (7.10, 12.6) |
   | the key bar | Where the keyboard is | `Focus: list` or `Focus: terminal`; Ctrl+Shift+L moves it; with `Focus: terminal` a letter goes to Claude Code |
-  | the list | The list's keys | with `Focus: list` only: ↑ ↓ move, Enter shows or resumes; Shift+↑ Shift+↓ move a session up or down in Open (12.9, follow-up F37); `l` label, `g` group, `n` note, `t` ticket, `p` pull requests, `d` done, from follow-up F44 `w` park and from issue #166 `r` restart (the version is not raised for them: the tour is not shown again); `/` filter, `a` show done, and from the mark unread `u` mark unread on that line (the line of the letters is full; the version is not raised) |
+  | the list | The list's keys | with `Focus: list` only: ↑ ↓ move, Enter shows or resumes; Shift+↑ Shift+↓ move a session up or down in Open (12.9, follow-up F37); `l` label, `g` group, `n` note, `t` ticket, `p` pull requests, `d` done, from follow-up F44 `k` park and from issue #166 `r` restart (the version is not raised for them: the tour is not shown again); `/` filter, `a` show done, and from the mark unread `e` mark unread on that line (the line of the letters is full; the version is not raised) |
   | `Switch…` | Getting around | `Switch…` (Ctrl+Shift+P); Ctrl+Shift+1…9 a slot; Ctrl+Tab back to the previous session; Ctrl+Shift+J the next session that needs you; Ctrl+Shift+N a new one |
   | the list | After a restart | a restart of the PC or of WSL ends the running sessions; run `skydeck window` again, and the top of the list offers the ones that were open (the banner, 12.7); `Restore` brings the ticked ones back, and after `Not now` `> restore` in `Switch…` offers it again |
   | the gear | Settings and every key (step 7) | the gear opens Settings; Ctrl+Shift+H shows every key; the tour again: `Take the tour` in the key help, or `> tour` in `Switch…` |
@@ -5673,9 +5697,9 @@ not, and neither does a key typed and not sent. The stored time stays: nothing c
 program goes on with is not parked: the mark is not carried (design 7.1, F40's offer is unchanged).
 
 **In the window: one key and one button** (the owner's decisions of 2026-11-24). The
-list's key `w` ("waits", 12.9) parks the selected session, and un-parks a parked one; the header has
-the same control after Done, `Park` (tooltip `park it: it waits under Parked (w)`), `Unpark` on a
-parked row (tooltip `back under Open (w)`), 12.5. The page picks `park` or `unpark` from the row's
+list's key `k` (the last letter of `Park`, 12.9; `w` until issue #228) parks the selected session, and un-parks a parked one; the header has
+the same control after Done, `Park` (tooltip `park it: it waits under Parked (k)`), `Unpark` on a
+parked row (tooltip `back under Open (k)`), 12.5. The page picks `park` or `unpark` from the row's
 `parked`. The mark itself stops nothing (design principle 6); whether a running session also ends
 is the user's separate answer in a dialog (below). A park shows the
 toast `Parked: listed under Parked. It comes back when you send it a prompt.` — for a running or
@@ -5684,7 +5708,7 @@ a prompt.` — with Undo, which gives back what was there: `unpark`, or `done` f
 done.
 
 **Parking a running session asks whether to end it** (the owner's decision of 2026-11-25: a parked
-session need not hold its resources, so ending it is offered first). `w` or the header's `Park` on
+session need not hold its resources, so ending it is offered first). `k` or the header's `Park` on
 a session not parked whose row carries `endable` (12.10: it runs in the row's terminal of the
 window and that terminal can be ended; also one marked done, since parking ends its done mark)
 parks nothing yet: the dialog "Park", 12.10's dialog in a parking's words, asks — `Park: <title>`
@@ -5703,7 +5727,7 @@ stops a turn by itself). Any change away from idle while the dialog is shown (it
 skydeck can no longer tell) moves a keyboard on the End button to the second button; nothing moves
 it by itself towards the End button, so a session that becomes idle meanwhile leaves the keyboard
 where it is. A named limit: the page learns that a session turned working a moment after it did
-(the next list), so `w` and Enter in that moment can still end it. **Typed characters** (ruled on
+(the next list), so `k` and Enter in that moment can still end it. **Typed characters** (ruled on
 review 1, in the manner of the dialog "Restart"): while the keyboard is where the dialog itself
 put it — on End for an idle session, on `Park, keep it running` otherwise, also after a change
 away from idle moved it there — and the user has not moved it, only a fresh Enter presses that
@@ -5718,13 +5742,13 @@ alone (Shift, Control, Alt, AltGr, Meta, CapsLock), and the keys the page acts o
 is shown leave it where it is: the window chords, which say `close the dialog first (Esc)` (the
 key help's too), and the reload keys (F5, Shift+F5, Ctrl+F5, Ctrl+R), which reload the page as
 under any dialog with nothing changed. An auto-repeat
-is no typed character: the `w` that opened the dialog held a little long, or a key held since
+is no typed character: the `k` that opened the dialog held a little long, or a key held since
 before it opened, does nothing, and a repeat of a key first pressed while it asks changes nothing
 more. After the user's own Tab, Shift+Tab or arrow, with nothing typed, Enter and Space press the
-button that has the keyboard, as in 12.10. So the whole cost the owner accepted is this: `w`
+button that has the keyboard, as in 12.10. So the whole cost the owner accepted is this: `k`
 directly followed by a fresh Enter, with no other key between them, ends one idle session (the
-quick path, on purpose), and nothing typed chains — after `wow`, `would`, `now `, `w `, `wow what a
-show `, `w`, ↓, Enter or `w`, Backspace, Enter typed into the list by mistake no session is ended
+quick path, on purpose), and nothing typed chains — after `kick`, `knock`, `ok `, `k `, `kook a
+kook `, `k`, ↓, Enter or `k`, Backspace, Enter typed into the list by mistake no session is ended
 and none is parked, idle or working. The session ended
 so is listed under Parked and resumed from its row. Everything else is 12.10's: Esc is Cancel; Tab
 and →, Shift+Tab and ← walk the three and stay inside; Enter or Space press at a fresh press only
@@ -5744,7 +5768,7 @@ you, never offered by restore. The toast says `Ending the session…` until the 
 parked: listed under Parked.` with Undo (which un-parks it: it shows under Recent and can be
 resumed; it does not bring the program back), `Parked. It has not ended yet: end it inside claude
 if it stays open.` with Undo when it has not ended within 10 seconds, or `End session: <why>` for a
-refusal, with nothing parked. After either button the selection follows 12.9's rule after `w`. A
+refusal, with nothing parked. After either button the selection follows 12.9's rule after `k`. A
 session ended and parked is listed under Parked, not running; resumed from its row it stays parked
 until a prompt, with its flags.
 
@@ -5752,17 +5776,17 @@ No dialog, and parking at once as before, for a session that does not run; for a
 the window cannot end, with the toast `Parked. skydeck cannot end this one: end it in its
 terminal.` (another terminal, an older or lost keeper) or `Parked. It runs in Claude Code's
 background: end it in claude agents.` (7.9, F34); for a session still starting in a terminal of the
-window (not a session yet: the running words above); for un-parking (`w` or `Unpark` on a parked
+window (not a session yet: the running words above); for un-parking (`k` or `Unpark` on a parked
 session); for the Undo of a toast; and for `skydeck park` and every command of the command line
 (nothing ends a session from the command line). A parked session that runs (parked with `keep it
-running`, or resumed from its row) is un-parked by `w` at once, and `d` opens the dialog "Mark done"
+running`, or resumed from its row) is un-parked by `k` at once, and `d` opens the dialog "Mark done"
 as for any; nothing ends it in one step (a named limit). Both ways: the Undo after `d` on a parked session parks it again (its age starts again, a named
-limit). An un-park shows no toast and has no Undo: `w` on its row, still selected, parks it again.
-Where the selection goes after `w`, and the one guard for `w`, `d` and the end dialog, are 12.9's:
+limit). An un-park shows no toast and has no Undo: `k` on its row, still selected, parks it again.
+Where the selection goes after `k`, and the one guard for `k`, `d` and the end dialog, are 12.9's:
 the selection moves on only while the user stayed in the list, so going to the terminal or opening
 the new session's form before the list that decides counts as having moved, and no key reaches the
 next row's session.
-The key help names `w` after `d`, and the tour's line of the list's keys has `d done · w park`,
+The key help names `k` after `d`, and the tour's line of the list's keys has `d done · k park`,
 then from issue #166 `r restart` (12.14).
 
 **The numbers** (the owner's decision of 2026-11-24, "parking frees it"). Parking a session that
@@ -6929,15 +6953,22 @@ In the browser suite, besides those:
   server is back, whether the worker still answers the next load (the 404 of 15.3) is recorded, so
   that W25 and 15.3 can be settled. Recorded in Chromium (plan task 26): it does — the worker
   answers the next loads, and an update check that gets the 404 fails and leaves it registered;
-- follow-up F37 (`test-page/reorder.test.ts`): Shift+↑, Shift+K, Shift+↓ and Shift+J send `reorder`
-  for the selected session, a refusal's line shows in the key bar, one act waits at a time, the
+- follow-up F37 (`test-page/reorder.test.ts`): Shift+↑ and Shift+↓ send `reorder` for the selected
+  session (issue #228: Shift+K and Shift+J send nothing), a refusal's line shows in the key bar, one act waits at a time, the
   moved row is scrolled into view, (follow-up F42) the last row's refusal shows its line, and against a real server the slot chords reach the rows that show
   their numbers after a move;
-- follow-up F44 (`test-page/parked.test.ts`): `w` and the header's Park / Unpark against a real
-  server, the toast and its Undo, where the selection goes after `w` and that the list does not
-  jump, the one guard for `w`, `d` and the end dialog, the key help's line, and the number freed:
-  after `w` Ctrl+Shift+2 says `no session in slot 2`, and the next session takes 2; the moment a
+- follow-up F44 (`test-page/parked.test.ts`): `k` and the header's Park / Unpark against a real
+  server, the toast and its Undo, where the selection goes after `k` and that the list does not
+  jump, the one guard for `k`, `d` and the end dialog, the key help's line, and the number freed:
+  after `k` Ctrl+Shift+2 says `no session in slot 2`, and the next session takes 2; the moment a
   list comes held still against a scripted stand-in;
+- issue #228 (`test-page/hotkey.test.ts`; the split of a label in `test/web/hotkey.test.ts`): with
+  the keyboard on the list each button of the header and `Carry over` has exactly one letter
+  underlined, its key's, read from the computed style; none with the keyboard in the terminal or
+  the filter, under a dialog or the switcher (also with the keyboard on nothing there), on
+  `Shell`, on ✎ or on a disabled `Carry over`, and none in the header while a filter hides the
+  selected row (`Carry over` keeps its); the text and the accessible name are the plain label,
+  nothing moves, and `Undone`, `Unpark`, `Read`, `Ticket` and `Pull requests` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the
@@ -7172,7 +7203,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W38 | A ticket's status on the throwaway session (follow-up F19), asking no real tracker: a stand-in program the owner writes in a throwaway folder (`~/skydeck-try/status`, its three lines given) answers for a `ticketStatus` rule whose `match` is `https://example.com/try/`; the ticket `https://example.com/try/TRY-1` on the throwaway session shows `TRY-1 · In Progress ↗` in blue in the header and `In Progress` in the row's small chip; the answer changed to each category and ↻ pressed in the ticket dialog: `blocked` red, `review` amber, `doing` blue, `done` green, `todo` and `closed` grey; a failure (the program made not executable) keeps the old status and its tooltip says `status not read: …`; `skydeck show` prints `ticket:` with ` · <status>`. Every step checks the header's short id or the dialog's heading first; at the end the ticket is removed, `config.json` is as it was (restored from a copy), and the stand-in is deleted. | F19 | 12.5, 12.2, 12.3, 10.2 |
 | W39 | **Real claude**, a throwaway session started after the update: `d` on it while it waits shows the dialog with the keyboard on `Mark done, keep it running`, Esc changes nothing; `d`, ←, Enter ends it (`Ending the session…`, then `Ended and marked done: hidden from the list.`), the row leaves Open; with `a` it is done and not ended unexpectedly, `skydeck show` shows no such mark (so restore does not offer it); undone and resumed, its conversation is there; `d` while it works shows the warning with the keyboard on `Mark done, keep it running`, and Enter keeps it running, marked done. | F30 | 12.10, 7.7 |
 | W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (14 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
-| W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑, Shift+K, Shift+↓ and Shift+J move the selected one on a US and a Czech layout, the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
+| W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑ and Shift+↓ move the selected one on a US and a Czech layout (issue #228: Shift+K and Shift+J move nothing), the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
 | W43 | The update notice. First half (nothing is applied): `Check now` in the settings screen's group Updates (the gear) gives the block's line with its age and the title bar's `Update available` exactly when new commits are there; its dialog shows what is new (the notes, the folded other changes, the bottom lines; W53), with `Update now` and `Close`; `doctor`'s `update:` line; the group's choice `Check for updates` off and back; with a remote that needs a passphrase (only where the owner has one) nothing asks; with a private https remote and the Windows credential manager (only where the owner has one) no Windows dialog opens. The remote's address is put back. Second half, on the owner's own installation and only when the dialog lists commits: `Update now`, the running form, the reload, `updated to <version>`, every session still there, no second window, `skydeck doctor` as before. | F38 | 6.3, 12.1, 12.13, 16.3, 16.5 |
 | W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with nine plain labels (from issue #184 `Copy on select` in The window; `Web addresses in replies` in Links) and `Advanced (14 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
 | W45 | The tour of the window in the owner's Edge (follow-up F41): it starts by itself at the first opening after the update, over the real list; each step's region stands out and its words read well; Enter, → and ← walk it, a click on the page does nothing, Ctrl+Shift+L says `close the tour first (Esc)`; `Done` gives the keyboard back and a reload shows it no more; the key help's `Take the tour` and the switcher's `> tour` start it again and Esc ends it; an InPrivate window with `--print-url`'s address shows it by itself once, in a tab's words. | F41 | 12.9, 12.14 |
@@ -7180,12 +7211,12 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W47 | **Real claude**, follow-up F40: carry over after `/clear` in a window terminal — the bar without a click, a click on it leaves the keyboard in the prompt, `Carry over`, `×`, two clears, `c` from the list with the list changing under it, a session cleared outside the window, and an old cleared session that shows no bar (manual-checks.md, "Carry over after /clear"). | F40 | 12.6, 12.9, design 7.1 |
 | W48 | The list's width in the owner's Edge (issue #192): the handle shows its cursor and tooltip on the border, a drag changes the width live and stops at 240 and 800 px and where the right side keeps 320 px; after a reload and after the window is closed and opened again the width is there with no jump; a narrower window shows less and a wider one the kept width again; a double click gives 400 px back, also one with a slight slip; the list's scroll bar right beside the border scrolls the list and leaves its width; a drag with `Focus: terminal`, over a throwaway session's terminal, leaves the keyboard in the prompt and types nothing into it; the terminal fits its new width; a browser tab (`--print-url`) keeps its own width. At the end a double click puts 400 px back. | #192 | 12.1, 12.9 |
 | W49 | **Real claude**, issue #188 part 1: a throwaway session resumed from its card's `Other flags…` with another `--model` — the field filled with the flags it was started with, `f` from the list, the header showing the new flag once Claude Code has started, a plain `Resume here` keeping it (manual-checks.md, "Resuming with other flags"). | #188 | 12.6, 12.9, design 7.6 |
-| W50 | **Real claude**, follow-up F44: Parked on throwaway sessions — `w`, the toast and Undo; the number freed and taken by a new session, and the lowest free one back under Open; a prompt brings it back, a key typed and not sent does not; `skydeck park` and `skydeck unpark` in W show within seconds; a parked session that asks shows its mark, sends no notification and Ctrl+Shift+J passes it; `skydeck window --restart` keeps it parked without a number; `w` on a running session asks first (the dialog "Park", the keyboard on its End button when idle, on Keep with a warning while it works), `End session and park` ends it and lists it under Parked, not running, and resumed from its row it stays parked; words with a `w` typed into the list end nothing; after `w` the selection is on the next row and the list has not moved, three `w` in a row park three sessions and nothing is typed into the session the selection moved to; `w` on a row under Parked brings it back, still selected and in view; `/clear` in a parked session; `w` on a US and a Czech layout (manual-checks.md, "Parked"). | F44 | 7.6, 12.1, 12.4, 12.9, 12.15, design 7.1 |
+| W50 | **Real claude**, follow-up F44: Parked on throwaway sessions — `k`, the toast and Undo; the number freed and taken by a new session, and the lowest free one back under Open; a prompt brings it back, a key typed and not sent does not; `skydeck park` and `skydeck unpark` in W show within seconds; a parked session that asks shows its mark, sends no notification and Ctrl+Shift+J passes it; `skydeck window --restart` keeps it parked without a number; `k` on a running session asks first (the dialog "Park", the keyboard on its End button when idle, on Keep with a warning while it works), `End session and park` ends it and lists it under Parked, not running, and resumed from its row it stays parked; words with a `k` typed into the list end nothing; after `k` the selection is on the next row and the list has not moved, three `k` in a row park three sessions and nothing is typed into the session the selection moved to; `k` on a row under Parked brings it back, still selected and in view; `/clear` in a parked session; `k` on a US and a Czech layout (manual-checks.md, "Parked"). | F44 | 7.6, 12.1, 12.4, 12.9, 12.15, design 7.1 |
 | W51 | **Real claude**, issue #166 with part 2 of #188: a throwaway session restarted from the header's `Restart` and with `r` — the keyboard on Cancel, `Restarting…`, the same conversation, the same number and place, not done, no notification —, then with `Other flags…` and another `--model`, the header showing it once Claude Code has started, a plain restart passing it on (manual-checks.md, "Restarting a session from the window"). | #166, #188 | 12.5, 12.10, design 7.6 |
 | W52 | How often the window checks for a newer skydeck by itself (follow-up F38's choice, the owner's decision of 2026-11-24): Settings' `Check for updates` shows the setup's value and its four words in order; `Every 15 minutes` saved, and a check by the clock within 16 minutes of the last one without a click; `Every day` makes none in twenty minutes; `Off` and `Check now`; the setup's value put back (manual-checks.md, "How often updates are checked"). | F38 | 10.1, 12.13, 16.5 |
 | W53 | The update dialog's notes of what is new in the owner's Edge, on the owner's own installation, at the first update after this change that brings a note (nothing is applied): the notes' titles heavier and their text under them, a code run in the terminal's font, the fold of the other changes opened and closed by a click, Enter and Space and folded again at the next open, the Tab round, the database note when there is one, the bottom lines; both schemes and the owner's colour theme read well; a window lower than the dialog scrolls its body with the heading and the buttons in view; `skydeck update --check` lists the titles under `what is new:`. | the notes of what is new | 12.1, 16.5 |
 | W54 | The version number on the owner's own installation, after the workflow Version made its first tags: the tags in the checkout (`git tag --list 'v*'`); `skydeck --version` and doctor's first line `0.9.<n>[+<k>] (<id>, <date>)`, the nearest version tag of HEAD; Settings' group Updates `skydeck 0.9.<n>` above its last check; with commits listed, `skydeck update --check`'s first line and the dialog's bottom line `<version> → <version> on origin/main` with the ids, a note brought making the next minor; and, when the owner wants the update, the running form and `updated to <version>`; the workflow's run in GitHub's Actions (manual-checks.md, "The version number"). | the version number | 12.1, 12.13, 16.5, 17.5 |
-| W55 | **Real claude**, the mark unread on throwaway sessions: `u` and the header's `Unread` / `Read`, the bar, the line `marked unread · <age>`, the count and `(n) skydeck`, no notification; the mark stays while the window stays on the session, loses and regains the focus and reloads, goes when the selection comes back to it after 1.5 s and at a typing; a turn that ends meanwhile shows `finished` and notifies; a session that asks and one marked done are refused in the toast; `skydeck window --restart` keeps it; `u` on a US and a Czech layout (manual-checks.md, "Marked unread"). | the mark unread | 10.2, 12.4, 12.5, 12.9, 13 |
+| W55 | **Real claude**, the mark unread on throwaway sessions: `e` and the header's `Unread` / `Read`, the bar, the line `marked unread · <age>`, the count and `(n) skydeck`, no notification; the mark stays while the window stays on the session, loses and regains the focus and reloads, goes when the selection comes back to it after 1.5 s and at a typing; a turn that ends meanwhile shows `finished` and notifies; a session that asks and one marked done are refused in the toast; `skydeck window --restart` keeps it; `e` on a US and a Czech layout (manual-checks.md, "Marked unread"). | the mark unread | 10.2, 12.4, 12.5, 12.9, 13 |
 | W56 | **Real claude** and the owner's own login shell, a session's shell on a throwaway session (issue #199): Ctrl+Shift+S in Edge's app window opens it under the terminal and Edge takes nothing of the chord; `echo $0` shows the login form and the profile was read; hidden with a command running and shown again with its output; the bar dragged, the height kept over a reload, a double click back to a third, a window too low for both, made high again with Win+↑ (the keyboard goes back to the session's terminal); a program that asks a hidden question; a `claude` started in it reads as running in another terminal; `r`, `skydeck window --restart` and `skydeck update` keep it with its screen and the same pid; End session ends it and its background and foreground jobs, in bash and in zsh, and what a `nohup` job does is written down (manual-checks.md, "A session's shell"). | #199 | 7.10, 8.2.6, 12.5, 12.6, 12.9, 12.10 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a

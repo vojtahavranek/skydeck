@@ -866,7 +866,7 @@ test('stage D: the dialogs, the Undo toast and the list keys', async (t) => {
   );
 
   await t.test(
-    'while a dialog is shown: Ctrl+Shift+1 and Ctrl+Shift+L say `close the edit first (Esc)` and change nothing, `j` and `d` are text of the field, Ctrl+Shift+H shows the help, a click on the scrim does nothing',
+    'while a dialog is shown: Ctrl+Shift+1 and Ctrl+Shift+L say `close the edit first (Esc)` and change nothing, `k` and `d` are text of the field, Ctrl+Shift+H shows the help, a click on the scrim does nothing',
     async (t) => {
       const d = await deck(t, chromium, {
         sections: { open: [running(S1, TERM_A, 1)], week: [row(S2)] },
@@ -887,11 +887,11 @@ test('stage D: the dialogs, the Undo toast and the list keys', async (t) => {
         assert.equal(await zone(page), 'Focus: list', chord);
         assert.equal((await dialog(page)).inField, true, chord);
       }
-      await page.keyboard.type('jd');
+      await page.keyboard.type('kd');
       await sleep(300);
-      assert.equal((await dialog(page)).value, 'jd');
+      assert.equal((await dialog(page)).value, 'kd');
       assert.equal(await selectedRow(page), S2);
-      assert.equal(w.acts().length, 0, 'no done');
+      assert.equal(w.acts().length, 0, 'no done, no park');
 
       await page.keyboard.press('Control+Shift+H');
       await page.waitForSelector('#help:not([hidden])', { state: 'attached' });
@@ -1081,7 +1081,7 @@ test('stage D: the dialogs, the Undo toast and the list keys', async (t) => {
   );
 
   await t.test(
-    'while a dialog is shown no list key acts, with the keyboard on a button of the dialog or on nothing (text of the help selected): `d`, `j`, `a`, `n`, Enter (review 2, S2)',
+    'while a dialog is shown no list key acts, with the keyboard on a button of the dialog or on nothing (text of the help selected): `d`, `k`, `a`, `n`, Enter (review 2, S2)',
     async (t) => {
       const d = await deck(t, chromium, { sections: { week: [row(S1), row(S2), row(S3)] } });
       const { page, w } = d;
@@ -1091,7 +1091,7 @@ test('stage D: the dialogs, the Undo toast and the list keys', async (t) => {
       /** `keys`: on a button, Enter is the button's (it presses it), so it is tried on nothing. */
       const keys = async (where: string, more: string[] = []): Promise<void> => {
         const from = w.sent.length;
-        for (const key of ['d', 'j', 'a', 'n', ...more]) await page.keyboard.press(key);
+        for (const key of ['d', 'k', 'a', 'n', ...more]) await page.keyboard.press(key);
         await sleep(300);
         assert.deepEqual(
           w.sent.slice(from).filter((m) => m['t'] === 'act' || m['t'] === 'view'),
