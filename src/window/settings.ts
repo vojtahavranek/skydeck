@@ -296,6 +296,19 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     nullable: false,
     applies: 'now',
   },
+  // S2 5.2: the environment hint reads deck.config.window.envHint at each check, and a change is
+  // followed by a check at once (off takes a shown bar away, on looks again).
+  'window.envHint': {
+    group: 'The window',
+    meaning:
+      '"on": the window shows a bar when a startup file of your login shell was changed after the window\'s server took its environment (new sessions there do not have the change yet); "off": no such bar.',
+    kind: 'change',
+    names: null,
+    control: 'choice',
+    choices: ['on', 'off'],
+    nullable: false,
+    applies: 'now',
+  },
 };
 
 /** Beside config.json: the copy kept before a server's first change. */

@@ -1231,6 +1231,7 @@ describe('writeWindowConfig (A32)', () => {
       updateCheck: 'off',
       copyOnSelect: true,
       webAddresses: 'links',
+      envHint: 'on',
     });
   });
 
@@ -1250,6 +1251,7 @@ describe('writeWindowConfig (A32)', () => {
       // Issue #184: the default; a test that needs it off says so.
       copyOnSelect: true,
       webAddresses: 'links',
+      envHint: 'on',
     });
     assert.ok(edgeStub.startsWith(`${s.root}/`), edgeStub);
     assert.ok(!/\.exe$/i.test(edgeStub) && !edgeStub.startsWith('/mnt/'), edgeStub);
@@ -1277,6 +1279,7 @@ describe('writeWindowConfig (A32)', () => {
       updateCheck: 'daily',
       copyOnSelect: false,
       webAddresses: 'text',
+      envHint: 'on',
     });
   });
 

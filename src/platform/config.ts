@@ -32,6 +32,9 @@ export interface WindowConfig {
    *  is started with FORCE_HYPERLINK=1 (unless the server's environment has one), so it draws OSC 8
    *  links; `text`: FORCE_HYPERLINK is left as the server's environment has it. */
   webAddresses: 'links' | 'text';
+  /** S2 5.2: `on`: the window shows a bar when a startup file of the login shell was modified
+   *  after the server's environment was taken; `off`: no bar and no check for it. */
+  envHint: 'on' | 'off';
 }
 
 /**
@@ -89,6 +92,7 @@ export const DEFAULT_CONFIG: Config = {
     updateCheck: 'hourly',
     copyOnSelect: true,
     webAddresses: 'links',
+    envHint: 'on',
   },
 };
 
@@ -235,7 +239,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * unknown key, `port` outside 1–65535, `edge` not absolute, `profileDir` neither null nor an absolute Windows path,
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
- * `webAddresses` neither "links" nor "text" (S2 7.4).
+ * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2).
  *
  * `claudeHome`, `ticketUrl` and `wezterm.domain` may also be `null`, which is their default; an
  * empty `wezterm.domain` is an error like an empty `claudeCommand`.
@@ -396,6 +400,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.webAddresses" must be "links" or "text"');
               }
               config.window.webAddresses = item;
+              break;
+            case 'envHint':
+              if (item !== 'on' && item !== 'off') {
+                fail('"window.envHint" must be "on" or "off"');
+              }
+              config.window.envHint = item;
               break;
             default:
               fail(`unknown key "window.${name}"`);
