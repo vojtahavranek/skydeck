@@ -60,6 +60,7 @@ import type { ActionHandler, PageInfo, StreamSink, TerminalHub } from './hub.ts'
 import { encodeOutputFrame, parsePageMessage } from './protocol.ts';
 import type {
   ActMessage,
+  EnvHintPayload,
   InputMessage,
   ListMessage,
   NoticeMessage,
@@ -112,6 +113,10 @@ export interface PagesDeps {
   seen?: Pick<Seen, 'focus' | 'typed' | 'gone'>;
   /** F38: the check's state, sent to a page right after its `start`. Absent: none is sent. */
   update?: () => UpdatePayload;
+  /** Issue #234 (S2 5.2): the bar of a changed startup file, sent to a page right after `update`,
+   *  null included (a page that reconnects to a server with a fresh environment loses a bar it
+   *  still shows). Absent: none is sent. */
+  envHint?: () => EnvHintPayload | null;
   /** Issue #205: told the colours with each `hub.setTheme`, after it (the theme file). Must not
    *  throw. Absent: nobody is. */
   colours?: (theme: ThemePayload) => void;
@@ -130,6 +135,8 @@ export interface Pages {
   settings(payload: SettingsPayload): void;
   /** F38: the check's state changed: `update` to every open page. */
   update(payload: UpdatePayload): void;
+  /** Issue #234: the bar of a changed startup file changed: `env-hint` to every open page. */
+  envHint(payload: EnvHintPayload | null): void;
   /** S2 13: while no page has focus, `message` to the page that had focus last; false when it was
    *  not sent (a page has focus, or none is open — none is once `bye` has run: nothing follows a
    *  `bye`). */
@@ -736,6 +743,11 @@ export function createPages(deps: PagesDeps): Pages {
     if (update !== undefined) {
       guard(conn, () => send(conn, { t: 'update', update: update() }));
     }
+    // Issue #234: the bar of a changed startup file, or null.
+    const envHint = deps.envHint;
+    if (envHint !== undefined) {
+      guard(conn, () => send(conn, { t: 'env-hint', hint: envHint() }));
+    }
   };
 
   const onMessage = (conn: Connection, parsed: Parsed): void => {
@@ -945,6 +957,11 @@ export function createPages(deps: PagesDeps): Pages {
     update(payload) {
       for (const conn of open) {
         guard(conn, () => send(conn, { t: 'update', update: payload }));
+      }
+    },
+    envHint(payload) {
+      for (const conn of open) {
+        guard(conn, () => send(conn, { t: 'env-hint', hint: payload }));
       }
     },
     notify(message) {

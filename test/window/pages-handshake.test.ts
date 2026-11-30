@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import type { Store } from '../../src/store/store.ts';
 import { isNonce, pageProof, serverProof } from '../../src/window/auth.ts';
-import type { UpdatePayload } from '../../src/window/protocol.ts';
+import type { EnvHintPayload, UpdatePayload } from '../../src/window/protocol.ts';
 import {
   SERVER_ID,
   challengeOf,
@@ -922,5 +922,80 @@ describe("pages: F38's update message", () => {
     const f = await startPages(t);
     const opened = await openPage(t, f); // it asserts that nothing but the pong came after start
     assert.ok(opened.client.all.every((item) => !('text' in item) || item.text.t !== 'update'));
+  });
+});
+
+describe("pages: issue #234's env-hint message", () => {
+  const HINT: EnvHintPayload = { file: '~/.profile', takenAtNs: '1794470400000000000' };
+  const UPDATE: UpdatePayload = {
+    checkedAtNs: null,
+    checking: false,
+    check: null,
+    fetchedAtNs: null,
+    failure: null,
+    applying: null,
+    version: null,
+    log: '/state/update.log',
+    result: null,
+  };
+
+  test('after its start a page gets `update`, then `env-hint`, with a payload and with null', async (t) => {
+    let hint: EnvHintPayload | null = HINT;
+    const f = await startPages(t, { update: () => UPDATE, envHint: () => hint });
+    for (const expected of [HINT, null]) {
+      hint = expected;
+      const client = await connectPage(t, f);
+      await hello(client, f, 'key', f.secret);
+      assert.equal((await client.nextText('the welcome')).t, 'welcome');
+      start(client);
+      const before = await roundTrip(client);
+      assert.deepEqual(
+        before.map((item) => ('text' in item ? item.text : 'binary')),
+        [
+          { t: 'update', update: UPDATE },
+          { t: 'env-hint', hint: expected },
+        ],
+      );
+    }
+  });
+
+  test('Pages.envHint reaches every open page and no page before its start', async (t) => {
+    const f = await startPages(t, { envHint: () => null });
+    const opened: PageClient[] = [];
+    for (let i = 0; i < 2; i++) {
+      const client = await connectPage(t, f);
+      await hello(client, f, 'key', f.secret);
+      assert.equal((await client.nextText('the welcome')).t, 'welcome');
+      start(client);
+      const before = await roundTrip(client);
+      assert.deepEqual(
+        before.map((item) => ('text' in item ? item.text : 'binary')),
+        [{ t: 'env-hint', hint: null }],
+      );
+      opened.push(client);
+    }
+    const welcomed = await connectPage(t, f);
+    await hello(welcomed, f, 'key', f.secret);
+    assert.equal((await welcomed.nextText('the welcome')).t, 'welcome');
+    const challenged = await connectPage(t, f);
+    assert.equal((await challenged.nextText('the challenge')).t, 'challenge');
+
+    f.pages.envHint(HINT);
+    for (const client of opened) {
+      assert.deepEqual(await client.nextText('the hint'), { t: 'env-hint', hint: HINT });
+    }
+    f.pages.envHint(null);
+    for (const client of opened) {
+      assert.deepEqual(await client.nextText('the hint gone'), { t: 'env-hint', hint: null });
+    }
+    await delay(100);
+    assert.deepEqual(welcomed.pending(), []);
+    assert.deepEqual(challenged.pending(), []);
+  });
+
+  test('without the dep no `env-hint` is sent after start', async (t) => {
+    const f = await startPages(t);
+    const opened = await openPage(t, f); // it asserts that nothing but the pong came after start
+    assert.ok(opened.client.all.every((item) => !('text' in item) || item.text.t !== 'env-hint'));
   });
 });
