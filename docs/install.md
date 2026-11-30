@@ -771,7 +771,11 @@ environment, and the bar goes by itself. `skydeck doctor` says the same in a lin
 environment line, whether the bar is closed or not. `Shell startup file hint` in Settings
 (`window.envHint`) turns the bar off. What it does not see: files a startup file reads in, anything
 under `/etc`, `direnv`, variables you exported by hand, a deleted startup file; it shows for any
-edit, also one that changes no variable. `skydeck window --restart` typed in a terminal opened
+edit, also one that changes no variable; a startup file replaced by one with an older date shows
+nothing; a `ZDOTDIR` you set but do not export never reaches the window's server, so the files in
+it are not looked at. The first Update now into a skydeck that has this bar cannot carry the time
+the environment was taken: the time `doctor` gives is then the new server's start. `skydeck window
+--restart` typed in a terminal opened
 before the change copies the old environment and makes it look new (a shell under a session in the
 window is such a terminal). A file dated later than now is not counted until its date has passed,
 and a clock that steps back can take a shown bar away for a moment (it is back within the minute).

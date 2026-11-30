@@ -585,6 +585,8 @@ fresh look of the server's (`GET /status`'s `envChanged`, 8.3): only the server 
   the bar too;
 - zsh started by another login shell: an account whose login shell is bash and whose bash startup
   file starts zsh has its zsh files not looked at (the list follows the account's login shell);
+- a `ZDOTDIR` that is set but not exported never reaches the server's environment, so the files in
+  it are not looked at (the home's are);
 - a file written in the first few milliseconds after the copy can look older (the kernel stamps a
   file with a clock that can lag the precise one);
 - the first update INTO this version cannot carry the copy's time (the old server sets no

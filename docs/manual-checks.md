@@ -3893,21 +3893,26 @@ an update from the window carry the time the environment was taken.
 Setup: skydeck updated to a commit that has the bar (`skydeck update`, W32), the window open from a
 terminal of your own (`skydeck window`), the throwaway folder there (`mkdir -p ~/skydeck-try`).
 Note your login shell (`getent passwd "$USER" | cut -d: -f7`) and copy its main startup file aside
-first (bash: `cp ~/.bashrc ~/.bashrc.w58`; zsh: `cp ~/.zshrc ~/.zshrc.w58`; fish: `cp
-~/.config/fish/config.fish ~/config.fish.w58`). Commands are typed in a WSL terminal of your own.
+first (bash: `cp ~/.bashrc ~/.bashrc.w58`; zsh, whose files are in `$ZDOTDIR` when you set it, else
+in your home: `cp "${ZDOTDIR:-$HOME}/.zshrc" ~/.zshrc.w58`; fish: `cp ~/.config/fish/config.fish
+~/config.fish.w58`). Below, "the file" is that startup file (for zsh `${ZDOTDIR:-$HOME}/.zshrc`).
+Commands are typed in a WSL terminal of your own.
 
 1. **Nothing yet.** `skydeck doctor`: its environment line, and no line after it that names a
    startup file. The window shows no bar under its title bar.
-2. **A change.** Append `export SKYDECK_W58=1` to that file (`echo 'export SKYDECK_W58=1' >>
-   ~/.bashrc`, or the zsh or fish file; fish: `set -gx SKYDECK_W58 1`). Expected within a minute:
-   a bar `~/.bashrc changed after this window's server took its environment (<date>). New
-   sessions here do not have the change yet. To apply it, open a new terminal and run skydeck
-   window --restart, then restart the sessions that need it.`, with your file's name; the date is
-   when you opened the window. `skydeck doctor`: the same in one line after its environment line.
-3. **At once at a new session.** Close the bar (×), append a second line to the file, and at once
-   press Ctrl+Shift+N, pick the throwaway folder, Enter. Expected: the bar is back as you press
-   Enter, before a minute could pass; in the new session `echo $SKYDECK_W58` (with `!` in Claude
-   Code) prints nothing: it has the old environment.
+2. **A change.** Append a line that sets a variable to the file: bash
+   `echo 'export SKYDECK_W58=1' >> ~/.bashrc`; zsh
+   `echo 'export SKYDECK_W58=1' >> "${ZDOTDIR:-$HOME}/.zshrc"`; fish
+   `echo 'set -gx SKYDECK_W58 1' >> ~/.config/fish/config.fish`. Expected within a minute: a bar
+   `~/.bashrc changed after this window's server took its environment (<date>). New sessions here
+   do not have the change yet. To apply it, open a new terminal and run skydeck window --restart,
+   then restart the sessions that need it.`, with your file's name; the date is when the window's
+   server started. `skydeck doctor`: the same in one line after its environment line.
+3. **At once at a new session.** Close the bar (×), append a comment line to the file (bash
+   `echo '# skydeck W58' >> ~/.bashrc`; zsh and fish the same into their file), and at once press
+   Ctrl+Shift+N, pick the throwaway folder, Enter. Expected: the bar is back as you press Enter,
+   before a minute could pass; in the new session `echo $SKYDECK_W58` (with `!` in Claude Code)
+   prints nothing: it has the old environment.
 4. **Closed stays closed.** Close the bar. Reload the window (F5): no bar. Open a second window
    (`skydeck window --new-window`): no bar there either. `skydeck doctor` still has its line.
 5. **Over Update now** (when an update is offered; else skip and say so). `Update available`,
@@ -3918,13 +3923,17 @@ first (bash: `cp ~/.bashrc ~/.bashrc.w58`; zsh: `cp ~/.zshrc ~/.zshrc.w58`; fish
    no bar in the window, without a click; `skydeck doctor` has no line about the file, and its
    environment line names the time of this restart. A new session in the throwaway folder: `!echo
    $SKYDECK_W58` prints `1`.
-7. **The switch.** Append one more line to the file; the bar shows within a minute. In Settings,
+7. **The switch.** Append one more comment line to the file (as in step 3); the bar shows within a
+   minute. In Settings,
    turn `Shell startup file hint` off: the bar goes at once. Turn it on: it is back at once.
 
 Write down: for each step whether it went as expected, and the words where they differ; your login
-shell; whether step 5 was made. At the end put the copy back (`mv ~/.bashrc.w58 ~/.bashrc`, or
-yours), run `skydeck window --restart` in a new terminal, `/exit` the throwaway sessions and mark
-them done.
+shell; whether step 5 was made. At the end put the copy back with a copy over the file and a
+removal of the copy, never a move, so that a startup file that is a link stays a link (bash: `cp
+~/.bashrc.w58 ~/.bashrc && rm ~/.bashrc.w58`; zsh: `cp ~/.zshrc.w58 "${ZDOTDIR:-$HOME}/.zshrc" &&
+rm ~/.zshrc.w58`; fish: `cp ~/config.fish.w58 ~/.config/fish/config.fish && rm
+~/config.fish.w58`), run `skydeck window --restart` in a new terminal, `/exit` the throwaway
+sessions and mark them done.
 
 Not tried before this check was written: all of it — a real login shell with its real startup
 files, and a real "Update now" carrying the time the environment was taken.
