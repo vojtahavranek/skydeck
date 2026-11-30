@@ -229,6 +229,9 @@ export type KvKey =
   | 'window_update_check' // F38: the last look for a newer skydeck, of one checkout (S2 10.2, 16.5)
   | 'window_update_run' // F38: the one update started from a window, and its outcome (S2 16.5)
   | 'window_slots' // slots moved by hand: a JSON object, terminal id → slot 1–9 (S2 7.6, F37)
+  // Issue #234 (S2 5.2): the newest modification time of a startup file whose hint the user
+  // dismissed, decimal ns.
+  | 'window_env_hint_dismissed'
   // F44 (S2 7.6): the terminals whose slot the server withholds (their sessions are parked): a JSON
   // array of terminal ids.
   | 'window_slots_withheld'

@@ -910,6 +910,15 @@ export interface UpdatePayload {
    *  dismisses it (`update-seen`); null: nothing to say. */
   result: { ok: boolean; text: string } | null;
 }
+/**
+ * Issue #234 (S2 5.2): the bar that says a startup file of the login shell was modified after the
+ * server's environment was taken: that file, `~/…` under the home and sanitised, and when the
+ * environment was taken (envOrigin.atNs).
+ */
+export interface EnvHintPayload {
+  file: string;
+  takenAtNs: NsText;
+}
 /** F38: the check's state, to a page right after its `start` and to every page on each change. */
 export interface UpdateMessage {
   t: 'update';
