@@ -237,9 +237,11 @@ test('the page shell', async (t) => {
       assert.equal(await pressed('Control+Shift+L'), true);
       await showsText(page, '#focus-zone', /^Focus: list$/);
       const listZone: [string, boolean][] = [
-        ['j', true],
         ['k', true],
+        ['e', true],
+        ['j', false], // issue #228: no key of the list any more
         ['ArrowDown', true],
+        ['ArrowUp', true],
         ['Home', true],
         ['PageDown', true],
         ['ArrowLeft', true],
@@ -266,12 +268,12 @@ test('the page shell', async (t) => {
         assert.equal(await pressed(key), true, `${key} in the list zone`);
         await showsText(page, '#key-message', /^no session selected$/);
       }
-      // `/` gives the filter the keyboard: then `j` types there and is not cancelled.
+      // `/` gives the filter the keyboard: then `k` types there and is not cancelled.
       assert.equal(await pressed('/'), true);
-      assert.equal(await pressed('j'), false);
+      assert.equal(await pressed('k'), false);
       assert.equal(
         await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.value),
-        'j',
+        'k',
       );
       assert.equal(await pressed('Control+Shift+L'), true, 'a chord in a text field');
       await showsText(page, '#focus-zone', /^Focus: terminal$/);
@@ -1195,7 +1197,7 @@ test('the page shell', async (t) => {
       await page.locator('#info-close').click();
       await page.waitForSelector('#info[hidden]', { state: 'attached' });
       assert.equal(await active(page), '#list');
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
@@ -1206,23 +1208,23 @@ test('the page shell', async (t) => {
       await page.locator('.titlebar .logo').click();
       await page.locator('#focus-zone').click();
       assert.equal(await active(page), '#list');
-      await page.keyboard.press('k');
+      await page.keyboard.press('ArrowUp');
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
         S1,
       );
-      await landed(); // the list that answers k's view: its render must not come after the blur
+      await landed(); // the list that answers ↑'s view: its render must not come after the blur
       // And while nothing has the keyboard at all, the list zone's keys still apply.
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       assert.equal(await active(page), 'BODY');
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
         S2,
       );
-      await page.keyboard.press('k');
+      await page.keyboard.press('ArrowUp');
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
@@ -1937,7 +1939,7 @@ test('the page shell', async (t) => {
       assert.notEqual(await selected(), '');
       await page.keyboard.press('Control+c');
       await toZone(page, 'list');
-      await page.keyboard.press('j'); // S2 → S3
+      await page.keyboard.press('ArrowDown'); // S2 → S3
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,

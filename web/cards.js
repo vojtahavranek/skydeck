@@ -437,7 +437,7 @@ export function createCards(root, deps) {
   const parkButton = headerButton(
     'header-park',
     'Park',
-    'park it: it waits under Parked (w)',
+    'park it: it waits under Parked (k)',
     () => {
       if (headId !== '') {
         deps.park(headId);
@@ -1196,7 +1196,7 @@ export function createCards(root, deps) {
       setText(parkButton, row.parked === true ? 'Unpark' : 'Park');
       setTip(
         parkButton,
-        row.parked === true ? 'back under Open (w)' : 'park it: it waits under Parked (w)',
+        row.parked === true ? 'back under Open (k)' : 'park it: it waits under Parked (k)',
       );
       const unread = unreadAct(row, deps.unreadAnswered(row.id));
       setText(unreadButton, unread.label);

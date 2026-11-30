@@ -25,7 +25,7 @@
   }
 }
 /* Then Unread / Read (S2 12.4): with Unpark and Unread a button is cut below 306 px, and the state
-   lies under Note below 338 px; the rule, with slack, is 382 px. `u` remains. */
+   lies under Note below 338 px; the rule, with slack, is 382 px. `e` remains. */
 @container card-header (max-width: 382px) {
   .header-unread {
     display: none;
@@ -33,7 +33,7 @@
 }
 /* Then Park / Unpark (F44), which was cut at a window of 640 px with the list 400 px wide: with
    Unpark a button is cut below 242 px, and the state lies under Note below 273 px; the rule, with
-   slack, is 290 px. `w` remains. */
+   slack, is 290 px. `k` remains. */
 @container card-header (max-width: 290px) {
   .header-park {
     display: none;

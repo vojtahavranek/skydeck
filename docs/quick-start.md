@@ -163,7 +163,7 @@ comes back by itself.
 
 ### Park a session that waits
 
-A session whose work went to review, or that waits for someone, need not crowd Open: press `w` in
+A session whose work went to review, or that waits for someone, need not crowd Open: press `k` in
 the list (`Focus: list`), or **Park** in the header. It moves under **Parked** (its number 1-9 is
 free for the next session) and stays quiet (no notification, not counted as needing you). If it runs
 in a terminal of the window, a dialog asks first: **End session and park** (Enter, when it waits
@@ -171,7 +171,7 @@ for your next prompt) ends it too, so that it holds nothing while it waits; **Pa
 running** (where the keyboard starts while it works or asks you something; else →, then Enter)
 leaves it running. Space, or a letter typed while the dialog asks, presses nothing and puts the
 keyboard on Cancel. A message with **Undo** shows
-for 5 seconds. Send it a prompt and it comes back under Open by itself; `w` on its row (or
+for 5 seconds. Send it a prompt and it comes back under Open by itself; `k` on its row (or
 **Unpark**) brings it back at once.
 
 ### Attach a pull request and a ticket
@@ -218,10 +218,10 @@ gets a coloured bar and a line that says why, and the title bar and the taskbar 
 in the title bar (it shows until you have answered Edge's question) lets Edge show a desktop
 notification when a session starts to need you while no skydeck window has the focus.
 
-Looked at a session but want to come back to it later? Press `u` in the list (`Focus: list`), or
+Looked at a session but want to come back to it later? Press `e` in the list (`Focus: list`), or
 **Unread** in the header: it needs you again (`marked unread`) until you select it again from
 another row for 1.5 seconds or type into it. Staying on it, or reloading the window, keeps the
-mark. `u` again (or **Read**) takes it away; on a session that finished or ended unexpectedly, `u`
+mark. `e` again (or **Read**) takes it away; on a session that finished or ended unexpectedly, `e`
 marks it read.
 
 ## After a restart of the PC or of WSL

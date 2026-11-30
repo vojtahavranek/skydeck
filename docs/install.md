@@ -874,7 +874,7 @@ effect.
 - **The list**, on the left, has four sections: **Open** (running or starting, in the window or
   in another terminal; the window's terminals carry the slots 1–9, read top to bottom; Shift+↑ and
   Shift+↓ in the list (`Focus: list`) move the selected one, any session of Open, see Keys),
-  **Parked** (the sessions you set aside with `w`, running or not, however old, the most recently
+  **Parked** (the sessions you set aside with `k`, running or not, however old, the most recently
   parked first, each with `parked 6d` and no number; see "Parked" below), **Recent** (not running,
   last active in the last 7 days) and **Earlier** (folded; a click on its header unfolds it). Done sessions are hidden: the footer's `show`, or `a` in the list, shows them.
   While there is no session at all (none yet, or the last one done or gone), the list says so under
@@ -971,8 +971,8 @@ effect.
   selection of blank cells is not copied. Ctrl+Shift+C
   still copies the selection, and `Copy on select` in Settings (`window.copyOnSelect`) turns the
   copy at the release off. The key bar at the bottom says where the keyboard is (`Focus: list`,
-  `Focus: terminal`). In the list, **Shift+↑ or Shift+K moves the selected session of Open one
-  place up, Shift+↓ or Shift+J one place down** — any session of Open: one in a numbered terminal,
+  `Focus: terminal`). In the list, **Shift+↑ moves the selected session of Open one place up,
+  Shift+↓ one place down** (↑ and ↓ alone move the selection; no letter moves anything) — any session of Open: one in a numbered terminal,
   the tenth terminal and later ones, one running in another terminal or in Claude Code's
   background. The slot numbers follow the order: they are handed out again from the top among the
   window's terminals, so the tenth terminal moved above the ninth takes 9 and the ninth loses its
@@ -1053,8 +1053,8 @@ header:
 | the ticket | `t` | `Ticket` (`+ ticket` while none is set), beside `Pull requests` |
 | the pull requests | `p` | `Pull requests` (`+ PR` while none is attached) |
 | done, undone | `d` | `Done` (`Undone` for a session marked done) |
-| park, unpark | `w` | `Park` (`Unpark` for a parked session) |
-| unread, read ("Which sessions need you") | `u` | `Unread` (`Read` for a session marked unread, finished or ended) |
+| park, unpark | `k` | `Park` (`Unpark` for a parked session) |
+| unread, read ("Which sessions need you") | `e` | `Unread` (`Read` for a session marked unread, finished or ended) |
 | restart (below) | `r` | `Restart` |
 
 With no session selected, a key says `no session selected`.
@@ -1066,8 +1066,8 @@ is one line, cut with an ellipsis when it is long:
    session running in a terminal of the window that is not marked done; see below), `Done`,
    `Park` and `Unread` (or `Read`). In a narrow right side the buttons give way rather than being
    cut: with the list 400 px wide, a window up to about 878 px wide shows no `Restart`, one up to
-   about 810 px no `Unread` or `Read`, and one up to about 718 px no `Park` or `Unpark`; `r`, `u`,
-   `w` and `skydeck park` still work;
+   about 810 px no `Unread` or `Read`, and one up to about 718 px no `Park` or `Unpark`; `r`, `e`,
+   `k` and `skydeck park` still work;
 2. the directory (whole in its tooltip), `opened today at 14:02 · last active 3m` (`opened` while
    the window shows the session's terminal), where the title comes from (`title: your label`,
    `title: Claude Code's name`, `title: Claude Code's summary` or `title: start time and
@@ -1136,7 +1136,7 @@ requests — …`): look at it before you save.
   comes after you closed its dialog shows in the toast as `not saved: <why>`.
 
 **Parked.** Some sessions are alive but not yours to move right now: the work went to review, or
-waits for a person or for another part of the work. `w` in the list ("waits") or `Park` in the
+waits for a person or for another part of the work. `k` in the list (the last letter of Park) or `Park` in the
 header parks the selected session: it moves under **Parked** and keeps its group. A session that
 runs in a terminal of the window, which skydeck can end, is not parked yet: a dialog `Park: <title>`
 asks whether to end it too, since a parked session need not hold its resources. **End session and
@@ -1152,20 +1152,20 @@ the dialog asks — a letter (or any character, that Space too), Backspace, ↑ 
 function key, a character with AltGr, a chord with Ctrl or Alt — the keyboard stays on `Cancel`
 until it closes: the arrows and Tab move nothing, and Enter or Space cancel; a click still presses
 any button. Shift, Control, Alt or CapsLock pressed alone change nothing, and the window's chords
-and reload keys do what they do under any dialog. So `w` and then Enter, with no other key between
+and reload keys do what they do under any dialog. So `k` and then Enter, with no other key between
 them, end an idle session and park it — the quick way, on purpose: resume it from its row if you
-did not mean it — but a word with a `w` typed into the list by mistake (`wow`, `now `, `wow what a
-show `), or `w`, ↓, Enter, ends and parks nothing. A `w` held a little
-long does nothing more than `w`. After you move the keyboard yourself (Tab, an arrow), Enter and
+did not mean it — but a word with a `k` typed into the list by mistake (`kick`, `ok `, `kook a
+kook `), or `k`, ↓, Enter, ends and parks nothing. A `k` held a little
+long does nothing more than `k`. After you move the keyboard yourself (Tab, an arrow), Enter and
 Space press the button it is on. skydeck learns that a session
-started working a moment after it did, so `w` and Enter in that moment can still end it. Every other session is parked at once: one that does not
+started working a moment after it did, so `k` and Enter in that moment can still end it. Every other session is parked at once: one that does not
 run, and one that runs where skydeck cannot end it, whose toast says so (`Parked. skydeck cannot end
 this one: end it in its terminal.`). The toast says `Parked: listed under Parked. It comes back when
 you send it a prompt.` (`…, and it keeps running. …` for one kept running), with `Undo` for 5
 seconds; the `Undo` of an ended one un-parks it, and does not start it again.
-After `w` in the list the selection goes to the row after it in the section it left, else the one
+After `k` in the list the selection goes to the row after it in the section it left, else the one
 before it, else none (the list does not move; Ctrl+Tab goes back to the parked session); the
-keyboard stays in the list, so `w` again parks the next one. `Park` in the header keeps the session
+keyboard stays in the list, so `k` again parks the next one. `Park` in the header keeps the session
 selected and the list follows it under Parked. A parked session is quiet: its marks (asks,
 finished, ended, marked unread) still show in its row, but it sends no desktop notification, the title bar's `need
 you` count leaves it out and Ctrl+Shift+J skips it. Running in the window, it gives its number up
@@ -1175,7 +1175,7 @@ it keeps running, and its terminal shows when you select its row. Back under Ope
 lowest free number, which need not be its old one (none while all nine are in use: then it waits
 for the next number freed, and is moved like any session without one). A restore never starts it; resume it from its row (Enter), and it stays parked. It comes back under
 Open by itself once you send it a prompt (in the window or in any terminal; starting or resuming it
-alone, or a key typed and not sent, does not), or with `w` on its row or `Unpark` (no toast; it stays
+alone, or a key typed and not sent, does not), or with `k` on its row or `Unpark` (no toast; it stays
 selected and the list follows it). Marking a parked session done ends its parking, and its `Undo`
 parks it again. A session you leave with `/clear` stays parked; the session `claude` goes on with is
 not. `skydeck park <ref>` and `skydeck unpark <ref>` do the same in a terminal.
@@ -1625,20 +1625,20 @@ an ended row that is not running has the two lines too:
 | `needs you · <detail> · 3m` (`needs you · 3m` without a detail), in the waiting colour | Claude Code asks: a permission prompt or a question is open in the session. The detail is what Claude Code says it waits for, cut at 120 characters with `…`. | when the prompt or the question is closed, wherever you answer it |
 | `finished · not seen · 2m`, in green | its turn ended while you were not looking at it, and it is idle | when you have seen it (below), when its next turn starts, or when it stops running |
 | `ended unexpectedly · not seen · 2m`, in the crash colour | the program of its terminal in the window ended, but not the normal way (as `/exit` ends it): `claude` crashed or was killed, or the terminal's keeper died | when you have seen it |
-| `marked unread · 2m`, in blue | you marked it unread (`u` or `Unread`, below), running or not | when you come back to it (below), or with `u` or `Read` |
+| `marked unread · 2m`, in blue | you marked it unread (`e` or `Unread`, below), running or not | when you come back to it (below), or with `e` or `Read` |
 
 The age is left out while skydeck does not know when the reason began. A session with several
 reasons shows the first of them in this order.
 
-**Marked unread.** You looked at a session but want to come back to it later: press `u` in the
+**Marked unread.** You looked at a session but want to come back to it later: press `e` in the
 list (`Focus: list`) or `Unread` in the header. The toast says `Marked unread: it needs you until
 you come back to it.`, and the session needs you as for any other reason, in every window and
 after a restart of the window, until you **come back to it**: select it again from another row (a
 click, the keys, the quick switcher or Ctrl+Shift+J) and stay 1.5 seconds in a window that has the
 focus, or type into its terminal. Staying on it after marking it, the window losing and getting
-back the focus, reloading the window or opening a second one with it selected do not read it. `u`
+back the focus, reloading the window or opening a second one with it selected do not read it. `e`
 again, or `Read` in the header, takes the mark away (`Marked read.`); on a session that finished
-or ended unexpectedly, `u` marks it read as if you had looked at it. A session that asks keeps
+or ended unexpectedly, `e` marks it read as if you had looked at it. A session that asks keeps
 asking (the toast says `it asks something: it needs you until it is answered`), and a session
 marked done cannot be marked (done takes the mark away). A turn that ends on a session marked
 unread shows `finished`; coming back clears both. Marking a session unread sends no desktop
@@ -1970,7 +1970,7 @@ the sessions the chips leave in it, and a closed one stays closed.
   caption. → on a session of a block unfolds Earlier, as on any session. A group the server would
   refuse (below): nothing.
 - The caption of a closed block can be selected, like a row, but the caption of an open block
-  cannot: ↑ ↓ (and `j` `k`, Home, End, PgUp, PgDn) move through the sessions and the closed captions
+  cannot: ↑ ↓ (and Home, End, PgUp, PgDn) move through the sessions and the closed captions
   in the list's order, and pass over the captions of open blocks. A selected caption is drawn like a
   selected row. It stands for the block and selects no session, so nothing is marked seen, no
   notification is held back and no session is acted on. The right side shows a small card of the
@@ -2092,7 +2092,7 @@ never one Enter away.
 When the list stops showing the selected session — the filter or a chip hides it, done sessions
 are hidden again, or a filter is cleared while Earlier is folded and the session is in it (← and
 a click on Earlier's header select the row above it before they fold) — no row is selected and
-the list's keys act on none: `l`, F2, `g`, `n`, `p`, `d` and `w` say `no session selected`. When a
+the list's keys act on none: `l`, F2, `g`, `n`, `p`, `d` and `k` say `no session selected`. When a
 terminal of the window holds the session, the right side keeps it: the terminal with its header,
 whose controls edit that session as usual (a click on the title, ✎, `Note`, `Done`, `Pull
 requests`), and once its program has ended, the ended bar with Resume and Close (and Other

@@ -20,7 +20,7 @@
 // window or left the list closes it, nothing done, and `deps.gone` gets the toast's words. Every
 // text reaches the DOM as text.
 //
-// Follow-up F44 (S2 12.15): the same dialog asks for `w` and the header's `Park` (`open` with the
+// Follow-up F44 (S2 12.15): the same dialog asks for `k` and the header's `Park` (`open` with the
 // mark `park`), with the words of a parking (web/end-text.js `PARK_TEXTS`: `Park: <title>`, `End
 // session and park`, `Park, keep it running`, `Cancel`) and the same rules, but two. The keyboard
 // starts on `End session and park` only when skydeck knows the session is idle (`parkPhase`), else
@@ -28,12 +28,12 @@
 // away from idle while it is shown moves a keyboard on End to Keep, nothing moves it towards End
 // (the owner's choice, ruled on review 1). And typed keys (ruled on reviews 1 and 2, in the manner
 // of the restart dialog): on the button where the dialog itself put the keyboard (End or Keep) only
-// a fresh Enter presses it, Space there counts as typed; an auto-repeat is never typed (a held `w`
+// a fresh Enter presses it, Space there counts as typed; an auto-repeat is never typed (a held `k`
 // does nothing); once any key but the dialog's own, a modifier alone and the page's window chords
 // and reload keys came while it asks (`parkKey`), the keyboard is on
 // `Cancel` until it closes (Tab and the arrows move nothing, Enter and Space cancel, a click still
 // presses); after the user's own Tab or arrow, with nothing typed, Enter and Space press as for
-// Done. So a word typed into the list by mistake never ends a session: only `w` directly followed
+// Done. So a word typed into the list by mistake never ends a session: only `k` directly followed
 // by Enter does. It follows its session as for Done, and also closes when the session is parked
 // elsewhere.
 //
@@ -154,7 +154,7 @@ export function createEndDialog(root, deps) {
   root.hidden = true;
 
   /**
-   * The dialog shown: the session and the terminal it was opened for, whether `d` (or `w`) in the
+   * The dialog shown: the session and the terminal it was opened for, whether `d` (or `k`) in the
    * list opened it, its mark, whether the session works now and whether it is marked done now;
    * for the dialog "Park" its phase (`parkPhase`), whether a key that types a character came
    * (`typed`) and whether the user moved the keyboard with Tab or an arrow (`moved`).
@@ -373,7 +373,7 @@ export function createEndDialog(root, deps) {
   return {
     /**
      * Opens the dialog of `mark` (Done's by default) for `row`, which runs in its terminal
-     * (`row.terminal`); `fromList`: `d` (or `w`) in the list opened it (app.js's selection rule);
+     * (`row.terminal`); `fromList`: `d` (or `k`) in the list opened it (app.js's selection rule);
      * `list`: the page's last list, which says whether the terminal has a shell (issue #199).
      * @param {RowPayload} row
      * @param {boolean} fromList

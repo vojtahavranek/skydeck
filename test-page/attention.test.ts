@@ -554,8 +554,8 @@ test('attention in the page', async (t) => {
       for (const key of [
         'Control+Shift+J',
         'Control+Shift+L',
-        'j',
-        'k',
+        'ArrowDown',
+        'ArrowUp',
         'Escape',
         'Control+Shift+J',
         'Control+Shift+H',
@@ -1049,8 +1049,8 @@ test('attention in the page', async (t) => {
       await w.page.keyboard.up('Enter');
 
       const from = w.sent.length;
-      await w.page.keyboard.press('k'); // a list key still acts: S3 above
-      await eventually(async () => sentWith(w.sent.slice(from), 'view', S3), 'k moved');
+      await w.page.keyboard.press('ArrowUp'); // a list key still acts: S3 above
+      await eventually(async () => sentWith(w.sent.slice(from), 'view', S3), '↑ moved');
       assert.deepEqual(
         w.sent.filter((message) => message['t'] === 'act'),
         [],

@@ -904,8 +904,8 @@ test('the list', async (t) => {
       await page.keyboard.press('/');
       assert.equal(await inField(), true, 'the filter field has the keyboard');
       assert.equal(await page.inputValue('#list .list-filter'), '', '`/` is not typed');
-      // `a` (show done) and `j` (move) typed here are letters of the filter, nothing else.
-      await page.keyboard.type('betaj');
+      // `a` (show done) and `k` (park) typed here are letters of the filter, nothing else.
+      await page.keyboard.type('betak');
       await page.keyboard.press('Backspace');
       // A filter unfolds every section and lists the done sessions it matches (S2 12.8): the match
       // in Earlier is shown, and the done one with its mark `done`; no footer.
@@ -934,8 +934,8 @@ test('the list', async (t) => {
       assert.equal(await page.inputValue('#list .list-filter'), 'beta', 'the filter stays');
       await sleep(500);
       assert.deepEqual(l.server.hub.list(), [], 'nothing resumed');
-      // On the list the letters are list keys again.
-      await page.keyboard.press('j');
+      // On the list the keys are list keys again.
+      await page.keyboard.press('ArrowDown');
       await page.waitForFunction(
         (id) =>
           document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
@@ -987,7 +987,7 @@ test('the list', async (t) => {
   );
 
   await t.test(
-    '↑ ↓ j k Home End move the selection, and each move sends `view` and `focus`',
+    '↑ ↓ Home End move the selection, and each move sends `view` and `focus`; `j` moves nothing (issue #228)',
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -1001,10 +1001,10 @@ test('the list', async (t) => {
 
       const moves: [string, string][] = [
         ['ArrowDown', S2],
-        ['j', S3],
-        ['j', S3], // the last row stays
+        ['ArrowDown', S3],
+        ['ArrowDown', S3], // the last row stays
         ['ArrowUp', S2],
-        ['k', S1],
+        ['ArrowUp', S1],
         ['End', S3],
         ['Home', S1],
       ];
@@ -1029,6 +1029,19 @@ test('the list', async (t) => {
         }
         assert.equal(await zone(page), 'Focus: list', `${key} keeps the list`);
       }
+      // Issue #228: `j` moves nothing any more, the selection stays (`k` parks: parked.test.ts).
+      await page.keyboard.press('ArrowDown');
+      await page.waitForFunction(
+        (id) =>
+          document.querySelector('#list [data-selected="true"]')?.getAttribute('data-id') === id,
+        S2,
+        { timeout: PAGE_WAIT_MS },
+      );
+      await mark(page, 'j');
+      await page.keyboard.press('j');
+      await sleep(300);
+      assert.equal(await selectedRow(page), S2, '`j` leaves the selection where it was');
+      assert.deepEqual(await sentAfter(page, 'j'), [], '`j` sends nothing');
       await healthy(page, l.problems);
     },
   );

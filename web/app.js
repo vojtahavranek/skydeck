@@ -204,7 +204,7 @@ const state = {
   unlisted: new Set(),
   /**
    * S2 12.4: this page's `unread` or `read` that the server took, by session, while no list since
-   * has come (the answer comes before the list that shows it): `u` again, and the header's
+   * has come (the answer comes before the list that shows it): `e` again, and the header's
    * control, pick the opposite (`unreadAct`).
    * @type {Map<string, 'unread' | 'read'>}
    */
@@ -298,19 +298,19 @@ const state = {
   marking: new Set(),
   /**
    * This page's own `d` (or end) in the list (S2 12.9's exception, D15), or from follow-up F44 its
-   * own `w` that parks (`mark` says which): the session, the section it was last listed in and
+   * own `k` that parks (`mark` says which): the session, the section it was last listed in and
    * that section's order then, whether a list came since its act was sent, and whether the answer
    * came; `chosen` once the user chose that session again (Enter, a click, a chord: `select` with
-   * another `how` than 'key'), which counts as having moved. While it names a session, a `w` and a
+   * another `how` than 'key'), which counts as having moved. While it names a session, a `k` and a
    * `d` on that session do nothing (F44's one guard; the end dialog is behind `d`'s).
    * @type {{ sessionId: string, section: SectionPayload['name'], order: string[], mark: 'done' | 'park', listed: boolean, answered: boolean, chosen?: boolean } | null}
    */
   leaving: null,
   /**
-   * Where that `d` or `w` left the selection (`at`: the row it selected; for a `d` that selected
-   * none the done session itself, for a `w` null), so that its Undo selects the session again
+   * Where that `d` or `k` left the selection (`at`: the row it selected; for a `d` that selected
+   * none the done session itself, for a `k` null), so that its Undo selects the session again
    * (ruled); `answered` once the Undo's answer came; `away` (F44) the section the session must have
-   * left before it is selected again — `parked` after a `w`, whose row is still listed there until
+   * left before it is selected again — `parked` after a `k`, whose row is still listed there until
    * the list that carries the Undo —, else null.
    * @type {{ sessionId: string, at: string | null, answered: boolean, away: SectionPayload['name'] | null } | null}
    */
@@ -468,7 +468,7 @@ const ender = createEndDialog(dom.endDialog, {
     if (choice === 'end') {
       endSession(session.sessionId, session.term, session.fromList, session.mark);
     } else if (session.mark === 'park') {
-      // `Park, keep it running`: exactly `w` on a running session before the dialog. The dialog
+      // `Park, keep it running`: exactly `k` on a running session before the dialog. The dialog
       // followed every list up to this press (`ender.update`, in the same task as the list), so
       // its session is listed and not parked: a list that showed otherwise had closed it.
       sendPark(session.sessionId, session.fromList, PARKED_RUNNING);
@@ -1660,7 +1660,7 @@ function markDone(sessionId, fromList) {
     say('no session selected');
     return;
   }
-  // F44's one guard: a `d` on the session this page's own `w`, `d` or end just marked, before its
+  // F44's one guard: a `d` on the session this page's own `k`, `d` or end just marked, before its
   // list decided where the selection goes, does nothing.
   if (state.marking.has(sessionId) || state.leaving?.sessionId === sessionId) {
     return;
@@ -1732,13 +1732,13 @@ function answeredDone(/** @type {string} */ sessionId) {
 }
 
 /**
- * F44 (S2 12.15): `w` and the header's Park park the session, or un-park a parked one (the act
+ * F44 (S2 12.15): `k` and the header's Park park the session, or un-park a parked one (the act
  * picked from its row's `parked`, as `d` picks `done` or `undone`). One act per session at a
- * time, and nothing while this page's own `w`, `d` or end of it has not been decided by its list
+ * time, and nothing while this page's own `k`, `d` or end of it has not been decided by its list
  * (the one guard). A session not parked that the window can end (`asksPark`) is parked nothing
  * yet: the dialog "Park" asks first (`openEnder` with the mark `park`); every other one is parked
  * at once (`sendPark`), a running one the window cannot end with its own toast (`cannotEndText`
- * with the mark `park`). `fromList`: this page's `w` in the list, after which the selection moves
+ * with the mark `park`). `fromList`: this page's `k` in the list, after which the selection moves
  * to the next row of the section the row left (`leavePark`, at the list that shows it gone); the
  * header's control leaves the selection to the main rule. The row is `sessionRow`'s, as for Done.
  * @param {string} sessionId
@@ -1789,7 +1789,7 @@ function sendPark(sessionId, fromList, runningText) {
     state.marking.delete(sessionId);
     if (!result.ok) {
       if (state.leaving?.sessionId === sessionId) {
-        state.leaving = null; // refused before a list decided: a refused `w` moves nothing
+        state.leaving = null; // refused before a list decided: a refused `k` moves nothing
       }
       say(result.error ?? 'skydeck could not do that');
       return;
@@ -1805,10 +1805,10 @@ function sendPark(sessionId, fromList, runningText) {
 }
 
 /**
- * S2 12.4: `u` and the header's `Unread` / `Read` mark the session unread, or read while its row
- * has a mark seeing clears (`unreadAct`); one act per session at a time, as `d` and `w`. The
+ * S2 12.4: `e` and the header's `Unread` / `Read` mark the session unread, or read while its row
+ * has a mark seeing clears (`unreadAct`); one act per session at a time, as `d` and `k`. The
  * server decides the rest and refuses an ask, a done session and one not started yet in the
- * toast's words; a mark it took says so in the toast (`u` again is its undo). The selection stays.
+ * toast's words; a mark it took says so in the toast (`e` again is its undo). The selection stays.
  * @param {string} sessionId
  */
 function markUnread(sessionId) {
@@ -1835,7 +1835,7 @@ function markUnread(sessionId) {
   });
 }
 
-/** A `park` (or an end that parks) of this page's `w` was answered: F44's rule (`leavePark`). */
+/** A `park` (or an end that parks) of this page's `k` was answered: F44's rule (`leavePark`). */
 function answeredPark(/** @type {string} */ sessionId) {
   if (state.leaving?.sessionId === sessionId) {
     state.leaving.answered = true;
@@ -1857,7 +1857,7 @@ function openEnder(row, fromList, mark = 'done') {
   // F44's one guard needs no check in the dialog's buttons (`keepRunning` → `sendDone`,
   // `sendPark`, `endSession`): the dialog opens only past `markDone`'s or
   // `markParked`'s guard, and while it is shown it is modal, so no list key and no header control
-  // can make this page's `w` or `d` leave meanwhile.
+  // can make this page's `k` or `d` leave meanwhile.
   // The key help lies over every dialog: it goes, so that nothing hides this one (as for the
   // switcher), and while it is shown Ctrl+Shift+H is refused (`windowChordGate`).
   help.hide();
@@ -1909,7 +1909,7 @@ function askRestart(sessionId, fromList) {
   if (modal()) {
     return;
   }
-  // F44's one guard, for `r` and Restart too: nothing on the session this page's own `w`, `d` or
+  // F44's one guard, for `r` and Restart too: nothing on the session this page's own `k`, `d` or
   // end just marked, before its list decided where the selection goes.
   if (state.marking.has(sessionId) || state.leaving?.sessionId === sessionId) {
     return;
@@ -1996,7 +1996,7 @@ function keepRunning(sessionId, fromList) {
  * the answer: ended (Undo marks it undone, or un-parks it; the program does not come back), not
  * ended within the server's wait (still marked, as after the Keep button; Undo too), or refused
  * (nothing was done; the server's words). After `d` in the list the selection follows D15's rule
- * for a row that is gone, after `w` F44's rule for a parked row (`leavePark`).
+ * for a row that is gone, after `k` F44's rule for a parked row (`leavePark`).
  * @param {string} sessionId
  * @param {string} term
  * @param {boolean} fromList
@@ -2049,9 +2049,9 @@ function endSession(sessionId, term, fromList, mark = 'done') {
 /**
  * The toast's Undo, which gives back what was there (F44, both ways): of a `done`, `undone` — or
  * `park` for a session that was parked —; of a `park`, `unpark` — or `done` for a session that
- * was done. When it undoes this page's own `d` or `w` in the list, the session is selected again
- * once it is back, if the selection is still where that `d` or `w` left it (ruled; `followUndo`);
- * a `d` or `w` whose selection has not moved yet moves it no more.
+ * was done. When it undoes this page's own `d` or `k` in the list, the session is selected again
+ * once it is back, if the selection is still where that `d` or `k` left it (ruled; `followUndo`);
+ * a `d` or `k` whose selection has not moved yet moves it no more.
  * @param {string} sessionId
  * @param {'undone' | 'park' | 'unpark' | 'done'} kind
  */
@@ -2169,13 +2169,13 @@ function leaveDone() {
 }
 
 /**
- * Whether the user is, when the list that decides comes, where this page's own `d` or `w` in the
+ * Whether the user is, when the list that decides comes, where this page's own `d` or `k` in the
  * list left them, so that the list may move the selection on (`leaveDone`, `leavePark`): the
  * session is still the selected one and was not chosen again (Enter, a click, a chord), the list
  * has the keyboard's zone, the new session's form is not open and no dialog is shown. Going to the
  * terminal (Enter, Esc, a click there, the zone chord), opening the form or choosing the session
  * again counts as the user having moved: a selection moved then would hand the next row the next
- * key, or its terminal the keyboard (since F44 the next row can run, under Open after `w`, under
+ * key, or its terminal the keyboard (since F44 the next row can run, under Open after `k`, under
  * Parked after `d`).
  * @param {NonNullable<typeof state.leaving>} leaving
  * @returns {boolean}
@@ -2191,7 +2191,7 @@ function stayedFor(leaving) {
 }
 
 /**
- * F44 (S2 12.9, 12.15; the owner's decision): this page's `w` in the list parked the selected
+ * F44 (S2 12.9, 12.15; the owner's decision): this page's `k` in the list parked the selected
  * session, and `state.list` is the first list that shows its row out of the section it left. When
  * the selection is still that session, it moves to the row after it in that section, else the one
  * before it — which may be a row of Open (parking stops nothing) —, else to none (`selectNone`);
@@ -2226,7 +2226,7 @@ function leavePark(leaving) {
 }
 
 /**
- * F44: no session is selected (after `w` on the only row of its section): no caption either; the
+ * F44: no session is selected (after `k` on the only row of its section): no caption either; the
  * most-recently-used order is kept, so that no later list selects a row by itself and Ctrl+Tab
  * goes back to the session just parked. The zone stays.
  */
@@ -2242,7 +2242,7 @@ function selectNone() {
 
 /**
  * At the Undo's answer and at each list after it: the session back, selected again (ruled); F44:
- * after a `w`, once its row is no longer under Parked (so the list is never sent there and back).
+ * after a `k`, once its row is no longer under Parked (so the list is never sent there and back).
  * A list after the answer that does not list the session (a done row that stopped meanwhile) ends
  * it: nothing selects the session again later.
  * @param {boolean} atList whether a list just came (else the answer did)
@@ -2262,7 +2262,7 @@ function followUndo(atList) {
     return;
   }
   state.undoTo = null;
-  // Still where the `d` or `w` left it: that row, or (F44) none, no caption selected either.
+  // Still where the `d` or `k` left it: that row, or (F44) none, no caption selected either.
   const stayed =
     back.at === null
       ? state.selected === null && state.caption === null

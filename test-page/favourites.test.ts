@@ -899,8 +899,8 @@ test('the favourite flags of the new form', async (t) => {
 
       // No list key and no other key of the page acts while the row has the keyboard.
       for (const key of [
-        'j',
         'k',
+        'e',
         'd',
         'l',
         'g',

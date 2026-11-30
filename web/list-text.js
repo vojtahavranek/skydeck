@@ -197,7 +197,7 @@ function marksOf(row, nowNs) {
     shown.push({
       kind: 'parked',
       text: age === '' ? 'parked' : `parked ${age}`,
-      tip: `${age === '' ? 'parked' : `parked ${age} ago`}: it waits; a prompt in it, or w, brings it back under Open`,
+      tip: `${age === '' ? 'parked' : `parked ${age} ago`}: it waits; a prompt in it, or k, brings it back under Open`,
     });
   }
   return shown;

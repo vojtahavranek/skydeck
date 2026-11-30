@@ -2155,7 +2155,7 @@ async function cardOf(page: Page, id: string): Promise<void> {
 
 async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
   await t.test(
-    "Enter on a session that is not running, then Ctrl+Shift+P at once and typing: every character is in the switcher's field and the page sends no `input`; the resume's answer and list move the keyboard nowhere; `j`, `d` and `/` are text; the resume's terminal takes the keyboard when the switcher closes",
+    "Enter on a session that is not running, then Ctrl+Shift+P at once and typing: every character is in the switcher's field and the page sends no `input`; the resume's answer and list move the keyboard nowhere; `k`, `d` and `/` are text; the resume's terminal takes the keyboard when the switcher closes",
     async (t) => {
       const d = await world(t, chromium, MODAL);
       const { page, w } = d;
@@ -2165,7 +2165,7 @@ async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
       const resume = await w.act(1);
       assert.deepEqual([resume['kind'], resume['sessionId']], ['resume', S2]);
       await openSwitcher(page);
-      await page.keyboard.type('jd/ x');
+      await page.keyboard.type('kd/ x');
       await sleep(500); // the resume takes its time
       const running2 = running(S2, TERM_B, 2, { title: 'second one' });
       d.set({
@@ -2180,7 +2180,7 @@ async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
       await sleep(500);
       assert.equal(await keyboardOn(page), FIELD, 'the keyboard moved nowhere');
       await page.keyboard.type('abc');
-      assert.equal((await switcherView(page)).value, 'jd/ xabc', 'every character is text');
+      assert.equal((await switcherView(page)).value, 'kd/ xabc', 'every character is text');
       assert.deepEqual(inputs(w), [], 'nothing reached a program');
       assert.deepEqual(
         w.acts().map((act) => act['kind']),
@@ -2426,12 +2426,12 @@ async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
         assert.equal(seen.undoOnTop, true, 'the Undo is on top of the scrim');
         assert.notEqual(seen.panelOverToast, false, 'the panel is over the toast where they meet');
         // A click on the toast's text leaves the keyboard on nothing; the next key gives it back
-        // to the field before it acts (E11): `j` is text there, nothing moves, nothing is sent.
+        // to the field before it acts (E11): `k` is text there, nothing moves, nothing is sent.
         await page.locator('#toast .toast-text').click();
         assert.equal(await keyboardOn(page), 'nothing', 'the click took the keyboard away');
         const sentBefore = w.acts().length;
-        await page.keyboard.type('j');
-        assert.equal((await switcherView(page)).value, 'j', 'the field holds j');
+        await page.keyboard.type('k');
+        assert.equal((await switcherView(page)).value, 'k', 'the field holds k');
         assert.equal(await keyboardOn(page), FIELD);
         assert.equal(await selectedRow(page), S2, 'the selection unmoved');
         assert.equal(w.acts().length, sentBefore, 'nothing sent');

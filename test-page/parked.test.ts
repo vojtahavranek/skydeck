@@ -1,7 +1,7 @@
-// Follow-up F44 (S2 12.9, 12.15) on the page: `w` and the header's Park / Unpark, the toast with
-// Undo, where the selection goes after `w` (the owner's decision: the next row of the section the
+// Follow-up F44 (S2 12.9, 12.15) on the page: `k` and the header's Park / Unpark, the toast with
+// Undo, where the selection goes after `k` (the owner's decision: the next row of the section the
 // row left, decided at the list that shows it gone, so the list never jumps), the one guard for
-// `w`, `d` and the end dialog, and the key help's line. A running session the window can end is
+// `k`, `d` and the end dialog, and the key help's line. A running session the window can end is
 // parked through the dialog "Park" (its `Park, keep it running`, and its End button where the
 // selection and the keys after it are the case; the dialog itself: test-page/end-session.test.ts). Against a real test server (real keepers
 // running the stand-in), and for the cases that need the moment a list comes held still, against
@@ -348,7 +348,7 @@ async function inOneTask(page: Page, keys: KeyboardEventInit[]): Promise<void> {
   }, sent);
 }
 
-const KEY_W = { key: 'w', code: 'KeyW' };
+const KEY_K = { key: 'k', code: 'KeyK' };
 const KEY_D = { key: 'd', code: 'KeyD' };
 const KEY_RIGHT = { key: 'ArrowRight', code: 'ArrowRight' };
 const KEY_ENTER = { key: 'Enter', code: 'Enter' };
@@ -382,7 +382,7 @@ async function typedReaches(w: World, text: string): Promise<string[]> {
 }
 
 /**
- * The dialog "Park" (S2 12.15) that `w` or the header's Park opens for a running session the
+ * The dialog "Park" (S2 12.15) that `k` or the header's Park opens for a running session the
  * window can end: by the keyboard from where it starts (on `End session and park`: the stand-in
  * waits), → and Enter press `Park, keep it running`, today's park.
  */
@@ -407,7 +407,7 @@ async function headerPark(page: Page): Promise<string> {
 test('F44: parking a session in the window', async (t) => {
   const chromium = await browser(t);
 
-  await t.test('the key help (Ctrl+Shift+H) holds the line for w', async (t) => {
+  await t.test('the key help (Ctrl+Shift+H) holds the line for k', async (t) => {
     const w = await world(t, chromium, { stopped: [S1] });
     await pick(w.page, S1);
     await w.page.keyboard.press('Control+Shift+H');
@@ -416,20 +416,20 @@ test('F44: parking a session in the window', async (t) => {
         (await shownText(w.page, '#help')).includes(
           'park: the session waits under Parked until you send it a prompt; one running in a terminal of this window asks first whether to end it; on a parked one, unpark (an Undo follows a park)',
         ),
-      'the help names w',
+      'the help names k',
     );
     assert.deepEqual(w.problems, []);
   });
 
   await t.test(
-    "w on a running row: under Parked without a number, its mark `parked <age>`, the toast with Undo; w on it under Parked un-parks with no toast; the header's control does both and leaves the selection with the session; a second page follows",
+    "k on a running row: under Parked without a number, its mark `parked <age>`, the toast with Undo; k on it under Parked un-parks with no toast; the header's control does both and leaves the selection with the session; a second page follows",
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2] });
       const other = await secondPage(t, chromium, w);
       await clickRow(other, S2);
       await pick(w.page, S1);
       assert.equal((await drawn(w.page)).find((row) => row.id === S1)?.slot, '1');
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       const row = await under(w.page, S1, 'parked');
       assert.equal(row.slot, '', 'no number');
@@ -441,10 +441,10 @@ test('F44: parking a session in the window', async (t) => {
       await under(other, S1, 'parked');
       assert.equal(await selectedRow(other), S2);
 
-      // w on the row under Parked: back under Open, still selected, no toast.
+      // k on the row under Parked: back under Open, still selected, no toast.
       await w.page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
       await pick(w.page, S1);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await under(w.page, S1, 'open');
       assert.equal(await selectedRow(w.page), S1);
       await sleep(300);
@@ -471,14 +471,14 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'a held w acts once; w on a hidden selection says `no session selected`; d on a parked running row leaves it under Open marked done',
+    'a held k acts once; k on a hidden selection says `no session selected`; d on a parked running row leaves it under Open marked done',
     async (t) => {
       const w = await world(t, chromium, { running: [S1], stopped: [S2] });
       await pick(w.page, S2);
-      await w.page.keyboard.down('w');
-      await w.page.keyboard.down('w'); // an auto-repeat
-      await w.page.keyboard.down('w');
-      await w.page.keyboard.up('w');
+      await w.page.keyboard.down('k');
+      await w.page.keyboard.down('k'); // an auto-repeat
+      await w.page.keyboard.down('k');
+      await w.page.keyboard.up('k');
       await under(w.page, S2, 'parked');
       await sleep(300);
       assert.deepEqual(await acts(w.page), [{ kind: 'park', sessionId: S2 }], 'one act');
@@ -490,16 +490,16 @@ test('F44: parking a session in the window', async (t) => {
       await w.page.keyboard.press('Enter');
       await until(async () => (await drawn(w.page)).length === 0, 'the filter hides every row');
       await toZone(w.page, 'list');
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await until(async () => (await keyMessage(w.page)) === 'no session selected', 'the line');
       await w.page.keyboard.press('Escape');
       await under(w.page, S1, 'open');
       assert.equal((await acts(w.page)).length, 1);
 
       // d on a parked running row: under Open, marked done (a parked running row is no row gone).
-      // First w on the only row of Open (the dialog: keep it running): none is selected.
+      // First k on the only row of Open (the dialog: keep it running): none is selected.
       await pick(w.page, S1);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       await under(w.page, S1, 'parked');
       await selectionIs(w.page, null, 'the only row of Open: none');
@@ -521,12 +521,12 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'its number is free at once: after w Ctrl+Shift+2 reaches no session; a new session takes 2 and Ctrl+Shift+2 reaches it',
+    'its number is free at once: after k Ctrl+Shift+2 reaches no session; a new session takes 2 and Ctrl+Shift+2 reaches it',
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2, S3], stopped: [S4] });
       await pick(w.page, S2);
       assert.equal((await drawn(w.page)).find((row) => row.id === S2)?.slot, '2');
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       const parked = await under(w.page, S2, 'parked');
       assert.equal(parked.slot, '', 'no number');
@@ -556,7 +556,7 @@ test('F44: parking a session in the window', async (t) => {
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2], stopped: [S3] });
       await pick(w.page, S1);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       await under(w.page, S1, 'parked');
       const term1 = w.server.hub.list().find((info) => info.expectedSessionId === S1)?.id;
@@ -621,7 +621,7 @@ test('F44: parking a session in the window', async (t) => {
         async (t) => {
           const w = await world(t, chromium, { running: [S1, S2, S3] });
           await pick(w.page, S1);
-          await inOneTask(w.page, [KEY_W, ...presses, key]);
+          await inOneTask(w.page, [KEY_K, ...presses, key]);
           await under(w.page, S1, 'parked');
           await aRefresh(w); // the list that decides, and the next
           assert.equal(await selectedRow(w.page), S1, 'the selection stays');
@@ -669,7 +669,7 @@ test('F44: parking a session in the window', async (t) => {
   // it types chains from one session to the next.
   for (const working of [false, true]) {
     await t.test(
-      `words with a \`w\` typed into the list, fast and slow, over ${working ? 'working' : 'idle'} sessions: nothing ended, nothing parked`,
+      `words with a \`k\` typed into the list, fast and slow, over ${working ? 'working' : 'idle'} sessions: nothing ended, nothing parked`,
       async (t) => {
         const w = await world(t, chromium, { running: [S1, S2, S3] });
         if (working) {
@@ -698,7 +698,7 @@ test('F44: parking a session in the window', async (t) => {
             null,
           );
         for (const delay of [0, 150]) {
-          for (const typed of ['wow', 'would', 'now ', 'wow what a show ']) {
+          for (const typed of ['kick', 'knock', 'ok ', 'kook a kook ']) {
             const before = (await acts(w.page)).length;
             await pick(w.page, S1);
             await w.page.keyboard.type(typed, { delay });
@@ -729,7 +729,7 @@ test('F44: parking a session in the window', async (t) => {
   }
 
   await t.test(
-    'the run `w`, Enter over three idle rows ends and parks one row each time, the selection moving on',
+    'the run `k`, Enter over three idle rows ends and parks one row each time, the selection moving on',
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2, S3] });
       await pick(w.page, S1);
@@ -739,7 +739,7 @@ test('F44: parking a session in the window', async (t) => {
         [S3, null],
       ] as const) {
         assert.equal(await selectedRow(w.page), id);
-        await w.page.keyboard.press('w');
+        await w.page.keyboard.press('k');
         await w.page.waitForSelector('#end-dialog:not([hidden])', {
           state: 'attached',
           timeout: PAGE_WAIT_MS,
@@ -766,15 +766,15 @@ test('F44: parking a session in the window', async (t) => {
     },
   );
 
-  // Ruled on review 2: any other key between `w` and Enter sends the keyboard to Cancel.
+  // Ruled on review 2: any other key between `k` and Enter sends the keyboard to Cancel.
   await t.test(
-    '`w`, ↓, Enter and `w`, Backspace, Enter on an idle session, fast and slow: nothing ended, nothing parked, no program hung up',
+    '`k`, ↓, Enter and `k`, Backspace, Enter on an idle session, fast and slow: nothing ended, nothing parked, no program hung up',
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2, S3] });
       for (const delay of [0, 150]) {
         for (const between of ['ArrowDown', 'Backspace']) {
           await pick(w.page, S1);
-          for (const key of ['w', between, 'Enter']) {
+          for (const key of ['k', between, 'Enter']) {
             await w.page.keyboard.press(key);
             if (delay > 0) await sleep(delay);
           }
@@ -782,7 +782,7 @@ test('F44: parking a session in the window', async (t) => {
           assert.equal(
             await readPage(w.page, () => document.getElementById('end-dialog')?.hidden, null),
             true,
-            `w ${between} Enter (${delay} ms): the dialog closed`,
+            `k ${between} Enter (${delay} ms): the dialog closed`,
           );
         }
       }
@@ -794,7 +794,7 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'review 2: a session that asks with no detail (its live file `waiting` with no `waitingFor`): the dialog starts on Keep with the asking warning, and `w`, Enter parks it and keeps it running',
+    'review 2: a session that asks with no detail (its live file `waiting` with no `waitingFor`): the dialog starts on Keep with the asking warning, and `k`, Enter parks it and keeps it running',
     async (t) => {
       const w = await world(t, chromium, { running: [S1, S2] });
       const term = w.server.hub.list().find((info) => info.expectedSessionId === S1);
@@ -819,7 +819,7 @@ test('F44: parking a session in the window', async (t) => {
       );
       await sleep(500);
       await pick(w.page, S1);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await w.page.waitForSelector('#end-dialog:not([hidden])', {
         state: 'attached',
         timeout: PAGE_WAIT_MS,
@@ -848,17 +848,17 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'a held w with rows after the selected one parks one row and sends one act: its auto-repeats do nothing, also once the selection moved on',
+    'a held k with rows after the selected one parks one row and sends one act: its auto-repeats do nothing, also once the selection moved on',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2, S3, S4] });
       await pick(w.page, S1);
-      await w.page.keyboard.down('w');
+      await w.page.keyboard.down('k');
       await selectionIs(w.page, S2, 'moved on');
       for (let i = 0; i < 3; i++) {
-        await w.page.keyboard.down('w'); // an auto-repeat (`repeat` true)
+        await w.page.keyboard.down('k'); // an auto-repeat (`repeat` true)
         await sleep(150);
       }
-      await w.page.keyboard.up('w');
+      await w.page.keyboard.up('k');
       await aRefresh(w);
       assert.deepEqual(await acts(w.page), [{ kind: 'park', sessionId: S1 }], 'one act');
       assert.deepEqual((await idsIn(w.page, 'week')).slice(0, 3), [S2, S3, S4]);
@@ -867,7 +867,7 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'the guard: w then d at once on a row parks it and marks nothing done; d then w at once on a stopped row marks it done and parks nothing; one act each',
+    'the guard: k then d at once on a row parks it and marks nothing done; d then k at once on a stopped row marks it done and parks nothing; one act each',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2, S3] });
       // Both keys in one task, before any list can come (a real server answers in milliseconds).
@@ -889,14 +889,14 @@ test('F44: parking a session in the window', async (t) => {
         );
       };
       await pick(w.page, S1);
-      await both('w', 'd');
+      await both('k', 'd');
       await under(w.page, S1, 'parked');
       await sleep(300);
       assert.deepEqual(await acts(w.page), [{ kind: 'park', sessionId: S1 }]);
       assert.equal(w.d.deck.store.meta(S1)?.doneAtNs, null);
 
       await pick(w.page, S2);
-      await both('d', 'w');
+      await both('d', 'k');
       await untilDrawn(w.page, (rows) => !rows.some((row) => row.id === S2), 'S2 done, hidden');
       await sleep(300);
       assert.deepEqual((await acts(w.page)).slice(1), [{ kind: 'done', sessionId: S2 }]);
@@ -906,29 +906,29 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'the selection under Recent: w on a middle row selects the row after it, on the last the one before, on the only one none — the right side shows no session, later lists select nothing, ↓ starts from the first row and Ctrl+Tab goes back to the parked session',
+    'the selection under Recent: k on a middle row selects the row after it, on the last the one before, on the only one none — the right side shows no session, later lists select nothing, ↓ starts from the first row and Ctrl+Tab goes back to the parked session',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2, S3, S4] });
       assert.deepEqual(await idsIn(w.page, 'week'), [S1, S2, S3, S4]);
       await pick(w.page, S2);
       await watchScroll(w.page);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await selectionIs(w.page, S3, 'the row after it');
       await under(w.page, S2, 'parked');
       assert.equal(await zone(w.page), 'Focus: list');
 
       // The last row of its section: the one before it.
       await pick(w.page, S4);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await selectionIs(w.page, S3, 'the row before it');
       await under(w.page, S4, 'parked');
 
       // A run of w, each after the selection moved: one row each.
-      await w.page.keyboard.press('w'); // S3 → S1 (the one before it)
+      await w.page.keyboard.press('k'); // S3 → S1 (the one before it)
       await selectionIs(w.page, S1, 'after S3');
       await under(w.page, S3, 'parked');
       // The only row of Recent: none selected.
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await under(w.page, S1, 'parked');
       await selectionIs(w.page, null, 'none');
       assert.equal(await pane(w.page), 'none', 'the right side shows no session');
@@ -949,7 +949,7 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'two w in one tick park one row and un-park none; Undo with the selection still where w left it selects the session again, back in its section; Undo after the user moved the selection leaves it',
+    'two k in one tick park one row and un-park none; Undo with the selection still where k left it selects the session again, back in its section; Undo after the user moved the selection leaves it',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2, S3, S4] });
       await pick(w.page, S2);
@@ -957,7 +957,7 @@ test('F44: parking a session in the window', async (t) => {
         const list = document.getElementById('list') as HTMLElement;
         for (let i = 0; i < 2; i++) {
           list.dispatchEvent(
-            new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', bubbles: true }),
+            new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', bubbles: true }),
           );
         }
       });
@@ -976,7 +976,7 @@ test('F44: parking a session in the window', async (t) => {
       // Undo after the user moved the selection: it stays.
       await w.page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
       await pick(w.page, S2);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await selectionIs(w.page, S3, 'the row after it');
       await w.page.keyboard.press('ArrowDown');
       await selectionIs(w.page, S4, 'moved by the user');
@@ -990,12 +990,12 @@ test('F44: parking a session in the window', async (t) => {
       await w.page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
       for (const id of [S1, S3, S4]) {
         await pick(w.page, id);
-        await w.page.keyboard.press('w');
+        await w.page.keyboard.press('k');
         await under(w.page, id, 'parked');
       }
       await w.page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
       await pick(w.page, S2);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await selectionIs(w.page, null, 'none');
       await until(async () => (await toast(w.page)).undo, 'the Undo');
       await w.page.locator('#toast .toast-undo').click();
@@ -1006,13 +1006,13 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'a refused w (the store busy) moves nothing; after d on a parked session the Undo parks it again',
+    'a refused k (the store busy) moves nothing; after d on a parked session the Undo parks it again',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2, S3] });
       await pick(w.page, S2);
       const lock = holdWriteLock(t, w.d.deck.places.dbPath);
       await lock.held;
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await until(async () => /busy/.test(await keyMessage(w.page)), 'the busy line');
       assert.equal(await selectedRow(w.page), S2, 'nothing moved');
       lock.release();
@@ -1020,7 +1020,7 @@ test('F44: parking a session in the window', async (t) => {
       assert.deepEqual(await idsIn(w.page, 'week'), [S1, S2, S3]);
 
       // d on a parked session, then Undo: parked again.
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await under(w.page, S2, 'parked');
       await w.page.waitForSelector('#toast[hidden]', { state: 'attached', timeout: 15_000 });
       await pick(w.page, S2);
@@ -1038,7 +1038,7 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    "the list does not jump (Parked out of view): w on Open's top row selects the next one, a running row, with the keyboard in the list and no key reaching its terminal; no scroll event and the same scrollTop until after the toast and the next list, and the same for Undo; the header's Park scrolls to the row under Parked, its Unpark back under Open",
+    "the list does not jump (Parked out of view): k on Open's top row selects the next one, a running row, with the keyboard in the list and no key reaching its terminal; no scroll event and the same scrollTop until after the toast and the next list, and the same for Undo; the header's Park scrolls to the row under Parked, its Unpark back under Open",
     async (t) => {
       const running = [S1, S2, S3, S4, S5, S6, S7, S8];
       const w = await world(t, chromium, { running, stopped: [S9], height: 420 });
@@ -1046,7 +1046,7 @@ test('F44: parking a session in the window', async (t) => {
       await pick(w.page, S1);
       const before = await scroll(w.page);
       await watchScroll(w.page);
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       await selectionIs(w.page, S2, 'the next row of Open');
       await until(async () => (await toast(w.page)).text === PARKED_RUNNING, 'the toast');
@@ -1084,7 +1084,7 @@ test('F44: parking a session in the window', async (t) => {
   );
 
   await t.test(
-    'w on a row under Parked un-parks it — its middle, last and only row —: back under Open, still selected, its row scrolled into view, the keyboard in the list, no other row of Parked selected; w again parks that same session again (R-8); no second row of Parked was un-parked',
+    'k on a row under Parked un-parks it — its middle, last and only row —: back under Open, still selected, its row scrolled into view, the keyboard in the list, no other row of Parked selected; k again parks that same session again (R-8); no second row of Parked was un-parked',
     async (t) => {
       const running = [S1, S2, S3, S4, S5, S6, S7, S8];
       const w = await world(t, chromium, { running, height: 420 });
@@ -1110,7 +1110,7 @@ test('F44: parking a session in the window', async (t) => {
           const body = document.querySelector('#list .list-body') as HTMLElement;
           body.scrollTop = body.scrollHeight;
         });
-        await w.page.keyboard.press('w');
+        await w.page.keyboard.press('k');
         await under(w.page, id, 'open');
         assert.equal(await selectedRow(w.page), id, `${what}: still selected`);
         await until(() => inView(w.page, id), `${what}: scrolled into view under Open`);
@@ -1134,9 +1134,9 @@ test('F44: parking a session in the window', async (t) => {
           [S8, '8'],
         ],
       );
-      // R-8: w again on the same session parks it again, and moves the selection on in Open: S8,
+      // R-8: k again on the same session parks it again, and moves the selection on in Open: S8,
       // with its number 8, is Open's last row, so the one before it.
-      await w.page.keyboard.press('w');
+      await w.page.keyboard.press('k');
       await keepIt(w.page);
       await under(w.page, S8, 'parked');
       await selectionIs(w.page, S6, "Open's last row: the one before it");
@@ -1245,7 +1245,7 @@ test('F44: the selection after w, with the moment of the list held still', async
     async (t) => {
       const { page, w } = await scriptedWorld(t, chromium);
       await pick(page, S2);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       assert.equal(act['kind'], 'park');
       // An older list, the row still in its section: nothing moves.
@@ -1267,7 +1267,7 @@ test('F44: the selection after w, with the moment of the list held still', async
     async (t) => {
       const { page, w } = await scriptedWorld(t, chromium);
       await pick(page, S2);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       const views = w.sent.filter((message) => message['t'] === 'view').length;
       w.list(listOf([S1, S3], [S2]), { send: false }); // the answer to the next view
@@ -1285,7 +1285,7 @@ test('F44: the selection after w, with the moment of the list held still', async
     async (t) => {
       const { page, w } = await scriptedWorld(t, chromium);
       await pick(page, S2);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       await page.keyboard.press('ArrowUp');
       await selectionIs(page, S1, 'moved by the user');
@@ -1298,13 +1298,13 @@ test('F44: the selection after w, with the moment of the list held still', async
   );
 
   await t.test(
-    'w on the only row of its section: none selected, the next lists select nothing, ↓ starts from the first row',
+    'k on the only row of its section: none selected, the next lists select nothing, ↓ starts from the first row',
     async (t) => {
       const page = await newPage(t, chromium);
       const w = await editWorld(t, page, listOf([S1], [S2, S3]));
       await untilDrawn(page, (rows) => rows.length === 3, 'three rows');
       await pick(page, S1);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       w.list(listOf([], [S1, S2, S3]));
       await selectionIs(page, null, 'none');
@@ -1319,10 +1319,10 @@ test('F44: the selection after w, with the moment of the list held still', async
     },
   );
 
-  await t.test('a refused w moves nothing, and its line is the refusal', async (t) => {
+  await t.test('a refused k moves nothing, and its line is the refusal', async (t) => {
     const { page, w } = await scriptedWorld(t, chromium);
     await pick(page, S2);
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     const act = await w.act(1);
     w.answer(act, { ok: false, error: "skydeck's database is busy; try again" });
     await until(
@@ -1333,7 +1333,7 @@ test('F44: the selection after w, with the moment of the list held still', async
     await sleep(200);
     assert.equal(await selectedRow(page), S2);
     // A list later shows it parked by another window: nothing moves, w on it un-parks.
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     const second = await w.act(2);
     assert.equal(second['kind'], 'unpark');
   });
@@ -1414,21 +1414,21 @@ const kinds = (w: EditWorld): unknown[] => w.acts().map((one) => one['kind']);
 test('F44: the one guard, and the Undo that gives back what was there', async (t) => {
   const chromium = await browser(t);
 
-  await t.test('w answered, its list held: a second w on the session sends nothing', async (t) => {
+  await t.test('k answered, its list held: a second k on the session sends nothing', async (t) => {
     const { page, w } = await scriptedWorld(t, chromium);
     await pick(page, S2);
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     const act = await w.act(1);
     w.holdViews(true);
     w.answer(act, { ok: true });
     await until(async () => (await toast(page)).text === PARKED, 'the toast');
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     await sleep(300);
     assert.deepEqual(kinds(w), ['park']);
   });
 
   await t.test(
-    'w answered, its list held: d on the session sends nothing, and opens no end dialog on one the window can end',
+    'k answered, its list held: d on the session sends nothing, and opens no end dialog on one the window can end',
     async (t) => {
       const { page, w } = await scripted(
         t,
@@ -1439,7 +1439,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
         2,
       );
       await pick(page, S2);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       await until(() => enderShown(page), 'the dialog "Park"');
       await page.keyboard.press('ArrowRight'); // Park, keep it running
       await page.keyboard.press('Enter');
@@ -1454,7 +1454,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
     },
   );
 
-  await t.test('d answered, its list held: w on the session sends nothing', async (t) => {
+  await t.test('d answered, its list held: k on the session sends nothing', async (t) => {
     const { page, w } = await scriptedWorld(t, chromium);
     await pick(page, S2);
     await page.keyboard.press('d');
@@ -1463,7 +1463,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
     w.holdViews(true);
     w.answer(act, { ok: true });
     await until(async () => (await toast(page)).text !== '', 'the toast');
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     await sleep(300);
     assert.deepEqual(kinds(w), ['done']);
   });
@@ -1471,11 +1471,11 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
   for (const [button, opener, keys, kind] of [
     ['Mark done, keep it running', 'd', ['Enter'], 'done'],
     ['End session and mark done', 'd', ['ArrowLeft', 'Enter'], 'end-session'],
-    ['Park, keep it running', 'w', ['ArrowRight', 'Enter'], 'park'],
-    ['End session and park', 'w', ['Enter'], 'end-session'],
+    ['Park, keep it running', 'k', ['ArrowRight', 'Enter'], 'park'],
+    ['End session and park', 'k', ['Enter'], 'end-session'],
   ] as [string, string, string[], string][]) {
     await t.test(
-      `the end dialog's ${button}, answered, its list held: w and d on the session send nothing, and no dialog opens again`,
+      `the end dialog's ${button}, answered, its list held: k and d on the session send nothing, and no dialog opens again`,
       async (t) => {
         const { page, w } = await scripted(
           t,
@@ -1493,7 +1493,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
         w.answer(act, { ok: true, ...(kind === 'end-session' ? { ended: false } : {}) });
         await until(async () => (await toast(page)).undo, 'the toast');
         await toZone(page, 'list');
-        await page.keyboard.press('w');
+        await page.keyboard.press('k');
         await page.keyboard.press('d');
         await sleep(300);
         assert.equal(await enderShown(page), false, 'no dialog again');
@@ -1510,7 +1510,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
       3,
     );
     await pick(page, S2);
-    await page.keyboard.press('w');
+    await page.keyboard.press('k');
     const act = await w.act(1);
     w.list(listRows({ week: [row(S1), row(S3)], parked: [row(S2, PARKED_FIELDS)] }));
     w.answer(act, { ok: true });
@@ -1567,7 +1567,7 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
         2,
       );
       await pick(page, S2);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       w.list(
         listRows({ open: [row(S4, running)], parked: [row(S2, { ...running, ...PARKED_FIELDS })] }),
@@ -1598,16 +1598,16 @@ test('F44: the one guard, and the Undo that gives back what was there', async (t
 test('F44: the list that decides moves nothing once the user moved, wherever to', async (t) => {
   const chromium = await browser(t);
 
-  for (const first of ['w', 'd'] as const) {
+  for (const first of ['k', 'd'] as const) {
     await t.test(
       `${first} then Enter on a stopped row (its resume not answered), then d: the selection stays with it and no act names the next row`,
       async (t) => {
         const before =
-          first === 'w'
+          first === 'k'
             ? listRows({ week: [row(S1), row(S2), row(S3)] })
             : listRows({ parked: [S1, S2, S3].map((id) => row(id, PARKED_FIELDS)) });
         const after =
-          first === 'w'
+          first === 'k'
             ? listRows({ week: [row(S2), row(S3)], parked: [row(S1, PARKED_FIELDS)] })
             : listRows({ parked: [S2, S3].map((id) => row(id, PARKED_FIELDS)) });
         const { page, w } = await scripted(t, chromium, before, 3);
@@ -1639,7 +1639,7 @@ test('F44: the list that decides moves nothing once the user moved, wherever to'
       const { page, w } = await scriptedWorld(t, chromium);
       await pick(page, S2);
       w.holdViews(true);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       await page.keyboard.press('Control+Shift+N');
       await until(async () => (await pane(page)) === 'new', 'the form');
@@ -1676,7 +1676,7 @@ test('F44: the list that decides moves nothing once the user moved, wherever to'
       const { page, w } = await scriptedWorld(t, chromium);
       await pick(page, S2);
       w.holdViews(true);
-      await page.keyboard.press('w');
+      await page.keyboard.press('k');
       const act = await w.act(1);
       await open(page);
       await until(() => shown(page), `${what} shown`);

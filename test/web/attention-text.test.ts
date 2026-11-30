@@ -310,7 +310,7 @@ describe('the mark unread (S2 12.4): its line, the act and the words of `u` and 
       assert.deepEqual(unreadAct({ attention: attention({ reason }) }), {
         kind: 'read',
         label: 'Read',
-        tip: 'mark it read (u)',
+        tip: 'mark it read (e)',
       });
     }
   });
@@ -319,7 +319,7 @@ describe('the mark unread (S2 12.4): its line, the act and the words of `u` and 
     const unread = {
       kind: 'unread',
       label: 'Unread',
-      tip: 'mark it unread: it needs you until you come back to it (u)',
+      tip: 'mark it unread: it needs you until you come back to it (e)',
     };
     assert.deepEqual(unreadAct({ attention: null }), unread);
     assert.deepEqual(unreadAct({ attention: attention({ reason: 'asks' }) }), unread);

@@ -1,8 +1,8 @@
-// The mark unread on the page (S2 12.4, 12.5, 12.9; E1 of its brief): `u` in the list and the
+// The mark unread on the page (S2 12.4, 12.5, 12.9; E1 of its brief): `e` in the list and the
 // header's `Unread` / `Read` on the selected session — a session with no mark is marked unread
-// (its row's bar and line `marked unread · <age>`, counted in the title bar), `u` again marks it
+// (its row's bar and line `marked unread · <age>`, counted in the title bar), `e` again marks it
 // read, a session that asks or one marked done is not changed and the toast says why, a row of a
-// session not started yet neither; a held `u` acts once; the toast says what was done; the key help
+// session not started yet neither; a held `e` acts once; the toast says what was done; the key help
 // holds its line. Against a real test server (real keepers running the stand-in), and for the row
 // of a session not started yet against a scripted stand-in (`editWorld`). The page decides no
 // rule: which rows are unread, and every refusal, are the server's.
@@ -156,7 +156,7 @@ async function toast(page: Page): Promise<{ text: string; undo: boolean }> {
 /** Waits until the toast says `text` (with no Undo). */
 async function toastSays(page: Page, text: string): Promise<void> {
   await until(async () => (await toast(page)).text === text, `the toast says ${text}`);
-  assert.equal((await toast(page)).undo, false, 'no Undo: u again is its undo');
+  assert.equal((await toast(page)).undo, false, 'no Undo: e again is its undo');
 }
 
 async function acts(page: Page): Promise<{ kind: string; sessionId: string | null }[]> {
@@ -215,7 +215,7 @@ async function untilRow(
 test('the mark unread in the window (S2 12.4)', async (t) => {
   const chromium = await browser(t);
 
-  await t.test('the key help (Ctrl+Shift+H) holds the line for u', async (t) => {
+  await t.test('the key help (Ctrl+Shift+H) holds the line for e', async (t) => {
     const w = await world(t, chromium, { stopped: [S1] });
     await pick(w.page, S1);
     await w.page.keyboard.press('Control+Shift+H');
@@ -224,33 +224,33 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
         (await shownText(w.page, '#help')).includes(
           'unread: the session needs you again until you come back to it (select it again, or type into it); on one marked unread, finished or ended, mark it read',
         ),
-      'the help names u',
+      'the help names e',
     );
     assert.deepEqual(w.problems, []);
   });
 
   await t.test(
-    'u marks the selected session unread: its bar, its bold title and `marked unread · <age>`, counted; the toast; the header says Read; u again marks it read; the header does both; the selection stays',
+    'e marks the selected session unread: its bar, its bold title and `marked unread · <age>`, counted; the toast; the header says Read; e again marks it read; the header does both; the selection stays',
     async (t) => {
       const w = await world(t, chromium, { stopped: [S1, S2] });
       await pick(w.page, S1);
       assert.deepEqual(await headerUnread(w.page), {
         text: 'Unread',
-        tip: 'mark it unread: it needs you until you come back to it (u)',
+        tip: 'mark it unread: it needs you until you come back to it (e)',
       });
 
-      await w.page.keyboard.press('u');
+      await w.page.keyboard.press('e');
       const marked = await untilRow(w.page, S1, (row) => row.attention === 'unread', 'marked');
       assert.match(marked.state, /^marked unread · \d+s$/);
       assert.equal(marked.bold, true);
       await toastSays(w.page, MARKED);
       await until(async () => (await needYou(w.page)) === '1 needs you', 'counted');
       await until(async () => (await headerUnread(w.page)).text === 'Read', 'the header: Read');
-      assert.equal((await headerUnread(w.page)).tip, 'mark it read (u)');
+      assert.equal((await headerUnread(w.page)).tip, 'mark it read (e)');
       assert.equal(await selectedRow(w.page), S1, 'the selection stays');
       assert.equal(await w.page.title(), '(1) skydeck');
 
-      await w.page.keyboard.press('u');
+      await w.page.keyboard.press('e');
       await untilRow(w.page, S1, (row) => row.attention === null, 'read');
       await toastSays(w.page, READ);
       await until(async () => (await needYou(w.page)) === '', 'no longer counted');
@@ -276,13 +276,13 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
     },
   );
 
-  await t.test('a held u acts once', async (t) => {
+  await t.test('a held e acts once', async (t) => {
     const w = await world(t, chromium, { stopped: [S1] });
     await pick(w.page, S1);
-    await w.page.keyboard.down('u');
-    await w.page.keyboard.down('u'); // an auto-repeat
-    await w.page.keyboard.down('u');
-    await w.page.keyboard.up('u');
+    await w.page.keyboard.down('e');
+    await w.page.keyboard.down('e'); // an auto-repeat
+    await w.page.keyboard.down('e');
+    await w.page.keyboard.up('e');
     await untilRow(w.page, S1, (row) => row.attention === 'unread', 'marked');
     await sleep(300);
     assert.deepEqual(await acts(w.page), [{ kind: 'unread', sessionId: S1 }], 'one act');
@@ -290,7 +290,7 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
   });
 
   await t.test(
-    'u on a finished session marks it read; on one that asks nothing changes and the toast says why',
+    'e on a finished session marks it read; on one that asks nothing changes and the toast says why',
     async (t) => {
       const w = await world(t, chromium, { running: [S1], stopped: [S2] });
       const term = w.server.hub.list().find((info) => info.expectedSessionId === S1)?.id;
@@ -303,7 +303,7 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
       await untilRow(w.page, S1, (row) => row.attention === 'asks', 'S1 asks');
       await clickRow(w.page, S1);
       await toZone(w.page, 'list');
-      await w.page.keyboard.press('u');
+      await w.page.keyboard.press('e');
       await toastSays(w.page, 'it asks something: it needs you until it is answered');
       assert.equal((await headerUnread(w.page)).text, 'Unread');
       assert.equal((await drawnRow(w.page, S1)).attention, 'asks', 'nothing changed');
@@ -311,11 +311,11 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
       await pick(w.page, S2);
       say('/idle');
       await untilRow(w.page, S1, (row) => row.attention === 'finished', 'S1 finished');
-      // Back on it with the keyboard and at once `u`, before its hold of 1.5 s reads it.
+      // Back on it with the keyboard and at once `e`, before its hold of 1.5 s reads it.
       await w.page.keyboard.press('ArrowUp');
       await until(async () => (await selectedRow(w.page)) === S1, 'S1 selected');
       await until(async () => (await headerUnread(w.page)).text === 'Read', 'Read on finished');
-      await w.page.keyboard.press('u');
+      await w.page.keyboard.press('e');
       await untilRow(w.page, S1, (row) => row.attention === null, 'read');
       await toastSays(w.page, READ);
       assert.deepEqual(
@@ -325,14 +325,14 @@ test('the mark unread in the window (S2 12.4)', async (t) => {
     },
   );
 
-  await t.test('u on a session marked done changes nothing, and the toast says why', async (t) => {
+  await t.test('e on a session marked done changes nothing, and the toast says why', async (t) => {
     const w = await world(t, chromium, { stopped: [S1, S2] });
     assert.equal((await w.api.act({ kind: 'done', sessionId: S1 })).ok, true);
     await pick(w.page, S2);
     await w.page.keyboard.press('a'); // done sessions shown
     await drawnRow(w.page, S1);
     await pick(w.page, S1);
-    await w.page.keyboard.press('u');
+    await w.page.keyboard.press('e');
     await toastSays(w.page, 'it is marked done: a done session needs nothing');
     assert.equal((await drawnRow(w.page, S1)).attention, null);
   });
@@ -355,14 +355,14 @@ test('the mark unread on the row of a session not started yet: the server says w
   const w = await editWorld(t, page, list);
   await drawnRow(page, S3);
   await pick(page, S3);
-  await page.keyboard.press('u');
+  await page.keyboard.press('e');
   const act = await w.act(1);
   assert.deepEqual([act['kind'], act['sessionId']], ['unread', S3]);
   w.answer(act, { ok: false, error: 'this session has not started yet; mark it once it runs' });
   await toastSays(page, 'this session has not started yet; mark it once it runs');
 });
 
-test('u again at once is its undo: the answered act counts until the next list; one act at a time', async (t) => {
+test('e again at once is its undo: the answered act counts until the next list; one act at a time', async (t) => {
   const chromium = await browser(t);
   const page = await newPage(t, chromium);
   const listWith = (attention: Record<string, unknown> | null): Record<string, unknown> => {
@@ -376,20 +376,20 @@ test('u again at once is its undo: the answered act counts until the next list; 
   const w = await editWorld(t, page, listWith(null));
   await drawnRow(page, S1);
   await pick(page, S1);
-  await page.keyboard.press('u');
+  await page.keyboard.press('e');
   const first = await w.act(1);
   assert.equal(first['kind'], 'unread');
-  await page.keyboard.press('u'); // while the first waits: nothing
+  await page.keyboard.press('e'); // while the first waits: nothing
   await sleep(200);
   assert.equal(w.acts().length, 1, 'one act at a time');
 
   w.answer(first, { ok: true });
   await toastSays(page, MARKED);
-  // No list yet: the header and `u` go by the answer.
+  // No list yet: the header and `e` go by the answer.
   await until(async () => (await headerUnread(page)).text === 'Read', 'Read at the answer');
-  await page.keyboard.press('u');
+  await page.keyboard.press('e');
   const second = await w.act(2);
-  assert.equal(second['kind'], 'read', 'u again undoes it');
+  assert.equal(second['kind'], 'read', 'e again undoes it');
   w.answer(second, { ok: true });
   await toastSays(page, READ);
   await until(async () => (await headerUnread(page)).text === 'Unread', 'Unread at the answer');
@@ -398,7 +398,7 @@ test('u again at once is its undo: the answered act counts until the next list; 
   w.list(listWith({ reason: 'unread', detail: null, sinceNs: '1794474000000000000' }));
   await untilRow(page, S1, (row) => row.attention === 'unread', 'the list shows it');
   assert.equal((await headerUnread(page)).text, 'Read');
-  await page.keyboard.press('u');
+  await page.keyboard.press('e');
   const third = await w.act(3);
   assert.equal(third['kind'], 'read');
 });

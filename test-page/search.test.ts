@@ -1444,13 +1444,13 @@ test('search and stacks in the list', async (t) => {
         await page.keyboard.press('Tab');
         assert.equal(await focused(), want);
       }
-      // Enter on the switch turns it on; `a` and `j` act on no list row while it has the keyboard.
+      // Enter on the switch turns it on; `a` and ↓ act on no list row while it has the keyboard.
       await page.keyboard.press('Enter');
       await untilShowDone(page, true, false);
       await untilRows(page, [S1, S2], 'Enter on the switch');
       const views = (await sentViews(page)).length;
       await page.keyboard.press('a');
-      await page.keyboard.press('j');
+      await page.keyboard.press('ArrowDown');
       await sleep(300);
       assert.equal((await sentViews(page)).length, views, 'no list key acted');
       assert.equal(await focused(), 'switch');
@@ -1718,15 +1718,11 @@ test('search and stacks in the list', async (t) => {
       assert.equal(await captionOf(page, 'week', 'ORB-1').getAttribute('title'), 'open the group');
       assert.equal(await page.locator(`#list [data-id="${S1}"]`).count(), 0, 'its first not drawn');
 
-      // ↓ ↑, j k: the row after the caption, and back to the caption.
+      // ↓ ↑: the row after the caption, and back to the caption.
       await page.keyboard.press('ArrowDown');
       await untilShape(page, [CLOSED('ORB-1'), `*${S4}`], '↓ from the caption');
       await page.keyboard.press('ArrowUp');
       await untilShape(page, [`*${CLOSED('ORB-1')}`, S4], '↑ to the caption');
-      await page.keyboard.press('j');
-      await untilShape(page, [CLOSED('ORB-1'), `*${S4}`], 'j from the caption');
-      await page.keyboard.press('k');
-      await untilShape(page, [`*${CLOSED('ORB-1')}`, S4], 'k to the caption');
 
       // → opens it and selects the first session.
       await page.keyboard.press('ArrowRight');
@@ -1798,12 +1794,12 @@ test('search and stacks in the list', async (t) => {
         ['ArrowDown', CLOSED('ORB-2')], // the closed caption is a stop
         ['ArrowDown', S6], // its rows are none
         ['ArrowUp', CLOSED('ORB-2')],
-        ['k', S3],
-        ['k', S2],
-        ['k', S1], // over the open caption
-        ['j', S2],
+        ['ArrowUp', S3],
+        ['ArrowUp', S2],
+        ['ArrowUp', S1], // over the open caption
+        ['ArrowDown', S2],
         ['End', S6],
-        ['k', CLOSED('ORB-2')],
+        ['ArrowUp', CLOSED('ORB-2')],
         ['Home', S1],
       ] as const) {
         await page.keyboard.press(key);
@@ -2069,7 +2065,7 @@ test('search and stacks in the list', async (t) => {
   );
 
   await t.test(
-    "right after ←, before the list that draws the card closed (ruled 2), ↓ and j select the line AFTER the card and ↑ and k the line before it — never the list's first line: the still-open card counts as its caption, its rows as none",
+    "right after ←, before the list that draws the card closed (ruled 2), ↓ selects the line AFTER the card and ↑ the line before it — never the list's first line: the still-open card counts as its caption, its rows as none",
     async (t) => {
       const rows: ScriptedRow[] = [
         { id: S5, group: null, title: 'five' },
@@ -2094,8 +2090,6 @@ test('search and stacks in the list', async (t) => {
       for (const [key, to] of [
         ['ArrowDown', S4],
         ['ArrowUp', S6],
-        ['j', S4],
-        ['k', S6],
       ] as const) {
         await page.locator(`#list [data-id="${S2}"]`).click();
         await untilSelected(page, S2);
@@ -2115,7 +2109,7 @@ test('search and stacks in the list', async (t) => {
   );
 
   await t.test(
-    "right after →, Enter or a click on the selected caption, before the list that draws the block open (review 2's mirror of ruled 2): ↓ and j select the line AFTER the caption, ↑ and k the line BEFORE it — never the list's first line",
+    "right after →, Enter or a click on the selected caption, before the list that draws the block open (review 2's mirror of ruled 2): ↓ selects the line AFTER the caption, ↑ the line BEFORE it — never the list's first line",
     async (t) => {
       const rows: ScriptedRow[] = [
         { id: S5, group: null, title: 'five' },
@@ -2141,9 +2135,7 @@ test('search and stacks in the list', async (t) => {
       for (const opener of ['ArrowRight', 'Enter', 'click'] as const) {
         for (const [move, to] of [
           ['ArrowDown', S4],
-          ['j', S4],
           ['ArrowUp', S6],
-          ['k', S6],
         ] as const) {
           await page.locator(`#list [data-id="${S2}"]`).click();
           await untilSelected(page, S2);
