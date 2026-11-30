@@ -4,7 +4,8 @@
  */
 
 import { CLAUDE_CHILD_VARIABLES } from '../claude/terminal.ts';
-import type { Env } from '../platform/types.ts';
+import { isNsText } from '../platform/time.ts';
+import type { Env, Ns } from '../platform/types.ts';
 
 /** The launcher's handoff file (design 7.6): its own business, never a program's. */
 const HANDOFF = 'SKYDECK_HANDOFF';
@@ -15,6 +16,12 @@ const COMPILE_CACHE = 'NODE_COMPILE_CACHE';
 const CORE_SOFT = 'SKYDECK_CORE_SOFT';
 /** The directory `skydeck window` ran in, passed to `serve` (A29). */
 const ENV_ORIGIN = 'SKYDECK_ENV_ORIGIN';
+/**
+ * When the environment was taken, in decimal ns (S2 16.5): set by the window's server on the
+ * environment it gives the updater of "Update now", which hands that same environment on to the
+ * server it starts. Every other start of a server takes a fresh environment, without it.
+ */
+const ENV_AT = 'SKYDECK_ENV_AT';
 
 /** S2 7.4: the variables that say which terminal or multiplexer a process runs in. */
 const TERMINAL_VARIABLES: readonly string[] = [
@@ -87,14 +94,16 @@ function takeOut(env: Record<string, string>, name: string): string | undefined 
 
 /**
  * S2 5.2: the server's own environment without SKYDECK_HANDOFF, without NODE_COMPILE_CACHE when it
- * equals SKYDECK_LAUNCHER_CACHE, without the marker; SKYDECK_CORE_SOFT and SKYDECK_ENV_ORIGIN
- * (A29) taken out and returned. Each is null when absent or unusable: a core limit that is not
- * decimal bytes or `unlimited`, an origin that is not an absolute path.
+ * equals SKYDECK_LAUNCHER_CACHE, without the marker; SKYDECK_CORE_SOFT, SKYDECK_ENV_ORIGIN (A29)
+ * and SKYDECK_ENV_AT (16.5) taken out and returned. Each is null when absent or unusable: a core
+ * limit that is not decimal bytes or `unlimited`, an origin that is not an absolute path, a time
+ * that is not decimal ns as `server.json` holds one (`isNsText`).
  */
 export function serverEnvironment(env: Env): {
   env: Record<string, string>;
   coreSoft: string | null;
   origin: string | null;
+  takenAt: string | null;
 } {
   // fromEntries defines own properties: a variable named __proto__ stays a variable.
   const result: Record<string, string> = Object.fromEntries(
@@ -103,11 +112,34 @@ export function serverEnvironment(env: Env): {
   dropLauncherVariables(result);
   const coreSoft = takeOut(result, CORE_SOFT);
   const origin = takeOut(result, ENV_ORIGIN);
+  const takenAt = takeOut(result, ENV_AT);
   return {
     env: result,
     coreSoft: coreSoft !== undefined && CORE_LIMIT.test(coreSoft) ? coreSoft : null,
     origin: origin !== undefined && origin.startsWith('/') ? origin : null,
+    takenAt: isNsText(takenAt) ? takenAt : null,
   };
+}
+
+/**
+ * S2 16.5: the time the server's environment was taken: the carried time (serverEnvironment's
+ * `takenAt`) when there is one and it is not later than the server's start, else the start.
+ */
+export function environmentTakenAt(carried: string | null, startedNs: Ns): Ns {
+  if (carried === null) return startedNs;
+  const carriedNs = BigInt(carried);
+  return carriedNs <= startedNs ? carriedNs : startedNs;
+}
+
+/**
+ * S2 16.5: the environment the server gives the updater of "Update now": its own, plus the time
+ * it was taken, which the server the updater starts records as its own (`environmentTakenAt`).
+ */
+export function updaterEnvironment(
+  serverEnv: Readonly<Record<string, string>>,
+  takenAtNs: string,
+): Record<string, string> {
+  return { ...serverEnv, [ENV_AT]: takenAtNs };
 }
 
 function isTerminalVariable(name: string): boolean {
@@ -159,6 +191,7 @@ function cleanedEnvironment(
   dropLauncherVariables(env);
   delete env[CORE_SOFT];
   delete env[ENV_ORIGIN];
+  delete env[ENV_AT];
   if (env[EDITOR_ASKPASS_MARKER] !== undefined) {
     // The editor's askpass script runs "$VSCODE_GIT_ASKPASS_NODE" "$VSCODE_GIT_ASKPASS_MAIN",
     // which go below; left alone it would answer git with empty credentials.

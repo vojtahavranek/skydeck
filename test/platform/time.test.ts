@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  isNsText,
   isoFromNs,
   NS_PER_DAY,
   NS_PER_MINUTE,
@@ -70,5 +71,33 @@ describe('time', () => {
 
   test('nsFromIso and isoFromNs round-trip', () => {
     assert.equal(nsFromIso(isoFromNs(T0)), T0);
+  });
+
+  test('isNsText takes decimal ns text up to int64', () => {
+    for (const text of ['0', '1', String(T0), '9223372036854775807']) {
+      assert.equal(isNsText(text), true, text);
+    }
+  });
+
+  test('isNsText refuses a sign, a leading zero, a fraction, spaces, more than int64, a non-string', () => {
+    for (const value of [
+      '',
+      '01',
+      '-1',
+      '+1',
+      '1.5',
+      ' 5',
+      '5 ',
+      '5\n',
+      '1e3',
+      '1'.repeat(20),
+      '9223372036854775808',
+      5,
+      5n,
+      null,
+      undefined,
+    ]) {
+      assert.equal(isNsText(value), false, String(value));
+    }
   });
 });

@@ -4,7 +4,7 @@
 // the server at the socket may be of another build.
 import { isSessionId } from '../claude/session-id.ts';
 import { SkydeckError } from '../platform/errors.ts';
-import { MAX_TIMER_MS } from '../platform/time.ts';
+import { isNsText, MAX_TIMER_MS } from '../platform/time.ts';
 import type { Clock, Net } from '../platform/types.ts';
 import { isNonce } from './auth.ts';
 import type {
@@ -95,7 +95,6 @@ const BODY_LIMIT = 64 * 1024;
 /** Failures of a request on which nothing reached the server: no socket, refused, its queue full. */
 const NOTHING_SENT: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOENT', 'EAGAIN', 'EACCES']);
 const TOKEN_ID = /^[0-9a-f]{32}$/;
-const NS_TEXT = /^(0|[1-9][0-9]*)$/;
 const TOKEN_STATES: ReadonlySet<string> = new Set([
   'waiting',
   'used',
@@ -533,10 +532,6 @@ function isText(value: unknown): value is string {
 
 function isWhole(value: unknown, min: number): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
-}
-
-function isNsText(value: unknown): value is string {
-  return typeof value === 'string' && NS_TEXT.test(value);
 }
 
 function isTextOrNull(value: unknown): value is string | null {

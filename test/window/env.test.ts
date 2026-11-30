@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { CLAUDE_CHILD_VARIABLES } from '../../src/claude/terminal.ts';
-import { programEnvironment, serverEnvironment, shellEnvironment } from '../../src/window/env.ts';
+import {
+  environmentTakenAt,
+  programEnvironment,
+  serverEnvironment,
+  shellEnvironment,
+  updaterEnvironment,
+} from '../../src/window/env.ts';
 
 const CWD = '/home/me/projects/app';
 const LINK = '/run/user/1000/skydeck-0a1b2c3d/interop';
@@ -134,6 +140,55 @@ test('serverEnvironment removes a SKYDECK_ENV_ORIGIN that is not an absolute pat
   }
 });
 
+test('serverEnvironment takes SKYDECK_ENV_AT out and returns it (S2 16.5)', () => {
+  const result = serverEnvironment({ HOME: '/h', SKYDECK_ENV_AT: '1762988000123456789' });
+  assert.equal(result.takenAt, '1762988000123456789');
+  assert.deepEqual(result.env, { HOME: '/h' });
+});
+
+test('serverEnvironment gives takenAt null when SKYDECK_ENV_AT is absent', () => {
+  assert.equal(serverEnvironment({ HOME: '/h' }).takenAt, null);
+});
+
+test('serverEnvironment removes a SKYDECK_ENV_AT that is not decimal ns up to int64, and gives null', () => {
+  for (const value of [
+    '',
+    'abc',
+    '-1',
+    '1.5',
+    '01',
+    ' 5',
+    '5\n',
+    '1'.repeat(20),
+    '9223372036854775808',
+  ]) {
+    const result = serverEnvironment({ HOME: '/h', SKYDECK_ENV_AT: value });
+    assert.equal(result.takenAt, null, JSON.stringify(value));
+    assert.deepEqual(result.env, { HOME: '/h' }, JSON.stringify(value));
+  }
+});
+
+test('environmentTakenAt: the carried time when it is not later than the start, else the start', () => {
+  const start = 1_762_988_000_000_000_000n;
+  assert.equal(
+    environmentTakenAt(String(start - 7_200_000_000_000n), start),
+    start - 7_200_000_000_000n,
+  );
+  assert.equal(environmentTakenAt(String(start), start), start);
+  assert.equal(environmentTakenAt(String(start + 1n), start), start);
+  assert.equal(environmentTakenAt(null, start), start);
+});
+
+test('updaterEnvironment adds SKYDECK_ENV_AT and nothing else, and does not change its argument', () => {
+  const input = Object.freeze({ HOME: '/h', PATH: '/usr/bin' });
+  assert.deepEqual(updaterEnvironment(input, '1762988000123456789'), {
+    HOME: '/h',
+    PATH: '/usr/bin',
+    SKYDECK_ENV_AT: '1762988000123456789',
+  });
+  assert.deepEqual(input, { HOME: '/h', PATH: '/usr/bin' });
+});
+
 test('serverEnvironment leaves CLAUDECODE in place (serve refuses on it; S2 5.2)', () => {
   assert.deepEqual(serverEnvironment({ CLAUDECODE: '1' }).env, { CLAUDECODE: '1' });
 });
@@ -144,6 +199,7 @@ test('serverEnvironment does not change its argument', () => {
     SKYDECK_HANDOFF: '/tmp/x',
     SKYDECK_CORE_SOFT: '0',
     SKYDECK_ENV_ORIGIN: '/d',
+    SKYDECK_ENV_AT: '1',
   });
   serverEnvironment(input);
   assert.deepEqual(input, {
@@ -151,6 +207,7 @@ test('serverEnvironment does not change its argument', () => {
     SKYDECK_HANDOFF: '/tmp/x',
     SKYDECK_CORE_SOFT: '0',
     SKYDECK_ENV_ORIGIN: '/d',
+    SKYDECK_ENV_AT: '1',
   });
 });
 
@@ -192,6 +249,7 @@ const SKYDECK_NAMES = [
   'SKYDECK_LAUNCHER_CACHE',
   'SKYDECK_CORE_SOFT',
   'SKYDECK_ENV_ORIGIN',
+  'SKYDECK_ENV_AT',
 ];
 
 function program(
@@ -386,6 +444,7 @@ test("programEnvironment over serverEnvironment gives a program none of the laun
     SKYDECK_LAUNCHER_CACHE: '/c',
     SKYDECK_CORE_SOFT: 'unlimited',
     SKYDECK_ENV_ORIGIN: '/home/me',
+    SKYDECK_ENV_AT: '1762988000123456789',
     CLAUDECODE: '1',
     CLAUDE_CODE_ENTRYPOINT: 'cli',
     WEZTERM_PANE: '3',

@@ -11,6 +11,7 @@ import { isAbsolute, join } from 'node:path';
 
 import { SkydeckError } from '../platform/errors.ts';
 import { runtimeDirByRule, storeId } from '../platform/paths.ts';
+import { isNsText } from '../platform/time.ts';
 import type { RuntimeRule } from '../platform/paths.ts';
 import type { Files, Platform, Proc } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -411,14 +412,6 @@ export interface ServerJson {
   checkout: string;
   startedAt: NsText;
   envOrigin: { dir: string; atNs: NsText };
-}
-
-/** A time in ns as decimal text that fits int64 (the messages' NsText). */
-const NS_TEXT = /^(?:0|[1-9][0-9]{0,18})$/;
-const INT64_MAX = 9_223_372_036_854_775_807n;
-
-function isNsText(value: unknown): value is string {
-  return typeof value === 'string' && NS_TEXT.test(value) && BigInt(value) <= INT64_MAX;
 }
 
 function isWhole(value: unknown, min: number, max = Number.MAX_SAFE_INTEGER): value is number {
