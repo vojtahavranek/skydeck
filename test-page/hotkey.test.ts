@@ -16,6 +16,7 @@ import { browser, newPage } from './helpers/browser.ts';
 import {
   clickRow,
   editWorld,
+  keyMessage,
   readPage,
   scriptedList,
   showsText,
@@ -259,7 +260,11 @@ async function blur(page: Page): Promise<void> {
   assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 }
 
-/** Where the buttons of issue #228 lie (the key bar's own move with `Focus: …` aside). */
+/**
+ * Where the buttons of issue #228 lie. Narrowed to them on purpose: compared over every shown
+ * button, the key bar's `+ New` moved by about 14 px in one run, since the key bar's `Focus: list`
+ * and `Focus: terminal` differ in width — a move of the zone's words, not of an underline.
+ */
 const rects = (buttons: Shown[]): Record<string, Shown['rect']> =>
   Object.fromEntries(
     buttons
@@ -415,7 +420,7 @@ test('issue #228: the key of a button, underlined in its label while the list ha
   await t.test(
     'the header shows none while the list does not show the selected row (a filter hides it), its keys answering `no session selected`; Carry over keeps its own; back once the filter is cleared',
     async (t) => {
-      const { page } = await world(t, chromium);
+      const { page, w } = await world(t, chromium);
       await clickRow(page, NEW);
       await toZone(page, 'list');
       await underlines(page, PLAIN, true, 'before');
@@ -436,6 +441,14 @@ test('issue #228: the key of a button, underlined in its label while the list ha
         'the selected row hidden: Carry over only',
       );
       assert.equal(await page.locator('#cards .header-done').isVisible(), true, 'the header stays');
+      // `k`, the key Park's underline would offer, acts on no hidden selection.
+      await page.keyboard.press('k');
+      await until(
+        async () => (await keyMessage(page)) === 'no session selected',
+        'k: the key bar says why',
+      );
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.deepEqual(w.acts(), [], 'k sends nothing');
       await page.keyboard.press('Escape'); // clears the filter
       await until(
         async () => (await page.locator(`#list [data-id="${NEW}"]`).count()) === 1,

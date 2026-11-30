@@ -1060,7 +1060,9 @@ header:
 With no session selected, a key says `no session selected`. While the list has the keyboard
 (`Focus: list`, no dialog open, not in the filter), the key's letter is underlined in the label of
 its button in the header — the N of `Note`, the d of `Undone`, the k of `Park`, the e of `Unread`
-— and in `Carry over` (the C); with the keyboard in the terminal no letter is.
+— and in `Carry over` (the C); with the keyboard in the terminal no letter is. The header's
+letters also need the list to show the selected session: while a filter hides it, its keys say
+`no session selected` and its header shows no underline (`Carry over` keeps its C).
 
 **The header** has four lines, the same height for every session and every window width; each
 is one line, cut with an ellipsis when it is long:
