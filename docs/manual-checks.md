@@ -3848,19 +3848,27 @@ card `DRG-1` with `drag-2` and `drag-3`, numbered 1 2 3.
 2. **A click stays a click.** Click `drag-2` once: it is selected and its terminal has the keyboard,
    as before. Double-click `drag-1`: its terminal shows. Click the card's caption: the card closes;
    again: it opens.
-3. **A row inside its group, and out of it.** Drag `drag-3` above `drag-2` inside the card: the line
-   is inside the card, and after the drop `drag-3` is the card's first row. Drag `drag-2` above the
-   card: the whole card is dimmed while you drag, and after the drop the card moves whole.
-4. **A caption, closed.** Close the card (click its caption) and drag the caption below `drag-1`:
-   the closed card moves there, the caption stays selected.
-5. **Esc and a blur.** Start dragging `drag-1` from the terminal zone (a session's terminal has the
-   keyboard), press Esc while you hold the button: the line goes, nothing moves, the keyboard is
-   back in that terminal and Claude Code got no Esc (its prompt is as it was). Start another drag
-   and Alt+Tab to another program: back in the window nothing moved.
+3. **A row inside its group, and out of it.** The card is now the first under Open, `drag-1` below
+   it. Drag `drag-3` above `drag-2` inside the card: the line is inside the card, and after the drop
+   `drag-3` is the card's first row. Drag `drag-2` below `drag-1`: the whole card is dimmed while
+   you drag, and after the drop the card stands below `drag-1`, whole (`drag-1` 1, the card's rows
+   2 and 3).
+4. **A caption, closed.** Click `drag-1` (so that the card holds no selection), close the card
+   (click its caption) and drag the caption above `drag-1`: the closed card moves to the top, the
+   caption stays selected, and `drag-1` has the number 3.
+5. **Esc and a blur.** Click `drag-1` (its terminal shows and has the keyboard), then start
+   dragging `drag-1` up, and press Esc while you hold the button: the line goes, nothing moves, the
+   keyboard is back in that terminal and Claude Code got no Esc (its prompt is as it was). Start
+   another drag, and while you hold the button Alt+Tab to another program and let go there. Come
+   back to the window: nothing moved. Then, in `drag-1`'s terminal, send `Count slowly from 1 to
+   100, one number per line.` and press Esc while it answers: Claude Code stops (the Esc reaches
+   it).
 6. **The edge.** Make the window low enough for the list to scroll; drag a row to the list's bottom
    edge and hold: the list scrolls down, faster nearer the edge; at the top edge it scrolls up.
-7. **A pen** (if you have one). Do step 1 with the pen. Expected: the same; write down whether the
-   pen dragged the row or scrolled the list instead.
+   Press Esc before you let go (nothing moves), and make the window as high as before.
+7. **A pen** (if you have one). With the pen, drag the closed card's caption (the top line of
+   Open) below `drag-1`. Expected: the same as with the mouse (the card moves below `drag-1`); write
+   down whether the pen dragged it or scrolled the list instead.
 8. **Touch** (if a touch screen is at hand). Swipe up over the rows with a finger. Expected: the
    list scrolls; no line shows, nothing moves.
 

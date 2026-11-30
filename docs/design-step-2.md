@@ -4811,7 +4811,9 @@ for a caption). The line stands only between Open's units (a row, or a whole car
 of a group over its own card, between that card's rows; over another card it snaps to that card's
 nearer edge; outside Open (the other sections, anything outside the list) there is none, and a
 release there sends nothing. Under a filter, a chip or a typed search no line is drawn, and a
-release in Open sends the act, whose answer is the filter line. The list scrolls while the pointer
+release in Open sends the act naming the session's own place (`before`: the session itself, so
+that a filter cleared within the round trip moves nothing), whose answer is the filter line. The
+list scrolls while the pointer
 is held within 28 px of its top or bottom (1 to 14 px a frame, faster the nearer the edge).
 
 The release sends `reorder-to` (8.2.3): the session and the session it lands before (or that it
@@ -4828,14 +4830,19 @@ already is changes nothing and says nothing; a drop while a key move waits for i
 nothing.
 
 Esc during a drag, the window losing focus, a dialog shown and the dragged row going away (its
-session ended, or left Open) end it with nothing moved. That Esc does nothing else (it clears no
+session ended, or left Open) end it with nothing moved, and the line, the dim and the grabbing
+cursor go at once. A drag whose release went to another window ends when the window has the focus
+again; a drag that ends without its own release (that, a lost capture, a cancel) lets no click of
+the mouse act until the next press, so a late release on the pressed row is no click. A press of
+another pointer (a touch, a second device) during a drag leaves the drag on. That Esc does nothing else (it clears no
 filter and reaches no terminal), and it is swallowed with its repeats until it is released, also
 after the drag is over. A drag that ends with nothing sent gives the keyboard back to the zone it
 was in at the press (a press on a row moves it to the list): the list, or the terminal side used
 last; a field of the list or of a card that had it ends at its zone's usual holder (a small,
 named limit). After a drop the dragged session is selected (a dropped closed group's caption; an
 open group's first row), the list keeps the keyboard, and the row stays dimmed until the list of
-the new order arrives, which scrolls it into view (no other scroll meanwhile); a refusal undims it
+the new order arrives, which scrolls it into view (no scroll to it meanwhile; another selection
+made meanwhile, by an arrow key, scrolls as always); a refusal undims it
 at once and brings the selected row into view. The keyboard stays the full way: nothing is
 possible only with the mouse.
 

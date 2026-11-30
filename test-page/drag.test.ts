@@ -233,6 +233,26 @@ async function dimmed(page: Page): Promise<string[]> {
   );
 }
 
+/** Where the line belongs for a pointer at `y` over single rows as drawn now: the gap before the
+ *  first row whose middle is below `y` (the first row's top; past the last, its bottom), and that
+ *  row's id (null past the last). */
+async function gapAt(page: Page, y: number): Promise<{ y: number; before: string | null }> {
+  return page.evaluate((y) => {
+    const rows = [...document.querySelectorAll<HTMLElement>('#list .list-row')].map((one) => ({
+      id: one.dataset['id'] ?? '',
+      box: one.getBoundingClientRect(),
+    }));
+    const at = rows.findIndex((one) => (one.box.top + one.box.bottom) / 2 > y);
+    const after = rows[at];
+    const before = at === -1 ? rows.at(-1) : rows[at - 1];
+    if (after === undefined) return { y: before?.box.bottom ?? 0, before: null };
+    return {
+      y: before === undefined ? after.box.top : (before.box.bottom + after.box.top) / 2,
+      before: after.id,
+    };
+  }, y);
+}
+
 /** The session ids of the list's rows, top to bottom. */
 async function drawnOrder(page: Page): Promise<string[]> {
   return page.evaluate(() =>
@@ -410,6 +430,71 @@ test('S2 12.9: dragging a session of Open', async (t) => {
     },
   );
 
+  await t.test(
+    'a running row dropped (one with a terminal): selected, and the list keeps the keyboard',
+    async (t) => {
+      const rows = [{ id: A, term: TERM_A }, { id: B, term: TERM_B }, { id: C }];
+      const { page, w } = await world(t, chromium, dragList(rows));
+      await clickRow(page, C);
+      await toZone(page, 'list');
+      await dragAndDrop(
+        page,
+        at(await boxOf(page, rowSel(B))),
+        at(await boxOf(page, rowSel(A)), 3),
+      );
+      w.answer(await w.act(1), { ok: true });
+      assert.deepEqual(actsFrom(w, 0), [
+        { kind: 'reorder-to', sessionId: B, within: 'open', before: A },
+      ]);
+      await until(async () => (await selectedRow(page)) === B, 'B selected');
+      await settle(page);
+      assert.equal(await zone(page), 'Focus: list', 'no terminal takes the keyboard');
+      assert.notEqual(await active(page), 'in #terminal');
+    },
+  );
+
+  await t.test(
+    'a press with the right or the middle button and a move: no line, no act',
+    async (t) => {
+      const { page, w } = await world(t, chromium, dragList(FOUR));
+      for (const button of ['right', 'middle'] as const) {
+        const from = at(await boxOf(page, rowSel(C)));
+        const to = at(await boxOf(page, rowSel(A)), 3);
+        await page.mouse.move(from.x, from.y);
+        await page.mouse.down({ button });
+        await page.mouse.move(to.x, to.y, { steps: 6 });
+        assert.equal((await line(page)).shown, false, button);
+        assert.deepEqual(await dimmed(page), [], button);
+        await page.mouse.up({ button });
+        await page.keyboard.press('Escape'); // a context menu, if one opened
+      }
+      await settle(page);
+      assert.deepEqual(w.acts(), []);
+    },
+  );
+
+  await t.test('a press of another pointer during a drag leaves the drag on', async (t) => {
+    const { page, w } = await world(t, chromium, dragList(FOUR));
+    await dragTo(page, at(await boxOf(page, rowSel(C))), at(await boxOf(page, rowSel(A)), 3));
+    await page.evaluate(() => {
+      const body = document.querySelector('#list .list-body') as HTMLElement;
+      body.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          pointerId: 77,
+          pointerType: 'touch',
+          isPrimary: true,
+          bubbles: true,
+        }),
+      );
+    });
+    assert.equal((await line(page)).shown, true, 'the line stays');
+    await page.mouse.up();
+    await w.act(1);
+    assert.deepEqual(actsFrom(w, 0), [
+      { kind: 'reorder-to', sessionId: C, within: 'open', before: A },
+    ]);
+  });
+
   await t.test("the line snaps at another card's nearer edge", async (t) => {
     const { page } = await world(t, chromium, dragList(GROUPED));
     const a = await boxOf(page, rowSel(A));
@@ -485,7 +570,7 @@ test('S2 12.9: dragging a session of Open', async (t) => {
       );
       const sent = await w.act(1);
       assert.deepEqual(actsFrom(w, 0), [
-        { kind: 'reorder-to', sessionId: C, within: 'open', before: null },
+        { kind: 'reorder-to', sessionId: C, within: 'open', before: C },
       ]);
       const filterLine =
         'clear the filter first: sessions move only while no filter or chip is set';
@@ -510,7 +595,7 @@ test('S2 12.9: dragging a session of Open', async (t) => {
       await chipped.page.mouse.up();
       await chipped.w.act(1);
       assert.deepEqual(actsFrom(chipped.w, 0), [
-        { kind: 'reorder-to', sessionId: C, within: 'open', before: null },
+        { kind: 'reorder-to', sessionId: C, within: 'open', before: C },
       ]);
     },
   );
@@ -521,8 +606,18 @@ test('S2 12.9: dragging a session of Open', async (t) => {
       const { page, w } = await world(t, chromium, dragList(FOUR));
       const c = await boxOf(page, rowSel(C));
       await dragTo(page, at(await boxOf(page, rowSel(A))), at(c, 3));
-      w.list(dragList([{ id: A }, { id: B }, { id: D }, { id: C }]));
+      const was = await line(page);
+      assert.ok(Math.abs(was.y - (await gapAt(page, at(c, 3).y)).y) <= 2, 'the line before C');
+      // C and D trade places, and B runs now (a row of two lines): the rows move under the pointer.
+      w.list(dragList([{ id: A }, { id: B, term: TERM_B }, { id: D }, { id: C }]));
       await until(async () => (await drawnOrder(page))[2] === D, 'C and D traded places');
+      const now = await gapAt(page, at(c, 3).y);
+      assert.equal(now.before, D);
+      assert.ok(Math.abs(now.y - was.y) > 4, `the rows moved under the pointer: ${now.y} ${was.y}`);
+      await until(
+        async () => Math.abs((await line(page)).y - now.y) <= 2,
+        'the line placed again after the render, before the release',
+      );
       await page.mouse.up();
       await w.act(1);
       assert.deepEqual(actsFrom(w, 0), [
@@ -563,6 +658,13 @@ test('S2 12.9: dragging a session of Open', async (t) => {
       await page.keyboard.press('Escape');
       assert.equal((await line(page)).shown, false);
       assert.deepEqual(await dimmed(page), []);
+      assert.equal(
+        await page.evaluate(
+          () => (document.querySelector('#list .list-body') as HTMLElement).dataset['dragging'],
+        ),
+        undefined,
+        'no grabbing cursor once the drag ended',
+      );
       await page.mouse.up();
       await settle(page);
       assert.deepEqual(w.acts(), []);
@@ -844,20 +946,53 @@ test('S2 12.9: dragging a session of Open', async (t) => {
   );
 
   await t.test(
-    'a window blur in the middle of a drag: no line; the release on the pressed row sends and selects nothing',
+    'a window blur in the middle of a drag: no line; a release over another place sends nothing, one on the pressed row selects nothing',
     async (t) => {
-      const { page, w } = await world(t, chromium, dragList(FOUR));
+      for (const onPressed of [false, true]) {
+        const { page, w } = await world(t, chromium, dragList(FOUR));
+        await clickRow(page, A);
+        const c = at(await boxOf(page, rowSel(C)));
+        const target = at(await boxOf(page, rowSel(A)), 3);
+        await dragTo(page, c, target);
+        await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+        assert.equal((await line(page)).shown, false);
+        if (onPressed) await page.mouse.move(c.x, c.y, { steps: 3 });
+        else await page.mouse.move(target.x, target.y + 1, { steps: 2 }); // still before A
+        await page.mouse.up();
+        await settle(page);
+        assert.deepEqual(w.acts(), [], `released on the pressed row: ${onPressed}`);
+        assert.equal(await selectedRow(page), A, `released on the pressed row: ${onPressed}`);
+        assert.equal(await zone(page), 'Focus: list');
+      }
+    },
+  );
+
+  await t.test(
+    'a release that went to another window: once the window has the focus again a new Esc reaches the terminal, once; the late release is no click',
+    async (t) => {
+      const rows = [{ id: A, term: TERM_A }, { id: B }, { id: C }];
+      const { page, w } = await world(t, chromium, dragList(rows));
       await clickRow(page, A);
-      const c = at(await boxOf(page, rowSel(C)));
-      await dragTo(page, c, at(await boxOf(page, rowSel(A)), 3));
+      await toZone(page, 'terminal');
+      const from = w.sent.length;
+      await dragTo(page, at(await boxOf(page, rowSel(C))), at(await boxOf(page, rowSel(A)), 3));
+      // The window loses the focus; the release goes to another window (none comes here).
       await page.evaluate(() => window.dispatchEvent(new Event('blur')));
-      assert.equal((await line(page)).shown, false);
-      await page.mouse.move(c.x, c.y, { steps: 3 });
+      await until(async () => (await active(page)) === 'in #terminal', 'the terminal has it again');
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await page.keyboard.press('Escape');
+      await until(async () => inputs(w, from).length > 0, 'the Esc reaches the terminal');
+      await settle(page);
+      assert.deepEqual(
+        inputs(w, from).map((one) => one['data']),
+        ['\x1b'],
+      );
+      // The button, still down here, comes up over the pressed row: no click, no act.
+      await page.mouse.move(at(await boxOf(page, rowSel(C))).x, at(await boxOf(page, rowSel(C))).y);
       await page.mouse.up();
       await settle(page);
       assert.deepEqual(w.acts(), []);
-      assert.equal(await selectedRow(page), A, 'the release click on C selected nothing');
-      assert.equal(await zone(page), 'Focus: list');
+      assert.equal(await selectedRow(page), A);
     },
   );
 
@@ -938,24 +1073,27 @@ test('S2 12.9: dragging a session of Open', async (t) => {
       });
       const target = await boxOf(page, rowSel(ids[4] as string));
       await dragTo(page, at(await boxOf(page, rowSel(ids[0] as string))), at(target, 3));
-      assert.equal((await line(page)).shown, true);
-      await page.mouse.wheel(0, 84);
+      const was = await line(page);
+      assert.equal(was.shown, true);
+      await page.mouse.wheel(0, 50);
       await until(async () => (await bodyTop(page)) > 0, 'the list scrolled');
-      // The row now under the pointer (its upper half): the place the line names.
-      const under = await page.evaluate((y) => {
-        for (const one of document.querySelectorAll<HTMLElement>('#list [data-id]')) {
-          const box = one.getBoundingClientRect();
-          if (box.top <= y && y < box.bottom) return one.dataset['id'] ?? '';
-        }
-        return '';
-      }, target.y + 3);
-      assert.notEqual(under, ids[4]);
+      // Before the release: the line at the gap the scrolled content puts under the pointer.
+      const now = await gapAt(page, target.y + 3);
+      assert.ok(
+        Math.abs(now.y - was.y) > 4,
+        `the content moved under the pointer: ${now.y} ${was.y}`,
+      );
+      await until(
+        async () => Math.abs((await line(page)).y - now.y) <= 2,
+        'the line placed again after the scroll',
+      );
+      assert.notEqual(now.before, ids[4]);
       await page.mouse.up();
       const sent = await w.act(1);
       assert.equal(
         sent['before'],
-        under,
-        'the drop names the row under the pointer after the scroll',
+        now.before,
+        'the drop names the place under the pointer after the scroll',
       );
     },
   );
@@ -1159,6 +1297,8 @@ test('S2 12.9: dragging a session of Open', async (t) => {
         at(await boxOf(page, rowSel(S1)), 3),
       );
       await until(async () => (await drawnOrder(page))[0] === S2, 'S2 drawn first');
+      assert.equal(await selectedRow(page), S2);
+      assert.equal(await zone(page), 'Focus: list', 'the list keeps the keyboard after a drop');
       await page.keyboard.press('Control+Shift+1');
       await until(async () => (await selectedRow(page)) === S2, 'Ctrl+Shift+1 reaches S2');
       await page.keyboard.press('Control+Shift+2');

@@ -984,8 +984,8 @@ effect.
   one marked done that you let keep running, and with its ended terminal still on screen; a row
   under Recent or Earlier never shows a number, and Ctrl+Shift+1…9 never go to an ended session.
   A session you park gives its number up at once too, whether it goes on running or you end it
-  as you park it ("Parked" below). **A session of Open can also be dragged with the mouse** (or a
-  pen): press it and move; a line shows where it will land and the session is dimmed; let go there.
+  as you park it ("Parked" below). **A session of Open can also be dragged with the mouse**: press
+  it and move; a line shows where it will land and the session is dimmed; let go there.
   A group moves whole by its caption (its name line), open or closed; a session of a group dropped
   inside its group moves among its sessions, and dropped anywhere else takes its whole group with
   it. Over another group the line jumps to that group's nearer edge, and the list scrolls while you

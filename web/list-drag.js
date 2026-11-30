@@ -15,7 +15,8 @@
 // makes, and the list forgets the click that began a sequence (`began`), so that a quick press
 // after it is no double click. Esc during a drag, the window losing focus, a dialog shown and the
 // dragged thing gone end it with nothing moved; the Esc does nothing else and is swallowed with its
-// repeats until its release, so that none reaches a terminal. A drag that ends with nothing sent
+// repeats until its release, so that none reaches a terminal. A drag whose release went elsewhere
+// (another window) ends when the window has the focus again. A drag that ends with nothing sent
 // gives the keyboard back to the zone it was in at the press (a row's press moved it to the list).
 // Held near the body's top or bottom edge, a drag scrolls the list (`edgeStep`, each frame).
 // After a drop the dragged thing is selected with the list zone (no terminal takes the keyboard)
@@ -82,6 +83,12 @@ export function createListDrag(body, root, deps) {
   let marked = [];
   /** The click of a drag's release is swallowed until the task after it. */
   let swallow = false;
+  /** A drag that ended without its own release (a lost capture, a cancel, the window's focus back)
+   *  swallows the clicks of the mouse until the next press: a late release on the pressed row is
+   *  no click. A click made by a key (`detail` 0) passes. */
+  let swallowToPress = false;
+  /** The session id the drop sent, and the group of a dropped caption, while it settles. */
+  let dropped = /** @type {{ sessionId: string, group: string | null } | null} */ (null);
   /** An Esc that ended a drag is held: its repeats are swallowed until its keyup or a blur. */
   let escHeld = false;
   /** The edge scroll's next frame. @type {number | null} */
@@ -144,6 +151,7 @@ export function createListDrag(body, root, deps) {
     pointer = -1;
     subject = null;
     place = null;
+    dropped = null;
     hideLine();
     mark([]);
     delete body.dataset['dragging'];
@@ -160,6 +168,7 @@ export function createListDrag(body, root, deps) {
     place = null;
     hideLine();
     mark([]);
+    delete body.dataset['dragging'];
     stopEdge();
     deps.keyboardTo(keyboardWas);
   };
@@ -226,12 +235,18 @@ export function createListDrag(body, root, deps) {
       deps.keyboardTo(keyboardWas);
       return;
     }
-    // Under a filter the server says its line: a place it refuses whatever it is.
+    // Under a filter the server says its line. The place sent is the session's own, so that a
+    // filter cleared within the round trip moves nothing.
     const sent = filtering
-      ? { sessionId: found.sessionId, within: /** @type {const} */ ('open'), before: null }
+      ? {
+          sessionId: found.sessionId,
+          within: /** @type {const} */ ('open'),
+          before: found.sessionId,
+        }
       : { sessionId: found.sessionId, within: found.within, before: found.before };
     phase = 'waiting'; // before the selection, so that its render does not scroll
     place = found;
+    dropped = { sessionId: found.sessionId, group: what.kind === 'caption' ? what.group : null };
     mark(deps.dimmed(what, found));
     deps.select(what, found);
     void deps.reorderTo(sent).then((ok) => {
@@ -250,7 +265,12 @@ export function createListDrag(body, root, deps) {
   addEventListener(
     'pointerdown',
     (event) => {
+      const busy = phase === 'pressed' || phase === 'dragging' || phase === 'dead';
+      if (busy && event.pointerId !== pointer) {
+        return; // another pointer (a touch, a second device): the drag goes on
+      }
       swallow = false;
+      swallowToPress = false;
       if (phase === 'dead' || phase === 'dragging') {
         reset(); // a drag that never saw its release (the window lost the pointer)
       }
@@ -341,7 +361,18 @@ export function createListDrag(body, root, deps) {
     true,
   );
 
-  /** A real cancel or a lost capture: the browser sends no click; reset at once. */
+  /** A drag that ends without its release: reset at once, the keyboard back (when it was still
+   *  dragging), the mouse's clicks swallowed until the next press. */
+  const endWithout = () => {
+    const wasDragging = phase === 'dragging';
+    reset();
+    swallowToPress = true;
+    if (wasDragging) {
+      deps.keyboardTo(keyboardWas);
+    }
+  };
+
+  /** A cancel or a lost capture. */
   const lost = (/** @type {PointerEvent} */ event) => {
     if (event.pointerId !== pointer) {
       return;
@@ -349,11 +380,7 @@ export function createListDrag(body, root, deps) {
     if (phase === 'pressed') {
       reset();
     } else if (phase === 'dragging' || phase === 'dead') {
-      const wasDragging = phase === 'dragging';
-      reset();
-      if (wasDragging) {
-        deps.keyboardTo(keyboardWas);
-      }
+      endWithout();
     }
   };
   addEventListener('pointercancel', lost, true);
@@ -395,12 +422,19 @@ export function createListDrag(body, root, deps) {
       reset();
     }
   });
+  // The focus back: a drag that never saw its release (it went to another window) is over, so
+  // that no later Esc is taken for the drag's.
+  addEventListener('focus', () => {
+    if (phase === 'dragging' || phase === 'dead') {
+      endWithout();
+    }
+  });
 
   for (const type of ['click', 'dblclick']) {
     addEventListener(
       type,
       (event) => {
-        if (swallow) {
+        if (swallow || (swallowToPress && event instanceof MouseEvent && event.detail > 0)) {
           event.preventDefault();
           event.stopImmediatePropagation();
         }
@@ -436,7 +470,8 @@ export function createListDrag(body, root, deps) {
         mark(deps.dimmed(subject, place));
       }
     },
-    /** Whether a drop waits for its answer or for the list of its new order. */
-    settling: () => phase === 'waiting' || phase === 'answered',
+    /** While a drop waits for its answer or for the list of its new order: the session id it sent
+     *  and the group of a dropped caption; null otherwise. */
+    settling: () => (phase === 'waiting' || phase === 'answered' ? dropped : null),
   };
 }

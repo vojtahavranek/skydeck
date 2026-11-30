@@ -1178,10 +1178,15 @@ export function createList(root, hooks) {
 
     // The selected line is scrolled into view when the selection changed and when it moved to
     // another section (a resume brings it to Open); never for a move inside its section, so that a
-    // list that arrives does not pull the list back from where the user scrolled it. Nor while a
-    // drop settles (S2 12.9): it would bring the dropped line in at its old place; `follow` scrolls
-    // to it in the list of the new order (a refusal: the drag's `refused`).
-    if (selectedLine !== null && (moved || sectionNow !== selectedSection) && !drag.settling()) {
+    // list that arrives does not pull the list back from where the user scrolled it. Nor for the
+    // dropped thing while its drop settles (S2 12.9): it would bring it in at its old place;
+    // `follow` scrolls to it in the list of the new order (a refusal: the drag's `refused`).
+    const settling = drag.settling();
+    const isDropped =
+      settling !== null &&
+      (selectedId === settling.sessionId ||
+        (caption?.section === 'open' && caption.group === settling.group));
+    if (selectedLine !== null && (moved || sectionNow !== selectedSection) && !isDropped) {
       /** @type {HTMLElement} */ (selectedLine).scrollIntoView({ block: 'nearest' });
     }
     selectedSection = sectionNow;
