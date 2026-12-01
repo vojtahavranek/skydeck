@@ -2,7 +2,7 @@
 // real unix socket in a runtime directory of mode 0o700; the clock is the test platform's fake.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { linkSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { linkSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createConnection, createServer } from 'node:net';
 import { join } from 'node:path';
@@ -190,13 +190,17 @@ function raw(
   });
 }
 
-/** Every regular file under `root` with its bytes (sockets and directories left out). */
+/**
+ * Every regular file under `root` with its bytes (sockets and directories left out). Symbolic
+ * links are left out too: the sandbox links the machine's own programs, which skydeck does not
+ * write.
+ */
 function filesUnder(root: string): Map<string, Buffer> {
   const found = new Map<string, Buffer>();
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
-      const info = statSync(path, { throwIfNoEntry: false });
+      const info = lstatSync(path, { throwIfNoEntry: false });
       if (info?.isDirectory() === true) {
         walk(path);
       } else if (info?.isFile() === true) {
