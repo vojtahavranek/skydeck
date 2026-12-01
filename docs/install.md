@@ -3038,7 +3038,7 @@ yourself)`. Then it undoes the install, in this order:
 
 1. **Settings.** When the settings file is still exactly what install wrote, and the backup install
    made still exists and holds no hook entry of skydeck's, the file is replaced by that backup
-   (`restored ... from ...`). After a yes to `Replace it?` there are two backups: when nobody
+   (`restored ... from ...`). After a yes to `Replace it?` there can be two backups: when nobody
    changed the file since, the one that comes back is the first install's (the file as it was before
    skydeck), not the one the replace named, which holds skydeck's older entry and is never restored.
    Otherwise (you or Claude Code changed the file since) it removes only the two hook entries that
