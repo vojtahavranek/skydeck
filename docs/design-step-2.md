@@ -643,6 +643,42 @@ gives its commands variables of its own that no restart would bring: one line sa
 server, a hung one, one of another checkout or build, one still starting, or one that does not
 know the route, nothing is compared and no line is added.
 
+Inside the window (`SKYDECK_WINDOW` set, 7.4, whatever `CLAUDECODE` is: a session's Claude Code
+sets it again for its commands) the command's own environment IS the copy, so the side compared is
+a **fresh login shell** that `doctor` starts once, only after the server answered the route
+(15.5, 16.3; `src/cli/fresh-shell.ts`): `Platform.loginShell`, only bash, zsh or fish by its base
+name, as `<shell> -i -l -c '<command>'`, from a small base environment (`HOME`, `USER`,
+`LOGNAME`, `SHELL`, `TERM=xterm-256color`, a fixed `PATH` of the six system directories from
+`/usr/local/sbin` to `/bin`, and `LANG`, `LC_*` and an absolute `XDG_RUNTIME_DIR` of the
+command's own), never the copy; stdin `/dev/null`, stderr dropped, a session of its own, a limit
+of 10 seconds at which its whole process group is killed. The command prints, through `/bin/sh` and
+`/usr/bin/env` by absolute path, the environment NUL-separated between two random markers; only
+what stands between them is read (a startup file may print lines of its own), and only from a
+shell that ended by itself, in time, with exit 0. A variable whose value is still the base's, and
+the base `PATH`'s entries, do not count as the shell's: what is compared is what the startup files
+set or changed. The line then starts `a fresh shell has …` and names the way to apply as `open a
+new terminal and run skydeck window --restart`. A shell that is not bash, zsh or fish (or none
+known) is not started, one that does not finish, fails or prints no markers gives one line that
+says so; none is compared. The limits:
+
+- it only speaks when a command is run (`doctor`, or `skydeck window` in a terminal, 5.1):
+  nothing compares in the background, on a timer or in the server;
+- a variable set on purpose in one terminal (a virtual environment, `direnv`) shows as one the
+  copy lacks;
+- the fresh shell starts from the small base, so what a terminal program gives its shells (and
+  what a startup file takes from them) is not seen there;
+- a startup file that stops at a prompt reads the end of input and goes on, or the shell does not
+  finish in time: the names, or the line that it did not finish;
+- a startup file that hands over to another shell (`exec zsh` at the end of a bash profile) ends
+  without printing: the line says "printed no environment" and names that case;
+- where `/bin/sh` is dash, a variable whose name is not an identifier (an exported bash function,
+  a name with a dot) is not handed on, so it is not seen in the fresh shell: a missed difference,
+  never a false one;
+- a window shell (7.10) opened before the marker existed has none: it is a login shell that read
+  the startup files over the copy, so `doctor` there compares as in a terminal and names what they
+  add; a Claude Code session of the window started before the marker existed gets the "from
+  inside Claude Code" line.
+
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it
 names is not alive by design 5.5's rule; so a second server of the same installation — another
@@ -6405,7 +6441,7 @@ are problems.
 | Check | `problem` when |
 |---|---|
 | python3 | `python3` is not found or is older than 3.9 (`info` instead when the window has never been used: no `window_secret`). A second line: `/usr/bin/python3`, through which the launcher sets the server's core limit (2), is missing or not executable. |
-| server | never: `info` says whether a server runs (`GET /status` on `server.sock`), its pid, checkout, build, uptime, pages and terminals, and where its environment came from (5.2), or, while its `GET /status` says `starting`, `the window's server (pid <n>) is starting, from <checkout>, build <build>; run skydeck doctor again once it has started` (ruled by the plan owner, follow-up "server-findable"); `problem` when it runs another build of this checkout (`run skydeck window --restart`), runs from another checkout, is alive but does not answer, answers `GET /ping` but not `GET /status`, or is starting and did not finish within the 5 seconds of the ping wait — it has not written `server.json`, or wrote it late in the wait and has not answered in what was left (5.2: its `window_server` lock names it; `the window's server (pid <n>) is starting and did not finish within 5 s (it holds the window_server lock and has not answered yet); see <stateDir>/server.log; skydeck window --restart stops it`; ruled by the plan owner, follow-up "server-findable"). From issue #234 one more `info` line follows the server's while its `GET /status` names a startup file of the login shell newer than the environment (`envChanged`, 5.2): `<file> changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`; none when it names none, while the server is starting and when no server runs (there is no copy to compare with). It follows neither `window.envHint` nor the bar's ×: it is a fact the user asked for. From issue #235 one more `info` line follows those, in a terminal of the user's own and only when the server is of this checkout and build, has started and answers `POST /env-digest` (8.3): `this terminal has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it` (`1 variable` for one; the first 12 names, then `, and <n> more`; each name sanitised), none when there is no difference (5.2, "What doctor compares"); in a command of Claude Code (`CLAUDECODE` set, no `SKYDECK_WINDOW`) instead `the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal`; when the request or anything else of the comparison fails, `the environment was not compared: <why>` (the client's words, or the error's kind, never its text). No such line with no server, a hung one, another build or checkout, one still starting, or one that does not know the route. All `info`: the exit code does not change. |
+| server | never: `info` says whether a server runs (`GET /status` on `server.sock`), its pid, checkout, build, uptime, pages and terminals, and where its environment came from (5.2), or, while its `GET /status` says `starting`, `the window's server (pid <n>) is starting, from <checkout>, build <build>; run skydeck doctor again once it has started` (ruled by the plan owner, follow-up "server-findable"); `problem` when it runs another build of this checkout (`run skydeck window --restart`), runs from another checkout, is alive but does not answer, answers `GET /ping` but not `GET /status`, or is starting and did not finish within the 5 seconds of the ping wait — it has not written `server.json`, or wrote it late in the wait and has not answered in what was left (5.2: its `window_server` lock names it; `the window's server (pid <n>) is starting and did not finish within 5 s (it holds the window_server lock and has not answered yet); see <stateDir>/server.log; skydeck window --restart stops it`; ruled by the plan owner, follow-up "server-findable"). From issue #234 one more `info` line follows the server's while its `GET /status` names a startup file of the login shell newer than the environment (`envChanged`, 5.2): `<file> changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`; none when it names none, while the server is starting and when no server runs (there is no copy to compare with). It follows neither `window.envHint` nor the bar's ×: it is a fact the user asked for. From issue #235 one more `info` line follows those, in a terminal of the user's own and only when the server is of this checkout and build, has started and answers `POST /env-digest` (8.3): `this terminal has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it` (`1 variable` for one; the first 12 names, then `, and <n> more`; each name sanitised), none when there is no difference (5.2, "What doctor compares"); in a command of Claude Code (`CLAUDECODE` set, no `SKYDECK_WINDOW`) instead `the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal`; when the request or anything else of the comparison fails, `the environment was not compared: <why>` (the client's words, or the error's kind, never its text). Inside the window (`SKYDECK_WINDOW` set, whatever `CLAUDECODE` is) the side compared is a fresh login shell `doctor` starts once (5.2, 15.5; only once the server answered the route), and the line reads `a fresh shell has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: open a new terminal and run skydeck window --restart, then restart the sessions that need it`; when that shell gives nothing to compare, one of: `the login shell is <path>, not bash, zsh or fish: skydeck doctor does not start it, so the environment was not compared; run skydeck doctor in a terminal of your own to compare that terminal`; `the account's login shell is not known, so the environment was not compared; …` (the same end); `a fresh login shell (<path>) <what>, so the environment was not compared: a shell startup file may stop halfway; run skydeck doctor in a terminal of your own to compare that terminal`, `<what>` one of `did not finish within 10 s and was stopped`, `ended with a failure (exit <n>)`, `ended with a failure (ended by a signal)`, `could not be started (<code>)` and `printed no environment` (for that one the middle reads `a shell startup file may stop halfway or hand over to another shell`). No such line, and no shell started, with no server, a hung one, another build or checkout, one still starting, or one that does not know the route. All `info`: the exit code does not change; `doctor` inside the window can take up to 10 seconds longer, and runs the user's startup files once more. |
 | port | something that is not this installation's server answers on `127.0.0.1:<window.port>`: `/proc/net/tcp` or `tcp6` lists a listener on that port and no server of this installation is alive: one that answers `GET /ping` holds it, and while one is alive but does not answer, or cannot be judged, the port is most likely its own (`info`; the server's own line is the problem). `doctor` never binds the port, not even for an instant (a server starting at that moment would exit 10), and sends nothing to a foreign program. |
 | launch alarm | `window_alarm` is set: a launch token was presented twice at <time>, so another program may have skydeck's key (8.2.2); `run skydeck window --new-secret`. |
 | update | never (follow-up F38): `info` gives what the window's server's last check for a newer skydeck said (16.5), from `kv window_update_check` alone — `doctor` uses no network and runs no git but its first line's: `update: <n> new commits on <upstream> (fetched <age> ago); skydeck update applies them`, `update: skydeck is up to date (<branch> at <version>, <id>, as <upstream>) (fetched <age> ago)`, `update: <the look's line>` when it could not tell, or `update: never checked (the window's server checks when it starts)`; with a failed last fetch the line goes on `; the last check failed <age> ago: <git's line>` (`(never fetched)` where no fetch ever worked); a check that failed in itself (a git call failed or timed out, the check threw) is its own line, said once: `update: <its line> (the last check failed <age> ago)`. An entry whose HEAD is not the commit of doctor's first line: `update: last looked <age> ago at <version> (<id>), which is not the commit this checkout is at now (`at <id>` when the entry knows no version); the window's server checks again when it starts`; one of another checkout: `update: the last check was of another checkout (<root>); none of this one yet`. |
@@ -7174,7 +7210,18 @@ With real sockets on `127.0.0.1` and real keepers running the stand-in:
   other arguments than `-i -l -c <one word>` and runs a test's `before`, the command and `after`:
   started once, the base environment exactly, a startup that exports, one that prints around the
   markers, one that never ends (killed at the limit with the sleep it waits on), one that fails,
-  one that prints nothing, a shell that is no file, and one named otherwise (never started).
+  one that prints nothing, a shell that is no file, and one named otherwise (never started); the
+  module's one importer, `src/cli/window-checks.ts`, with one call; `doctor` inside the window
+  (`test/cli/commands/doctor-window.test.ts`, the stand-in as the login shell): the line of a
+  fresh shell, started once with its argv and the base environment, the marker with and without
+  `CLAUDECODE`, text around the markers, a value with a line break, one that never ends (the one
+  test that waits the real 10 s), one that fails, one that prints nothing, a shell that is not
+  bash, zsh or fish and none, no shell started without a server that answers the route, no value
+  in the output or the store, and no line for what the base gave; `skydeck window`
+  (`test/cli/commands/window.test.ts`, a real server, the harness answering the route 404 itself
+  unless a test asks for the real one): the line once per server and list, nothing inside the
+  window, nothing for a run that starts or stops the server, the 1-second wait, no value in its
+  output, `server.log`, the store or the database's files, and no shell started.
 
 ### 17.4 The page
 

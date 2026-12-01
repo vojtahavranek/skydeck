@@ -334,9 +334,17 @@ function sources(dir: string): string[] {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-test('fresh-shell.ts is imported by no file of src/', () => {
-  const importers = sources(SRC).filter((file) =>
+test('fresh-shell.ts is imported by src/cli/window-checks.ts only, and freshShellEnvironment called once', () => {
+  const files = sources(SRC);
+  const importers = files.filter((file) =>
     /from '[^']*\/fresh-shell\.ts'/.test(readFileSync(file, 'utf8')),
   );
-  assert.deepEqual(importers, []);
+  assert.deepEqual(importers, [join(SRC, 'cli', 'window-checks.ts')]);
+  const uses = files.flatMap((file) =>
+    [...readFileSync(file, 'utf8').matchAll(/\bfreshShellEnvironment\(/g)].map(() => file),
+  );
+  assert.deepEqual(uses.sort(), [
+    join(SRC, 'cli', 'fresh-shell.ts'), // its definition
+    join(SRC, 'cli', 'window-checks.ts'), // its one call
+  ]);
 });

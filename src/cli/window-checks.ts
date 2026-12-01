@@ -1,6 +1,9 @@
 // The lines S2 16.3 adds to `skydeck doctor`: what the window needs and what of it runs. doctor
-// starts no program for them but `python3 --version`, nothing on Windows, signals nothing and never
-// connects to a keeper (S2 7.1): keepers are judged by their `.pid` lines alone. It talks to the
+// starts no program for them but `python3 --version` and, inside the window only, once a server of
+// this checkout and build answered POST /env-digest, the account's login shell once (issue #235,
+// src/cli/fresh-shell.ts, through the platform's runner); nothing on Windows; it signals nothing
+// but that shell's process group at its limit, and never connects to a keeper (S2 7.1): keepers
+// are judged by their `.pid` lines alone. It talks to the
 // window's server over server.sock (GET /ping, GET /status, and issue #235's POST /env-digest,
 // which compares the environment by names and keyed hashes) and connects once, sending nothing, to
 // the socket the interop link points at. It creates nothing. In a test sandbox it reads nothing
@@ -14,11 +17,12 @@ import { isAbsolute, join } from 'node:path';
 import type { Config } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import type { Places, RuntimeRule } from '../platform/paths.ts';
-import type { Ns, Platform } from '../platform/types.ts';
+import type { Env, Ns, Platform } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { describeError } from '../sessions/problems.ts';
 import type { Store } from '../store/store.ts';
 import { formatAge } from '../text/age.ts';
+import { sanitize } from '../text/sanitize.ts';
 import { isoFromNs } from '../platform/time.ts';
 import { computeBuild } from '../window/build.ts';
 import { controlClient } from '../window/client.ts';
@@ -45,6 +49,9 @@ import { instanceIdleTimeout } from '../window/wslconfig.ts';
 import { counted, short } from '../update/look.ts';
 import { checkoutRoot, readCheckEntry } from '../update/record.ts';
 import { differenceLine, newKey } from './env-diff.ts';
+import type { ComparedSide } from './env-diff.ts';
+import { FRESH_SHELL_MS, freshShellEnvironment } from './fresh-shell.ts';
+import type { FreshShell } from './fresh-shell.ts';
 import { PYTHON3_NEEDED, probePython3 } from './python.ts';
 
 type Kind = 'ok' | 'info' | 'problem';
@@ -244,14 +251,19 @@ function checkCoreLimit({ facts }: WindowView, report: Report): void {
 const IN_CLAUDE_CODE =
   "the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal";
 
+/** Issue #235 (S2 16.3): the end of every line that says the environment was not compared. */
+const COMPARE_A_TERMINAL = 'run skydeck doctor in a terminal of your own to compare that terminal';
+
 /**
  * Issue #235 (S2 5.2, 16.3): the variables the window's server's copy of the environment lacks, or
- * has with another value, compared with this terminal's; names only. Only where the server's
+ * has with another value, compared with a shell's environment; names only. Only where the server's
  * environment line was printed (a server of this checkout and build that has started), and only
- * once that server answered `POST /env-digest` (a server before the route: no line at all). In a
- * command of Claude Code (CLAUDECODE set) nothing is compared and one line says so. Inside the
- * window (SKYDECK_WINDOW set) the command's own environment is the copy: nothing is compared here.
- * Never throws: any failure is one `info` line, with the client's words or the error's kind.
+ * once that server answered `POST /env-digest` (a server before the route: no line at all, and
+ * nothing started). Inside the window (SKYDECK_WINDOW set, whatever CLAUDECODE is) the command's
+ * own environment is the copy: the side compared is a fresh login shell (fresh-shell.ts), started
+ * here and nowhere else. Else, in a command of Claude Code (CLAUDECODE set), nothing is compared
+ * and one line says so; else the side is this terminal's environment. Never throws: any failure is
+ * one `info` line, with the client's words or the error's kind.
  */
 async function checkEnvironment(view: WindowView, report: Report): Promise<void> {
   const { platform } = view.facts;
@@ -260,20 +272,54 @@ async function checkEnvironment(view: WindowView, report: Report): Promise<void>
     if (server.kind !== 'ours' || server.status === null || server.status.starting === true) {
       return;
     }
-    if (startedByWindow(platform.env)) return;
     const key = newKey(platform);
     const copy = await controlClient(platform.net, view.runtime().files.serverSock).envDigest(key);
     if (copy === 'unknown-route') return;
-    if (platform.env.CLAUDECODE !== undefined) {
+    let side: ComparedSide;
+    let env: Env;
+    if (startedByWindow(platform.env)) {
+      const fresh = await freshShellEnvironment(platform);
+      if (fresh.kind !== 'environment') {
+        report('info', notComparedLine(fresh));
+        return;
+      }
+      side = 'fresh-shell';
+      env = fresh.env;
+    } else if (platform.env.CLAUDECODE !== undefined) {
       report('info', IN_CLAUDE_CODE);
       return;
+    } else {
+      side = 'terminal';
+      env = platform.env;
     }
-    const names = environmentDifference(digestEnvironment(platform.env, key), copy);
-    if (names.length > 0) report('info', differenceLine('terminal', names));
+    const names = environmentDifference(digestEnvironment(env, key), copy);
+    if (names.length > 0) report('info', differenceLine(side, names));
   } catch (error) {
     const why = error instanceof SkydeckError ? error.message : failureKind(error);
     report('info', `the environment was not compared: ${why}`);
   }
+}
+
+/** Issue #235 (S2 16.3): why a fresh login shell gave nothing to compare. */
+function notComparedLine(fresh: Exclude<FreshShell, { kind: 'environment' }>): string {
+  if (fresh.kind === 'not-tried') {
+    return fresh.shell === null
+      ? `the account's login shell is not known, so the environment was not compared; ${COMPARE_A_TERMINAL}`
+      : `the login shell is ${sanitize(fresh.shell)}, not bash, zsh or fish: skydeck doctor does not start it, so the environment was not compared; ${COMPARE_A_TERMINAL}`;
+  }
+  const what = {
+    'timed-out': `did not finish within ${FRESH_SHELL_MS / 1000} s and was stopped`,
+    exited: `ended with a failure (exit ${fresh.detail ?? '?'})`,
+    signal: 'ended with a failure (ended by a signal)',
+    'no-environment': 'printed no environment',
+    'not-started': `could not be started (${fresh.detail ?? '?'})`,
+  }[fresh.why];
+  // A bash profile that ends in `exec zsh` prints nothing: the other shell reads the end of input.
+  const stops =
+    fresh.why === 'no-environment'
+      ? 'a shell startup file may stop halfway or hand over to another shell'
+      : 'a shell startup file may stop halfway';
+  return `a fresh login shell (${sanitize(fresh.shell)}) ${what}, so the environment was not compared: ${stops}; ${COMPARE_A_TERMINAL}`;
 }
 
 /** S2 16.3 server: never a problem by itself, but another build, another checkout or no answer is. */
