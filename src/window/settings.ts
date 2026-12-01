@@ -309,6 +309,19 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     nullable: false,
     applies: 'now',
   },
+  // S2 7.4: the window terminal and the shells read deck.config.window.sessionHint at each program
+  // and shell they start (SKYDECK_WINDOW); one already running keeps the value it was started with.
+  'window.sessionHint': {
+    group: 'The window',
+    meaning:
+      '"on": a session started in the window is told, in one line, that its environment is a copy and that skydeck doctor says why a command fails there; "off": nothing. For sessions started after a change.',
+    kind: 'change',
+    names: null,
+    control: 'choice',
+    choices: ['on', 'off'],
+    nullable: false,
+    applies: 'now',
+  },
 };
 
 /** Beside config.json: the copy kept before a server's first change. */

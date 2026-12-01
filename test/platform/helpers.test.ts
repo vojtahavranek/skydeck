@@ -1232,6 +1232,7 @@ describe('writeWindowConfig (A32)', () => {
       copyOnSelect: true,
       webAddresses: 'links',
       envHint: 'on',
+      sessionHint: 'on',
     });
   });
 
@@ -1252,6 +1253,7 @@ describe('writeWindowConfig (A32)', () => {
       copyOnSelect: true,
       webAddresses: 'links',
       envHint: 'on',
+      sessionHint: 'on',
     });
     assert.ok(edgeStub.startsWith(`${s.root}/`), edgeStub);
     assert.ok(!/\.exe$/i.test(edgeStub) && !edgeStub.startsWith('/mnt/'), edgeStub);
@@ -1280,6 +1282,7 @@ describe('writeWindowConfig (A32)', () => {
       copyOnSelect: false,
       webAddresses: 'text',
       envHint: 'on',
+      sessionHint: 'on',
     });
   });
 

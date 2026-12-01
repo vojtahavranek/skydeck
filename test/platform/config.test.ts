@@ -49,6 +49,7 @@ describe('loadConfig', () => {
       copyOnSelect: true,
       webAddresses: 'links',
       envHint: 'on',
+      sessionHint: 'on',
     });
   });
 
@@ -71,6 +72,7 @@ describe('loadConfig', () => {
         copyOnSelect: false,
         webAddresses: 'text',
         envHint: 'off',
+        sessionHint: 'off',
       },
     });
 
@@ -84,6 +86,7 @@ describe('loadConfig', () => {
       copyOnSelect: false,
       webAddresses: 'text',
       envHint: 'off',
+      sessionHint: 'off',
     });
     assert.equal(parseConfig('{"window":{"port":65535}}', 'x').window.port, 65535);
     assert.equal(parseConfig('{"window":{"profileDir":"c:\\\\"}}', 'x').window.profileDir, 'c:\\');
@@ -149,6 +152,27 @@ describe('loadConfig', () => {
           assert.equal(
             error.message,
             '/c/config.json: "window.envHint" must be "on" or "off"',
+            value,
+          );
+          return true;
+        },
+      );
+    }
+  });
+
+  test('window.sessionHint is "on" unless set, and takes "on" or "off" (S2 7.4, 16.4)', () => {
+    assert.equal(parseConfig('{}', 'x').window.sessionHint, 'on');
+    assert.equal(parseConfig('{"window":{"envHint":"off"}}', 'x').window.sessionHint, 'on');
+    assert.equal(parseConfig('{"window":{"sessionHint":"on"}}', 'x').window.sessionHint, 'on');
+    assert.equal(parseConfig('{"window":{"sessionHint":"off"}}', 'x').window.sessionHint, 'off');
+    for (const value of ['"On"', '"yes"', '""', 'true', 'false', 'null', '0', '["on"]']) {
+      assert.throws(
+        () => parseConfig(`{"window":{"sessionHint":${value}}}`, '/c/config.json'),
+        (error: unknown) => {
+          assert.ok(error instanceof ConfigError, String(error));
+          assert.equal(
+            error.message,
+            '/c/config.json: "window.sessionHint" must be "on" or "off"',
             value,
           );
           return true;
@@ -349,6 +373,7 @@ describe('parseConfig', () => {
         copyOnSelect: true,
         webAddresses: 'links',
         envHint: 'on',
+        sessionHint: 'on',
       },
     });
   });

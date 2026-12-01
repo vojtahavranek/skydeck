@@ -122,6 +122,16 @@ export const SHORT = [
         on: 'on',
         off: 'off',
       },
+      {
+        // S2 7.4 (issue #236): the hook's one line of context at the start of a session in the
+        // window (design 5.1), through SKYDECK_WINDOW; read when a session or shell starts.
+        key: 'window.sessionHint',
+        label: 'Tell sessions about skydeck doctor',
+        hint: 'One line of context when a session starts in the window.',
+        control: 'switch',
+        on: 'on',
+        off: 'off',
+      },
     ],
   },
   {
