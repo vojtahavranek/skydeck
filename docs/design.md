@@ -1070,29 +1070,42 @@ could not be resumed; see above`).
   number that does not come back as written once it is a double, such as `12345678901234567890`,
   `0.1000000000000000055511151231257827` or `1e999`; `1.50` becoming `1.5` is formatting, not loss;
   the one case where content and not formatting changes) it names the place, as a path such as
-  `env.TOKEN_ID` or `a.b[1]`. Neither refuses; (4) runs ingest, reconcile and the
-  first transcript scan; (5) makes the first-run offer (7.1), once: a later install does not offer
-  it again, whatever the answer was; (6) last, after every step before it has succeeded, offers
-  to turn off Claude Code's ← shortcut (follow-up F11, design-step-2.md 7.9), described below.
-  Running it again changes nothing. Hook entries that belong to
-  something else are never touched. Every install that changes the settings file writes a new
-  backup of it, `<settings file>.skydeck-backup-<YYYYMMDDTHHMMSSZ>` (UTC; `-2`, `-3`, … when that
-  name is taken), readable by the user only; an older backup is never touched or reused, because
-  restoring it could undo what the user changed since. An install that changes nothing writes no
-  backup. Every check that can stop install runs before it creates anything, and the question is
-  asked before anything is created too, so a refusal or a no leaves no directory, database or link
-  behind (apart from the compile cache under `~/.cache/skydeck` that every run of the launcher
-  creates, 10). First of all, before config.json is read, a system without a boot id (5.5; macOS,
-  for now) stops it with one line, exit 1: skydeck works on Linux and on Windows with WSL2 only,
-  and nothing was changed; a boot id that cannot be read for another reason stops it naming the
-  cause (follow-up F23; decided by the boot id, not by the system's name). Then: a link is created
-  or re-pointed only where there is nothing or a symbolic link;
-  a settings file that cannot be read or is not JSON stops it; so does a settings path that is a symbolic link
-  to nothing (install names the link and its target and never replaces it with a file), and a
-  missing Claude Code directory (never created for it). After the yes, install reads the settings
-  file again, also right before writing it: if it is no longer what was shown (the user or another
-  session saved it while the question was open), install stops and writes nothing. A write that
-  fails is an error naming the file, and leaves no backup of its own behind.
+  `env.TOKEN_ID` or `a.b[1]`. Neither refuses. An entry of skydeck's whose command is the older form
+  (5.1, what install wrote before the start hook could print its line of context) is replaced in
+  place: only its `command` changes, where it is (its group, its place, a timeout the user set all
+  stay; of two such entries the first); one beside an entry of the current form is left as it is.
+  When only such an entry is to change, install shows it as it is and as it will be, says why, and
+  asks `Replace it? [y/N]`; a no, or no answer, keeps the file as it is, says in one `kept` line
+  that a session in the window is then not told about `skydeck doctor`, and install goes on and
+  succeeds. When an entry is missing as well, the one question is `Add them? [y/N]` over everything
+  shown, and its no ends the install. What is recorded after the write: a fresh install (the file
+  held no entry of skydeck's, or there was none) records its new backup (or `none`) and the hash;
+  any other write keeps the recorded backup and records the new hash when the file it read still had
+  the recorded hash, and otherwise deletes both, so that uninstall removes the entries from the file
+  as it is; (4) runs ingest, reconcile and the first transcript scan; (5) makes the first-run offer
+  (7.1), once: a later install does not offer it again, whatever the answer was; (6) last, after
+  every step before it has succeeded, offers to turn off Claude Code's ← shortcut (follow-up F11,
+  design-step-2.md 7.9), described below. Running it again changes nothing (an entry of the older
+  form is asked about each time, until a yes replaces it). Hook entries that belong to something
+  else are never touched. Every install that changes the settings file writes a new backup of it,
+  `<settings file>.skydeck-backup-<YYYYMMDDTHHMMSSZ>` (UTC; `-2`, `-3`, … when that name is taken),
+  readable by the user only; an older backup is never touched or reused, because restoring it could
+  undo what the user changed since, but the recorded backup stays the recorded one when install
+  changes a file that still has the recorded hash, since then nothing changed but skydeck's own
+  entries. An install that changes nothing writes no backup. Every check that can stop install runs
+  before it creates anything, and the question is asked before anything is created too, so a refusal
+  or a no leaves no directory, database or link behind (apart from the compile cache under
+  `~/.cache/skydeck` that every run of the launcher creates, 10). First of all, before config.json
+  is read, a system without a boot id (5.5; macOS, for now) stops it with one line, exit 1: skydeck
+  works on Linux and on Windows with WSL2 only, and nothing was changed; a boot id that cannot be
+  read for another reason stops it naming the cause (follow-up F23; decided by the boot id, not by
+  the system's name). Then: a link is created or re-pointed only where there is nothing or a
+  symbolic link; a settings file that cannot be read or is not JSON stops it; so does a settings
+  path that is a symbolic link to nothing (install names the link and its target and never replaces
+  it with a file), and a missing Claude Code directory (never created for it). After the yes,
+  install reads the settings file again, also right before writing it: if it is no longer what was
+  shown (the user or another session saved it while the question was open), install stops and writes
+  nothing. A write that fails is an error naming the file, and leaves no backup of its own behind.
 
   What install prints comes in sections, in the order of its steps: Hooks (3), Old sessions (5,
   only when its question is asked), Window (only for the python3 line, design-step-2.md 16.1),
@@ -1107,7 +1120,8 @@ could not be resumed; see above`).
   standard input that is not a terminal) install ends the line, so that what follows starts on a
   line of its own. Under a question, results are short lines, a word lined up with the other
   results of that question and the rest: `linked <path> -> <target>` for each link made or
-  pointed anew, `added`, `backup`, `marked`, `turned off`, `note`. Before `skydeck is installed`,
+  pointed anew, `added`, `set` (the new command of an entry of the older form), `kept` (the no to
+  `Replace it?`), `backup`, `marked`, `turned off`, `note`. Before `skydeck is installed`,
   `Changed` lists every file this run changed — the database when this run created it (every run
   writes to it, which does not count), each link made or pointed anew, the settings file, the
   global config file — each followed by its backup when it had one; a run that changed none of
@@ -1151,9 +1165,11 @@ could not be resumed; see above`).
   on it. Claude Code reads the file at session start; sessions started later have the shortcut off,
   a running one keeps it, and may write its older copy back (not documented either way).
 - **`skydeck uninstall`**: restores the recorded backup only when the settings file still has the
-  recorded hash and that backup still exists (when there was no file before install, it removes
-  the file); in every other case it removes exactly the entries install wrote, that is the hook
-  objects whose whole command is what install writes for the event they sit under (a hook that
+  recorded hash, that backup still exists and it holds no hook entry of skydeck's in either form
+  (a backup that holds one, or that cannot be read as settings, is never restored; when there was
+  no file before install, it removes the file); in every other case it removes exactly the entries
+  install wrote, that is the hook objects whose whole command is what install writes, now or
+  before (5.1), for the event they sit under (a hook that
   merely names `<hookPath>`, or an entry of an install with another hook path, is not skydeck's and
   stays; install, doctor and uninstall use this one test). That path rewrites the file in
   skydeck's formatting too: when this changes more than the removed entries, it first keeps the
@@ -1498,8 +1514,10 @@ module takes those as parameters, so tests pass fakes.
     and the memory stop with a fake terminal; the default set and `--all`; the preselection.
   - **Pull requests:** key normalisation, attach/detach rules, cache rules, an unreadable pull
     request, a `gh` timeout — with a fake `gh`.
-  - **Settings:** install twice changes once; uninstall with and without the recorded hash;
-    foreign hook entries survive.
+  - **Settings:** install twice changes once; an entry of the older form is replaced in place
+    after `Replace it?`, and a no goes on; what is recorded after each kind of write; uninstall
+    with and without the recorded hash, of either form, and never from a backup that holds an
+    entry of skydeck's; foreign hook entries survive.
   - **Commands:** exit codes; `ls --json` against a recorded day of events (end to end).
 - Continuous integration runs type checking, all tests and `shellcheck` on every pull request.
 

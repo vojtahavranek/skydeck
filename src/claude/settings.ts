@@ -14,14 +14,39 @@ export function settingsPath(claudeHome: string): string {
   return join(claudeHome, 'settings.json');
 }
 
-/** Exactly `'<hookPath>' <event> >/dev/null 2>&1 || true`. Throws SkydeckError when hookPath contains a quote. */
+/**
+ * The command install writes now (design 5.1): `'<hookPath>' SessionStart 2>/dev/null || true`,
+ * which lets the hook's one line of context through on stdout, and
+ * `'<hookPath>' SessionEnd >/dev/null 2>&1 || true`. Both drop stderr and cannot fail. Throws
+ * SkydeckError when hookPath contains a quote.
+ */
 export function hookCommand(hookPath: string, event: HookEvent): string {
+  const quoted = quotedHookPath(hookPath);
+  return event === 'SessionStart'
+    ? `${quoted} ${event} 2>/dev/null || true`
+    : `${quoted} ${event} >/dev/null 2>&1 || true`;
+}
+
+/** `'<hookPath>'`; SkydeckError when hookPath contains a quote. */
+function quotedHookPath(hookPath: string): string {
   if (hookPath.includes("'")) {
     throw new SkydeckError(
       `the hook path ${hookPath} contains a quote, which the hook command cannot quote`,
     );
   }
-  return `'${hookPath}' ${event} >/dev/null 2>&1 || true`;
+  return `'${hookPath}'`;
+}
+
+/**
+ * The commands an earlier install wrote for `event` that are still skydeck's (design 8): for
+ * SessionStart the form from before the hook could print its line of context,
+ * `'<hookPath>' SessionStart >/dev/null 2>&1 || true`; for SessionEnd none. A form install ever
+ * wrote is added here and never removed, so that install, uninstall and doctor always know it.
+ * Throws SkydeckError when hookPath contains a quote.
+ */
+function olderHookCommands(hookPath: string, event: HookEvent): string[] {
+  const quoted = quotedHookPath(hookPath);
+  return event === 'SessionStart' ? [`${quoted} ${event} >/dev/null 2>&1 || true`] : [];
 }
 
 /** The matcher group of design 5.1: { hooks: [ { type: 'command', command, timeout: 5 } ] }. */
@@ -44,7 +69,15 @@ export function hookEntryLine(entry: unknown): { command: string; timeout: numbe
     return null;
   }
   const hooks: unknown[] = entry['hooks'];
-  const hook = hooks.length === 1 ? hooks[0] : undefined;
+  return hooks.length === 1 ? hookLine(hooks[0]) : null;
+}
+
+/**
+ * The same for one hook object, as install shows a hook whose command it replaces: its command and
+ * its timeout when the hook is exactly `{ type: 'command', command, timeout }` with a finite
+ * timeout and a command that reads on a terminal as it is in the file; null otherwise.
+ */
+export function hookLine(hook: unknown): { command: string; timeout: number } | null {
   if (!hasExactly(hook, ['type', 'command', 'timeout']) || hook['type'] !== 'command') {
     return null;
   }
@@ -67,12 +100,22 @@ function hasExactly(value: unknown, keys: readonly string[]): value is Record<st
   return own.length === keys.length && keys.every((key) => own.includes(key));
 }
 
+/** A hook of an older form whose command addHookEntries replaces in place. */
+export interface ReplacedHook {
+  event: HookEvent;
+  /** The hook object as the file has it, and as it will be: the same but for `command`. */
+  before: Record<string, unknown>;
+  after: Record<string, unknown>;
+}
+
 export interface SettingsEdit {
   /** The new file content; equal to the input when !changed. */
   text: string;
   changed: boolean;
-  /** Events whose entries were added (add) or removed (remove). */
+  /** Events whose entry was appended (add) or that lost an entry (remove). */
   events: HookEvent[];
+  /** add: the hooks of an older form whose command is replaced in place; [] from remove. */
+  replaced: ReplacedHook[];
 }
 
 type Json = Record<string, unknown>;
@@ -245,44 +288,74 @@ function hooksIn(groups: unknown): unknown[] {
   );
 }
 
+/** The two forms a hook that install wrote can have: what it writes now, and what it wrote before. */
+type OwnForm = 'current' | 'older';
+
 /**
- * Is `hook`, found under `event`, one that install wrote: its command is exactly
- * hookCommand(hookPath, event), the whole command and not a part of it? The one test behind
- * install's "already installed", doctor's "present" and uninstall's removal, so that the three can
- * never disagree about what is skydeck's (principle 2: nothing else is ever touched). Throws
- * SkydeckError like hookCommand when hookPath contains a quote.
+ * Whether `hook`, found under `event`, is one that install wrote, and in which form: its command is
+ * exactly hookCommand(hookPath, event) ('current') or one of olderHookCommands ('older'), the
+ * whole command and not a part of it; null for any other hook. The one test behind install's
+ * "already installed" and its replacing, doctor's "present" and uninstall's removal, so that the
+ * three can never disagree about what is skydeck's (principle 2: nothing else is ever touched).
+ * Throws SkydeckError like hookCommand when hookPath contains a quote.
  */
+function ownForm(hook: unknown, event: string, hookPath: string): OwnForm | null {
+  if (!isHookEvent(event) || !isObject(hook)) {
+    return null;
+  }
+  const command = hook['command'];
+  if (command === hookCommand(hookPath, event)) {
+    return 'current';
+  }
+  return olderHookCommands(hookPath, event).some((older) => older === command) ? 'older' : null;
+}
+
+/** Is `hook`, found under `event`, one that install wrote, in either form (ownForm)? */
 function isOwnHook(hook: unknown, event: string, hookPath: string): boolean {
-  return isHookEvent(event) && isObject(hook) && hook['command'] === hookCommand(hookPath, event);
+  return ownForm(hook, event, hookPath) !== null;
 }
 
 /**
- * Appends hookEntry to hooks.<event> for each event that has no hook whose command equals
- * hookCommand(hookPath, event). settingsText null = no file (start from {}). Output is
- * JSON.stringify(settings, null, 2) + '\n'; key order of the input is kept. Throws SkydeckError when
- * the text is not a JSON object, or `hooks` / `hooks.<event>` has the wrong type.
+ * For each event: when it has no hook that install wrote (ownForm), appends hookEntry to
+ * hooks.<event>; when the hooks of skydeck's it has are all of an older form, sets the command of
+ * the first of them to hookCommand(hookPath, event) where it is (its group, its place, the group's
+ * matcher and other hooks, and the hook's other keys, a timeout the user changed among them, all
+ * stay; a further older one stays as it is); when one is of the current form, nothing.
+ * settingsText null = no file (start from {}). Output is JSON.stringify(settings, null, 2) + '\n';
+ * key order of the input is kept. Throws SkydeckError when the text is not a JSON object, or
+ * `hooks` / `hooks.<event>` has the wrong type.
  */
 export function addHookEntries(settingsText: string | null, hookPath: string): SettingsEdit {
   const { settings, hooks } = parseForEdit(settingsText ?? '{}');
   const added: HookEvent[] = [];
+  const replaced: ReplacedHook[] = [];
   const target: Json = hooks ?? {};
   for (const event of HOOK_EVENTS) {
     const groups = target[event] as unknown[] | undefined;
-    if (!hooksIn(groups).some((hook) => isOwnHook(hook, event, hookPath))) {
+    const own = hooksIn(groups).flatMap((hook) => {
+      const form = ownForm(hook, event, hookPath);
+      return form === null || !isObject(hook) ? [] : [{ hook, form }];
+    });
+    const older = own[0];
+    if (older === undefined) {
       target[event] = [...(groups ?? []), hookEntry(hookPath, event)];
       added.push(event);
+    } else if (!own.some(({ form }) => form === 'current')) {
+      const before = { ...older.hook };
+      older.hook['command'] = hookCommand(hookPath, event);
+      replaced.push({ event, before, after: { ...older.hook } });
     }
   }
-  if (added.length === 0 && settingsText !== null) {
-    return { text: settingsText, changed: false, events: [] };
+  if (added.length === 0 && replaced.length === 0 && settingsText !== null) {
+    return { text: settingsText, changed: false, events: [], replaced: [] };
   }
   settings['hooks'] = target;
-  return { text: serialize(settings), changed: true, events: added };
+  return { text: serialize(settings), changed: true, events: added, replaced };
 }
 
 /**
- * Removes, from each hooked event, the hook objects that install wrote (isOwnHook: the command is
- * exactly hookCommand(hookPath, event)); then drops matcher groups left with no hooks, event arrays
+ * Removes, from each hooked event, the hook objects that install wrote, now or before (isOwnHook:
+ * the command is exactly hookCommand(hookPath, event) or one of olderHookCommands); then drops matcher groups left with no hooks, event arrays
  * left empty, and `hooks` when left empty. Nothing else changes: another hook that merely names
  * the path, a hook under another event, a group or array that was empty before, all stay. `events`
  * names the events that lost an entry; `changed` is true when anything went. Throws SkydeckError
@@ -294,7 +367,7 @@ export function removeHookEntries(settingsText: string, hookPath: string): Setti
     throw new SkydeckError('the hook path is empty, so no hook entry can be told apart');
   }
   const { settings, hooks } = parseForEdit(settingsText);
-  const unchanged: SettingsEdit = { text: settingsText, changed: false, events: [] };
+  const unchanged: SettingsEdit = { text: settingsText, changed: false, events: [], replaced: [] };
   if (hooks === null || hookPath.includes("'")) {
     return unchanged;
   }
@@ -338,24 +411,35 @@ export function removeHookEntries(settingsText: string, hookPath: string): Setti
   if (Object.keys(hooks).length === 0) {
     delete settings['hooks'];
   }
-  return { text: serialize(settings), changed: true, events: removed };
+  return { text: serialize(settings), changed: true, events: removed, replaced: [] };
 }
 
+/** Per event: an entry of the form install writes now, only entries of an older form, or none. */
+export type HookState = 'present' | 'older' | 'missing';
+
 /**
- * For each event: does an entry that install wrote (isOwnHook) exist? Settings that cannot be
- * read, or whose hooks have the wrong shape, have no entries. When hookPath contains a quote,
- * hookCommand's SkydeckError is thrown as soon as a hook of one of the two events is compared with
- * it: for settings that have no such hook the answer is false and nothing is thrown.
+ * For each event (ownForm): 'present' when a hook of the form install writes now exists, 'older'
+ * when hooks that install wrote exist and all are of an older form, else 'missing'. Settings that
+ * cannot be read, or whose hooks have the wrong shape, have no entries. When hookPath contains a
+ * quote, hookCommand's SkydeckError is thrown as soon as a hook of one of the two events is
+ * compared with it: for settings that have no such hook the answer is 'missing' and nothing is
+ * thrown.
  */
 export function hookStatus(
   settingsText: string | null,
   hookPath: string,
-): Record<HookEvent, boolean> {
-  const status: Record<HookEvent, boolean> = { SessionStart: false, SessionEnd: false };
+): Record<HookEvent, HookState> {
+  const status: Record<HookEvent, HookState> = { SessionStart: 'missing', SessionEnd: 'missing' };
   const hooks = parseLoosely(settingsText)?.['hooks'];
   for (const event of HOOK_EVENTS) {
-    status[event] =
-      isObject(hooks) && hooksIn(hooks[event]).some((hook) => isOwnHook(hook, event, hookPath));
+    const forms = isObject(hooks)
+      ? hooksIn(hooks[event]).map((hook) => ownForm(hook, event, hookPath))
+      : [];
+    if (forms.includes('current')) {
+      status[event] = 'present';
+    } else if (forms.includes('older')) {
+      status[event] = 'older';
+    }
   }
   return status;
 }

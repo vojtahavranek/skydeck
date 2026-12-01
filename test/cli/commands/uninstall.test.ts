@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
@@ -16,9 +17,17 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import { command } from '../../../src/cli/commands/uninstall.ts';
-import { hookEntry } from '../../../src/claude/settings.ts';
+import { hookCommand, hookEntry } from '../../../src/claude/settings.ts';
 import type { Files } from '../../../src/platform/types.ts';
-import { backupAtT0, backups, run, settingsFile, withStore } from '../../helpers/install.ts';
+import {
+  OLDER_START,
+  backupAtT0,
+  backups,
+  olderInstallation,
+  run,
+  settingsFile,
+  withStore,
+} from '../../helpers/install.ts';
 import { SEC, T0, testPlatform } from '../../helpers/platform.ts';
 import type { TestPlatform } from '../../helpers/platform.ts';
 
@@ -558,5 +567,135 @@ describe('uninstall: arguments', () => {
   test('name and summary are those of the plan', () => {
     assert.equal(command.name, 'uninstall');
     assert.equal(command.summary, 'Remove the hooks and links');
+  });
+});
+
+describe('uninstall: an entry of the older form, and a replace (#236)', () => {
+  /** install again an hour on, answering `answer` to Replace it?. */
+  async function replace(d: TestPlatform, answer: string): Promise<void> {
+    d.clock.setNs(T0 + 3600n * SEC);
+    const r = await run(d.platform, ['install'], { lines: [answer] });
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.prompts[0], '> Replace it? [y/N] ');
+  }
+
+  /** The settings file as skydeck writes it, after the entries were taken out of `value`. */
+  const rewritten = (value: unknown): string => `${JSON.stringify(value, null, 2)}\n`;
+
+  test('an installation of the older form, as recorded then: the backup comes back', async (t) => {
+    const d = testPlatform(t);
+    await olderInstallation(d, '{"model":"opus"}');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), '{"model":"opus"}');
+    assert.match(r.stdout, /^restored /m);
+  });
+
+  test('the older form in a file changed since: the entries go, the rest stays', async (t) => {
+    const d = testPlatform(t);
+    const text = await olderInstallation(d, '{"model":"opus"}');
+    writeFileSync(settingsFile(d.places), text.replace('"opus"', '"sonnet"'));
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), rewritten({ model: 'sonnet' }));
+  });
+
+  test('after a replace over a file untouched since install: the file is back byte for byte as before install', async (t) => {
+    const d = testPlatform(t);
+    // Compact and without a final newline, so that a removal of the entries would show.
+    await olderInstallation(d, '{"model":"opus"}');
+    await replace(d, 'y');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), '{"model":"opus"}');
+    assert.ok(
+      r.stdout.includes(`restored ${settingsFile(d.places)} from ${backupOf(d)}\n`),
+      r.stdout,
+    );
+  });
+
+  test('after a replace of a file install created: the file is removed', async (t) => {
+    const d = testPlatform(t);
+    await olderInstallation(d, null);
+    await replace(d, 'y');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(exists(settingsFile(d.places)), false);
+  });
+
+  test('after a replace of a file changed since: the entries are removed, the rest stays, no backup is restored', async (t) => {
+    const d = testPlatform(t);
+    const text = await olderInstallation(d, '{"model":"opus"}');
+    writeFileSync(settingsFile(d.places), text.replace('"opus"', '"sonnet"'));
+    await replace(d, 'y');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), rewritten({ model: 'sonnet' }));
+    assert.doesNotMatch(r.stdout, /^restored /m);
+  });
+
+  test('after a no to Replace it?: as an older installation, the backup comes back', async (t) => {
+    const d = testPlatform(t);
+    await olderInstallation(d, '{"model":"opus"}');
+    await replace(d, 'n');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), '{"model":"opus"}');
+  });
+
+  for (const form of ['older', 'current'] as const) {
+    test(`a recorded backup that holds an entry of skydeck's (${form} form) is never restored: the entries are removed from the file as it is`, async (t) => {
+      const d = testPlatform(t);
+      await installed(d, null);
+      // As an earlier install recorded a half-installed file: the backup holds one entry, the
+      // file that entry and the one added, and the hash fits the file.
+      const command =
+        form === 'older'
+          ? OLDER_START(d.places.hookPath)
+          : hookCommand(d.places.hookPath, 'SessionStart');
+      const start = { hooks: [{ type: 'command', command, timeout: 5 }] };
+      const backup = JSON.stringify({ model: 'opus', hooks: { SessionStart: [start] } });
+      const file = rewritten({
+        model: 'opus',
+        hooks: { SessionStart: [start], SessionEnd: [hookEntry(d.places.hookPath, 'SessionEnd')] },
+      });
+      writeFileSync(backupOf(d), backup);
+      writeFileSync(settingsFile(d.places), file);
+      withStore(d.places, (store) => {
+        store.setKv('settings_backup', backupOf(d));
+        store.setKv('settings_hash', createHash('sha256').update(file).digest('hex'));
+      });
+
+      const r = await run(d.platform, ['uninstall']);
+
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(readFileSync(settingsFile(d.places), 'utf8'), rewritten({ model: 'opus' }));
+      assert.equal(readFileSync(backupOf(d), 'utf8'), backup, 'the backup is kept as it is');
+      assert.doesNotMatch(r.stdout, /^restored /m);
+    });
+  }
+
+  test('a recorded backup that is not readable as settings is not restored', async (t) => {
+    const d = testPlatform(t);
+    await installed(d, '{"model":"opus"}');
+    writeFileSync(backupOf(d), 'not json');
+
+    const r = await run(d.platform, ['uninstall']);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), rewritten({ model: 'opus' }));
+    assert.equal(readFileSync(backupOf(d), 'utf8'), 'not json');
   });
 });

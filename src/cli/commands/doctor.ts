@@ -357,12 +357,15 @@ const CHECKS: readonly Check[] = [
   { name: 'terminal', group: 'Window', needs: 'config', run: checkTerminal },
 ];
 
-/** Design 8: both hook entries present, one problem line per event without its entry. */
+/**
+ * Design 8: both hook entries present, in either form install wrote, one problem line per event
+ * without its entry.
+ */
 function checkHookEntries({ platform, places }: Facts, report: Report): void {
   const { hookPath, claudeHome } = places;
   const path = settingsPath(claudeHome);
   const status = hookStatus(platform.files.readText(path), hookPath);
-  const missing = HOOK_EVENTS.filter((event) => !status[event]);
+  const missing = HOOK_EVENTS.filter((event) => status[event] === 'missing');
   if (missing.length === 0) {
     report('ok', `hook entries present in ${path}`);
   }

@@ -7,9 +7,9 @@
 // says that skydeck cannot work there and stops (follow-up F23).
 //
 // The settings file is the one place where skydeck changes Claude Code's configuration on its own
-// account (principle 2), so that step adds nothing but the two entries, never touches other hooks,
-// never writes over a change it did not show, and records what uninstall needs to undo exactly
-// this change. Every check that can stop install runs before anything is created, so a refusal, or
+// account (principle 2), so that step adds nothing but the two entries (or sets the command of
+// its own entry of an older form, where it is), never touches other hooks, never writes over a
+// change it did not show, and records what uninstall needs to undo exactly this change. Every check that can stop install runs before anything is created, so a refusal, or
 // a no, leaves nothing behind (ruled by the plan owner). The ← step is the user's own choice made
 // through skydeck: after a yes it sets that one key in Claude Code's global config file, and it
 // never changes install's result.
@@ -28,13 +28,15 @@ import {
   turnLeftArrowOff,
 } from '../../claude/global-config.ts';
 import {
+  HOOK_EVENTS,
   addHookEntries,
   hookEntry,
   hookEntryLine,
+  hookLine,
   rewriteReport,
   settingsPath,
 } from '../../claude/settings.ts';
-import type { RewriteReport, SettingsEdit } from '../../claude/settings.ts';
+import type { HookEvent, RewriteReport, SettingsEdit } from '../../claude/settings.ts';
 import { SkydeckError } from '../../platform/errors.ts';
 import type { Places } from '../../platform/paths.ts';
 import { NS_PER_DAY } from '../../platform/time.ts';
@@ -45,6 +47,7 @@ import { isListed } from '../../sessions/list.ts';
 import { loadRows } from '../../sessions/load.ts';
 import { markDone } from '../../sessions/meta.ts';
 import { describeError } from '../../sessions/problems.ts';
+import type { Store } from '../../store/store.ts';
 import { sanitize } from '../../text/sanitize.ts';
 import { parseCommandArgs } from '../args.ts';
 import type { ArgSpec } from '../args.ts';
@@ -64,9 +67,10 @@ const SPEC: ArgSpec = {
     '\n' +
     "Creates skydeck's directories and database, links the hook, the skydeck command\n" +
     "(~/.local/bin/skydeck) and Node.js, adds the two hook entries to Claude Code's\n" +
-    'settings file after showing them and asking, reads in what is there, offers once to\n' +
-    "mark old sessions as done, and offers to turn off Claude Code's ← shortcut. Running it\n" +
-    'again changes nothing.\n',
+    'settings file after showing them and asking, or replaces its SessionStart entry of an\n' +
+    'older form after asking, reads in what is there, offers once to mark old sessions as\n' +
+    "done, and offers to turn off Claude Code's ← shortcut. Running it again changes\n" +
+    'nothing.\n',
   flags: {},
   min: 0,
   max: 0,
@@ -172,7 +176,7 @@ function output(ctx: Context): Output {
   };
 }
 
-/** The width of the result words of the Hooks section: `linked`, `backup`, `added`. */
+/** The width of the result words of the Hooks section: `linked`, `backup`, `added`, `set`, `kept`. */
 const HOOKS_WIDTH = 6;
 
 export const command: Command = {
@@ -192,13 +196,31 @@ export const command: Command = {
     const prepared = prepare(ctx.platform, places);
     const out = output(ctx);
     const changes: Change[] = [];
-    if (prepared.edit.changed) {
+    const { edit } = prepared;
+    // Something missing (perhaps beside an older entry): one question, whose no ends the install.
+    // Only an older entry: its own question, whose no keeps the entry and goes on (design 8).
+    let write = false;
+    if (edit.events.length > 0) {
       showChange(ctx, out, places.hookPath, prepared);
       if (!(await out.ask('Add them? [y/N]'))) {
         ctx.io.stderr('settings not changed\n');
         return EXIT.failure;
       }
       requireUnchanged(ctx.platform.files, prepared);
+      write = true;
+    } else if (edit.replaced.length > 0) {
+      showChange(ctx, out, places.hookPath, prepared);
+      write = await out.ask('Replace it? [y/N]');
+      if (write) {
+        requireUnchanged(ctx.platform.files, prepared);
+      } else {
+        out.result(
+          HOOKS_WIDTH,
+          'kept',
+          `the ${replacedEvents(edit)} as it is: a session in the window is not told about ` +
+            'skydeck doctor (skydeck install asks again)',
+        );
+      }
     } else {
       out.heading('stdout', 'Hooks');
       out.text('stdout', `hook entries already present in ${prepared.settingsPath}`);
@@ -209,7 +231,7 @@ export const command: Command = {
         changes.push({ what: 'database', path: deck.store.path, note: 'new' });
       }
       makeLinks(out, deck.platform.files, prepared.links, changes);
-      if (prepared.edit.changed) {
+      if (write) {
         writeSettings(out, deck, prepared, changes);
       }
       refreshWithProgress(ctx, deck);
@@ -341,7 +363,8 @@ function readSettings(files: Files, path: string): string | null {
 
 /**
  * The exact groups that will be appended, by event: each entry on one line, its event, its whole
- * command and its timeout (hookEntryLine). An entry the line cannot show whole, a command with a
+ * command and its timeout (hookEntryLine); then a hook of an older form whose command is replaced,
+ * as it is and as it will be, and why (showReplaced). An entry the line cannot show whole, a command with a
  * character a terminal would act on above all, is shown as JSON instead: jsonText escapes, rather
  * than drops, such a character, so what is shown is what is written (principle 2).
  *
@@ -353,23 +376,32 @@ function readSettings(files: Files, path: string): string | null {
  */
 function showChange(ctx: Context, out: Output, hookPath: string, prepared: Prepared): void {
   const { files } = ctx.platform;
+  const { events, replaced } = prepared.edit;
   out.heading('stderr', 'Hooks');
-  out.text('stderr', `skydeck adds these hook entries to ${prepared.settingsPath}`);
-  out.text('stderr', prepared.text === null ? '(a new file):' : '(the file is backed up first):');
-  out.raw('stderr', '\n');
-  const entries = prepared.edit.events.map((event) => {
-    const entry = hookEntry(hookPath, event);
-    return { event, entry, line: hookEntryLine(entry) };
-  });
-  const eventWidth = Math.max(...entries.map(({ event }) => event.length));
-  const commandWidth = Math.max(...entries.map(({ line }) => line?.command.length ?? 0));
-  for (const { event, entry, line } of entries) {
-    if (line === null) {
-      const json = jsonText([entry]).replace(/\n$/, '').replaceAll('\n', '\n      ');
-      out.raw('stderr', `    ${event}\n      ${json}\n`);
+  if (events.length > 0) {
+    out.text('stderr', `skydeck adds these hook entries to ${prepared.settingsPath}`);
+    out.text('stderr', prepared.text === null ? '(a new file):' : '(the file is backed up first):');
+    out.raw('stderr', '\n');
+    showEntries(out, hookPath, events);
+  }
+  if (replaced.length > 0) {
+    if (events.length > 0) {
+      out.raw('stderr', '\n');
+      out.text('stderr', `and replaces its ${replacedEvents(prepared.edit)} there:`);
     } else {
-      const command = line.command.padEnd(commandWidth);
-      out.raw('stderr', `    ${event.padEnd(eventWidth)}  ${command}  timeout ${line.timeout} s\n`);
+      out.text(
+        'stderr',
+        `skydeck replaces its ${replacedEvents(prepared.edit)} in ${prepared.settingsPath}`,
+      );
+      out.text('stderr', '(the file is backed up first):');
+    }
+    out.raw('stderr', '\n');
+    for (const { before, after } of replaced) {
+      showReplaced(out, before, after);
+    }
+    out.raw('stderr', '\n');
+    for (const line of WHY_REPLACE) {
+      out.text('stderr', line);
     }
   }
   const { rewrite, backupBase: base } = prepared;
@@ -385,6 +417,74 @@ function showChange(ctx: Context, out: Output, hookPath: string, prepared: Prepa
       `the rest of the file will be rewritten in skydeck's formatting${lost}; ` +
         `the file as it is now is kept in ${backup}`,
     );
+  }
+}
+
+/** Why install replaces an entry of the older form, under the entry as it is and as it will be. */
+const WHY_REPLACE = [
+  'With the new entry the hook can tell a session that starts in a skydeck window terminal,',
+  'in one line of context, that skydeck doctor says why a command fails only there.',
+];
+
+/** `SessionStart hook entry`: the events whose hook of an older form is replaced. */
+function replacedEvents(edit: SettingsEdit): string {
+  const events = edit.replaced.map(({ event }) => event);
+  return `${events.join(' and ')} hook ${events.length === 1 ? 'entry' : 'entries'}`;
+}
+
+/**
+ * A hook whose command is replaced, as it is and as it will be: each on one line (hookLine), the
+ * commands lined up, or, when either cannot be shown whole on a line, each label on a line of its
+ * own and the hook object under it as JSON, as an entry is shown (showEntries).
+ */
+function showReplaced(out: Output, before: unknown, after: unknown): void {
+  const was = hookLine(before);
+  const will = hookLine(after);
+  if (was === null || will === null) {
+    for (const [label, hook] of [
+      [AS_IT_IS, before],
+      [AS_IT_WILL_BE, after],
+    ] as const) {
+      const json = jsonText(hook).replace(/\n$/, '').replaceAll('\n', '\n      ');
+      out.raw('stderr', `    ${label}\n      ${json}\n`);
+    }
+    return;
+  }
+  const commandWidth = Math.max(was.command.length, will.command.length);
+  for (const [label, { command, timeout }] of [
+    [AS_IT_IS, was],
+    [AS_IT_WILL_BE, will],
+  ] as const) {
+    const shown = command.padEnd(commandWidth);
+    out.raw(
+      'stderr',
+      `    ${label.padEnd(AS_IT_WILL_BE.length)}  ${shown}  timeout ${timeout} s\n`,
+    );
+  }
+}
+
+const AS_IT_IS = 'as it is';
+const AS_IT_WILL_BE = 'as it will be';
+
+/**
+ * The entries appended for `events`, each on one line (hookEntryLine) or as JSON when the line
+ * cannot show it whole.
+ */
+function showEntries(out: Output, hookPath: string, events: readonly HookEvent[]): void {
+  const entries = events.map((event) => {
+    const entry = hookEntry(hookPath, event);
+    return { event, entry, line: hookEntryLine(entry) };
+  });
+  const eventWidth = Math.max(...entries.map(({ event }) => event.length));
+  const commandWidth = Math.max(...entries.map(({ line }) => line?.command.length ?? 0));
+  for (const { event, entry, line } of entries) {
+    if (line === null) {
+      const json = jsonText([entry]).replace(/\n$/, '').replaceAll('\n', '\n      ');
+      out.raw('stderr', `    ${event}\n      ${json}\n`);
+    } else {
+      const command = line.command.padEnd(commandWidth);
+      out.raw('stderr', `    ${event.padEnd(eventWidth)}  ${command}  timeout ${line.timeout} s\n`);
+    }
   }
 }
 
@@ -426,7 +526,7 @@ function makeLinks(out: Output, files: Files, links: readonly Link[], changes: C
 
 /**
  * Design 8 (3) after the yes: checks once more, right before writing, that the file is what was
- * shown; keeps it in a new backup; writes the entries; records the backup and the hash. A write
+ * shown; keeps it in a new backup; writes the entries; records what uninstall needs (record). A write
  * that fails is an ordinary error naming the file, and the backup this run made of the unchanged
  * file is removed again.
  */
@@ -453,19 +553,45 @@ function writeSettings(out: Output, deck: Deck, prepared: Prepared, changes: Cha
       `cannot write ${path} (${describeError(error)}); it was not changed${kept}`,
     );
   }
-  const { store } = deck;
-  store.transaction(() => {
-    store.setKv('settings_backup', backup);
-    store.setKv('settings_hash', sha256(edit.text));
-  });
+  record(deck.store, text, edit, backup);
   if (backup === NO_FILE) {
     out.result(HOOKS_WIDTH, 'added', `the hook entries to ${path} (a new file)`);
     changes.push({ what: 'hook entries', path, note: 'a new file' });
-  } else {
-    out.result(HOOKS_WIDTH, 'added', `the hook entries to ${path}`);
-    out.result(HOOKS_WIDTH, 'backup', backup, true);
-    changes.push({ what: 'hook entries', path, backup });
+    return;
   }
+  if (edit.events.length > 0) {
+    out.result(HOOKS_WIDTH, 'added', `the hook entries to ${path}`);
+  }
+  if (edit.replaced.length > 0) {
+    out.result(HOOKS_WIDTH, 'set', `the new command of the ${replacedEvents(edit)} in ${path}`);
+  }
+  out.result(HOOKS_WIDTH, 'backup', backup, true);
+  changes.push({ what: 'hook entries', path, backup });
+}
+
+/**
+ * Design 8: what uninstall needs to undo install's change, after a write. A fresh install (the
+ * file held no entry of skydeck's, or there was none) records its backup (or `none`) and the hash
+ * of the new text. Any other write keeps the recorded backup and records the new hash when the
+ * text read still had the recorded hash: nothing but skydeck's own entries changed since, so that
+ * backup is still the file from before skydeck. Otherwise both keys go, and uninstall removes the
+ * entries from the file as it is. The backup this write made is never the recorded one then: it
+ * holds an entry of skydeck's, which restoring it would bring back.
+ */
+function record(store: Store, read: string | null, edit: SettingsEdit, backup: string): void {
+  store.transaction(() => {
+    const hash = store.getKv('settings_hash');
+    const recorded = store.getKv('settings_backup');
+    if (edit.events.length === HOOK_EVENTS.length) {
+      store.setKv('settings_backup', backup);
+      store.setKv('settings_hash', sha256(edit.text));
+    } else if (hash !== null && recorded !== null && read !== null && sha256(read) === hash) {
+      store.setKv('settings_hash', sha256(edit.text));
+    } else {
+      store.deleteKv('settings_backup');
+      store.deleteKv('settings_hash');
+    }
+  });
 }
 
 /** Follow-up F22: what the first-run question's "done" means, for someone new to skydeck. */
