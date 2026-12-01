@@ -1459,6 +1459,14 @@ export interface StatusAnswer {
    *  build, which does not look. */
   envChanged?: { file: string; changedAtNs: NsText } | null;
 }
+/** Issue #235 (S2 8.3): the names of the server's copy that are compared, each with the keyed
+ *  hash of its value, in name order; `path`: the keyed hashes of PATH's distinct entries, in
+ *  hash order, null when the copy has no PATH. PATH is never in `variables`. No value. Pairs, not
+ *  an object keyed by name: a variable may be named `__proto__`. */
+export interface EnvDigestAnswer {
+  variables: [name: string, hash: string][];
+  path: string[] | null;
+}
 export interface TokenAnswer {
   id: string;
   token: string;

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { CLAUDE_CHILD_VARIABLES } from '../../src/claude/terminal.ts';
@@ -13,6 +14,14 @@ import {
   WINDOW_MARKER_QUIET,
   WINDOW_MARKER_SPEAKING,
 } from '../../src/window/env.ts';
+import {
+  comparableEnvironment,
+  isSkipped,
+  NO_REASON_NAMES,
+  NO_REASON_PREFIXES,
+  SKIPPED_NAMES,
+  SKIPPED_PREFIXES,
+} from '../../src/window/env-compare.ts';
 
 const CWD = '/home/me/projects/app';
 const LINK = '/run/user/1000/skydeck-0a1b2c3d/interop';
@@ -593,6 +602,99 @@ test('shellEnvironment sets SKYDECK_WINDOW to 1 with sessionHint, to quiet witho
         const off = shellEnvironment(server, { cwd: CWD, interop, sessionHint: false });
         assert.equal(on['SKYDECK_WINDOW'], '1', String(held));
         assert.equal(off['SKYDECK_WINDOW'], 'quiet', String(held));
+      }
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Issue #235 (S2 5.2): the skip list of src/window/env-compare.ts holds what env.ts changes
+
+/**
+ * The names env.ts mentions, from its text without comments: every string literal of the form of
+ * an upper-case variable name (a name, or a prefix ending in `_`), and every upper-case member
+ * on any identifier (`env.TERM`, `result.X`). What it cannot see: a name that is not upper-case,
+ * one built in a template literal or by concatenation, and one from a list imported from another
+ * file (CLAUDE_CHILD_VARIABLES, which the skip list spreads itself); the test by behaviour below
+ * catches such a name whenever a probe holds it.
+ */
+function namesInEnvSource(): Set<string> {
+  const source = readFileSync(new URL('../../src/window/env.ts', import.meta.url), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*$/gm, '');
+  const names = new Set<string>();
+  for (const match of source.matchAll(/'([A-Z_][A-Z0-9_]*)'/g)) names.add(match[1] ?? '');
+  for (const match of source.matchAll(/[A-Za-z_$][\w$]*\.([A-Z_][A-Z0-9_]*)\b/g)) {
+    names.add(match[1] ?? '');
+  }
+  return names;
+}
+
+test('the skip list holds every name env.ts names, and names none it dropped', () => {
+  const inSource = namesInEnvSource();
+  // Conditional in env.ts, so not skipped by name: comparableEnvironment applies the same
+  // conditions (the test by behaviour below proves it).
+  const conditional = ['NODE_COMPILE_CACHE', 'GIT_ASKPASS'];
+  // Covered by the VSCODE_ prefix.
+  assert.equal(isSkipped('VSCODE_GIT_ASKPASS_MAIN'), true);
+  const exceptions = new Set([...conditional, 'VSCODE_GIT_ASKPASS_MAIN']);
+  for (const name of conditional) assert.equal(isSkipped(name), false, name);
+  assert.ok(inSource.size >= 25, `the scan found only ${inSource.size} names`);
+
+  for (const name of inSource) {
+    if (exceptions.has(name)) continue;
+    if (name.endsWith('_')) {
+      assert.ok(SKIPPED_PREFIXES.includes(name), `env.ts's prefix ${name} is not skipped`);
+    } else {
+      assert.ok(isSkipped(name), `env.ts names ${name}, which the skip list does not hold`);
+    }
+  }
+  for (const name of SKIPPED_NAMES) {
+    if (NO_REASON_NAMES.includes(name) || CLAUDE_CHILD_VARIABLES.includes(name)) continue;
+    assert.ok(inSource.has(name), `${name} is skipped as env.ts's, and env.ts no longer names it`);
+  }
+  for (const prefix of SKIPPED_PREFIXES) {
+    if (NO_REASON_PREFIXES.includes(prefix)) continue;
+    assert.ok(
+      inSource.has(prefix),
+      `${prefix} is skipped as env.ts's, and env.ts no longer names it`,
+    );
+  }
+});
+
+test('what serverEnvironment, programEnvironment and shellEnvironment remove or set never shows in comparableEnvironment', () => {
+  const probes: Record<string, string>[] = [];
+  for (const askpassMain of [true, false]) {
+    for (const cache of ['same', 'different'] as const) {
+      for (const marker of [undefined, '', '1', 'quiet', 'x']) {
+        const env = everyVariable();
+        if (!askpassMain) delete env['VSCODE_GIT_ASKPASS_MAIN'];
+        env['SKYDECK_LAUNCHER_CACHE'] = '/launcher-cache';
+        env['NODE_COMPILE_CACHE'] = cache === 'same' ? '/launcher-cache' : '/mine';
+        if (marker === undefined) delete env[WINDOW_MARKER];
+        else env[WINDOW_MARKER] = marker;
+        probes.push(env);
+      }
+    }
+  }
+  for (const probe of probes) {
+    const expected = comparableEnvironment(probe);
+    const where = JSON.stringify({
+      askpass: probe['VSCODE_GIT_ASKPASS_MAIN'],
+      cache: probe['NODE_COMPILE_CACHE'],
+      marker: probe[WINDOW_MARKER],
+    });
+    assert.deepEqual(comparableEnvironment(serverEnvironment(probe).env), expected, where);
+    for (const base of [serverEnvironment(probe).env, probe]) {
+      for (const sessionHint of [true, false]) {
+        for (const interop of [LINK, null]) {
+          for (const hyperlinks of [true, false]) {
+            const made = programEnvironment(base, { cwd: CWD, interop, hyperlinks, sessionHint });
+            assert.deepEqual(comparableEnvironment(made), expected, `program ${where}`);
+          }
+          const shell = shellEnvironment(base, { cwd: CWD, interop, sessionHint });
+          assert.deepEqual(comparableEnvironment(shell), expected, `shell ${where}`);
+        }
       }
     }
   }
