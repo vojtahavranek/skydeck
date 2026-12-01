@@ -87,7 +87,9 @@ the whole output. Anything else (a refusal): STOP, show it.
 or feed them from a pipe (`printf 'y\n' |`, `yes |`). Tell them first what a yes to each does:
 
 - `Add them? [y/N]`: adds the two hook entries (after a backup of the file), so that skydeck records
-  every session that starts from now on. A no ends the install with nothing changed.
+  every session that starts from now on; the start hook also gives a session that starts in a
+  terminal of skydeck's window one line of context (its environment is a copy; `skydeck doctor`
+  says why a command fails only there). A no ends the install with nothing changed.
 - `Mark 3 sessions older than 7 days as done? [y/N]` (asked once, when there are such sessions; the
   number varies): hides them from skydeck's list. Nothing is stopped or deleted.
 - `Turn the shortcut off? [y/N]` (while it is on): turns off Claude Code's ← shortcut in

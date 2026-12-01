@@ -38,7 +38,8 @@ the update dialog"; W54 checks the version number, at "The version number"; W55 
 session unread, at "Marked unread"; W56 checks a session's shell (issue #199), at "A session's
 shell"; W57 checks dragging a session of Open with a mouse and a pen (issue #179), at "Dragging a
 session in Open"; W58 checks the bar of a changed shell startup file (issue #234), at "A changed
-shell startup file".
+shell startup file"; W59 checks the line a session in the window is told (issue #236), at "What a
+session in the window is told".
 
 Setup:
 
@@ -3939,3 +3940,65 @@ sessions and mark them done.
 
 Not tried before this check was written: all of it — a real login shell with its real startup
 files, and a real "Update now" carrying the time the environment was taken.
+
+## What a session in the window is told
+
+The check of the one line of context skydeck's start hook gives a session that starts in a
+terminal of the window (issue #236; design.md 5.1 and 14; design-step-2.md 7.4;
+[install.md](install.md), "What a session in the window is told"): W59, with real Claude Code and
+throwaway sessions. The tests run the hook with a stand-in environment and look at what it prints;
+only here does Claude Code read the line, and show whether a session gets it at each kind of start
+and whether it shows anywhere you look.
+
+## W59. What a throwaway session in the window is told (real claude)
+
+Setup: skydeck updated to a commit that has the line (`skydeck update`, W32), but `skydeck install`
+not yet run since, so that the settings file still has the older `SessionStart` entry; the window
+open from a terminal of your own (`skydeck window`); the throwaway folder there
+(`mkdir -p ~/skydeck-try`). Note `claude --version`. Throughout: type a word only where the step
+says the keyboard is (the key bar names the zone; Ctrl+Shift+L switches it). "Ask it" below means:
+type `Did a hook or the system tell you anything about skydeck when this session started? Quote it
+word for word, or say no. Do not run any tool.` and Enter, and wait for the answer. The sentence is:
+
+```text
+This session runs in a skydeck window terminal. Its environment is a copy taken when the window's server started. If a command works in the user's own terminal but fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`.
+```
+
+1. **Before install.** In a terminal of your own, `skydeck doctor`. Expected: `ok       hook
+   entries present in …` and the line `info     the SessionStart hook entry in … is of an older
+   form: a session in a window terminal is not told about skydeck doctor; run skydeck install to
+   replace it`, and the verdict as before. In the window, Ctrl+Shift+N, the throwaway folder, a
+   label `hint-0`, Enter; ask it. Expected: it was told nothing about skydeck. `/exit`.
+2. **Install, no, then yes.** In a terminal of your own, in the checkout, `bin/skydeck install`.
+   Expected: the Hooks section `skydeck replaces its SessionStart hook entry in …`, the two lines
+   `as it is` and `as it will be`, and `> Replace it? [y/N]`. Answer `n`. Expected: `kept    the
+   SessionStart hook entry as it is: …`, and the install ends with `skydeck is installed`, exit 0
+   (`echo $?`). Run `bin/skydeck install` again and answer `y`. Expected: `set     the new
+   command of the SessionStart hook entry in …` and `backup  …`. Then
+   `grep -c skydeck-hook ~/.claude/settings.json` prints `2` (one entry per event, not three), and
+   `skydeck doctor` has no line about an older form.
+3. **A first start.** In the window, Ctrl+Shift+N, the throwaway folder, a label `hint-1`, Enter.
+   Expected: nothing new shows in the session's normal view as it starts (no line about skydeck, no
+   hook message). Ask it. Expected: it quotes the sentence.
+4. **A resume.** `/exit`, then `Resume here` on its card. Ask it. Expected: it quotes the
+   sentence.
+5. **After `/clear`.** Type `/clear` and Enter. Ask it. Expected: it quotes the sentence.
+6. **After a compaction.** Type `/compact` and Enter, and wait for it to end. Ask it. Expected:
+   it quotes the sentence.
+7. **The variable.** In the session, `!echo $SKYDECK_WINDOW` and Enter. Expected: `1`. Open the
+   session's shell (Ctrl+Shift+S) and type `echo $SKYDECK_WINDOW`. Expected: `1`. Close the shell.
+8. **A plain terminal.** In a terminal of your own (not one of the window's), in the throwaway
+   folder, `echo "[$SKYDECK_WINDOW]"`: `[]`. Start `claude` there and ask it. Expected: it was told
+   nothing about skydeck. `/exit`.
+9. **The setting.** In Settings, turn `Tell sessions about skydeck doctor` off. Leave `hint-1`
+   running. Ctrl+Shift+N, the throwaway folder, a label `hint-2`, Enter; ask it. Expected: it was
+   told nothing; `!echo $SKYDECK_WINDOW` prints `quiet`. In `hint-1`, `!echo $SKYDECK_WINDOW` still
+   prints `1`. Turn the setting on again.
+10. **Nothing logged.** `tail ~/.local/state/skydeck/hook.log` (no such file is fine). Expected: no
+   line from the time of this check.
+
+Write down: for each step whether it went as expected, and the words where they differ; the Claude
+Code version; for steps 3 to 6, what the session quoted, and whether anything showed in the normal
+view. At the end, `/exit` the throwaway sessions and mark them done.
+
+Not tried before this check was written: all of it.

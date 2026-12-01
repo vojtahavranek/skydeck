@@ -26,9 +26,11 @@ Leave the folder where it is: the install links to it. If `bin/skydeck` says tha
 Node.js, put the path of a newer `node` in front: `SKYDECK_NODE=/path/to/node bin/skydeck install`.
 
 The install adds two hooks to Claude Code's settings file, `~/.claude/settings.json`, which tell
-skydeck when a session starts and when it ends. It shows you the exact entries first, and keeps a
-copy of the file as it was. It asks up to three questions, each in a section of its own and on a
-line that starts with `> `; Enter alone answers no, and a no to the first one ends the install with
+skydeck when a session starts and when it ends; the start hook also gives a session that starts in a
+terminal of skydeck's window one line of context: that its environment is a copy, and that `skydeck
+doctor` says why a command fails only there. It shows you the exact entries first, and keeps a copy
+of the file as it was. It asks up to three questions, each in a section of its own and on a line
+that starts with `> `; Enter alone answers no, and a no to the first one ends the install with
 nothing changed. At the end it lists every file it changed, with its backup, under `Changed`, and
 what to do next under `Next`.
 

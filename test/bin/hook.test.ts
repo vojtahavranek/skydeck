@@ -1108,3 +1108,23 @@ describe('hook: the one line of context (#236, design 5.1)', () => {
     assertStartSpoolFile(s);
   });
 });
+
+// The hook's own line is LINE (the describe above), so the docs that quote SENTENCE quote it.
+describe('hook: the sentence in the docs (#236)', () => {
+  /** How many lines of `text` are the sentence alone, in a fenced `text` block, at any indent. */
+  function quoted(text: string): number {
+    const lines = text.split('\n').map((line) => line.trim());
+    return lines.filter(
+      (line, index) =>
+        line === SENTENCE && lines[index - 1] === '```text' && lines[index + 1] === '```',
+    ).length;
+  }
+
+  for (const doc of ['docs/design.md', 'docs/install.md']) {
+    test(`${doc} quotes the sentence as the hook prints it, on one line in a text block`, () => {
+      const text = readFileSync(fileURLToPath(new URL(`../../${doc}`, import.meta.url)), 'utf8');
+
+      assert.equal(quoted(text), 1);
+    });
+  }
+});

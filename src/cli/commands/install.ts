@@ -9,8 +9,9 @@
 // The settings file is the one place where skydeck changes Claude Code's configuration on its own
 // account (principle 2), so that step adds nothing but the two entries (or sets the command of
 // its own entry of an older form, where it is), never touches other hooks, never writes over a
-// change it did not show, and records what uninstall needs to undo exactly this change. Every check that can stop install runs before anything is created, so a refusal, or
-// a no, leaves nothing behind (ruled by the plan owner). The ← step is the user's own choice made
+// change it did not show, and records what uninstall needs to undo exactly this change. Every
+// check that can stop install runs before anything is created, so a refusal, or a no, leaves
+// nothing behind (ruled by the plan owner). The ← step is the user's own choice made
 // through skydeck: after a yes it sets that one key in Claude Code's global config file, and it
 // never changes install's result.
 //
@@ -176,7 +177,7 @@ function output(ctx: Context): Output {
   };
 }
 
-/** The width of the result words of the Hooks section: `linked`, `backup`, `added`, `set`, `kept`. */
+/** The width of the Hooks section's result words: `linked`, `backup`, `added`, `set`, `kept`. */
 const HOOKS_WIDTH = 6;
 
 export const command: Command = {
@@ -364,9 +365,9 @@ function readSettings(files: Files, path: string): string | null {
 /**
  * The exact groups that will be appended, by event: each entry on one line, its event, its whole
  * command and its timeout (hookEntryLine); then a hook of an older form whose command is replaced,
- * as it is and as it will be, and why (showReplaced). An entry the line cannot show whole, a command with a
- * character a terminal would act on above all, is shown as JSON instead: jsonText escapes, rather
- * than drops, such a character, so what is shown is what is written (principle 2).
+ * as it is and as it will be, and why (showReplaced). An entry the line cannot show whole, a
+ * command with a character a terminal would act on above all, is shown as JSON instead: jsonText
+ * escapes, rather than drops, such a character, so what is shown is what is written (principle 2).
  *
  * The file does not go back as it was, only with the entries added: it is parsed and written in
  * skydeck's formatting. When that would change more than the entries, one more line says so and
@@ -526,9 +527,9 @@ function makeLinks(out: Output, files: Files, links: readonly Link[], changes: C
 
 /**
  * Design 8 (3) after the yes: checks once more, right before writing, that the file is what was
- * shown; keeps it in a new backup; writes the entries; records what uninstall needs (record). A write
- * that fails is an ordinary error naming the file, and the backup this run made of the unchanged
- * file is removed again.
+ * shown; keeps it in a new backup; writes the entries; records what uninstall needs (record). A
+ * write that fails is an ordinary error naming the file, and the backup this run made of the
+ * unchanged file is removed again.
  */
 function writeSettings(out: Output, deck: Deck, prepared: Prepared, changes: Change[]): void {
   const { files } = deck.platform;

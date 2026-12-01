@@ -288,7 +288,7 @@ function hooksIn(groups: unknown): unknown[] {
   );
 }
 
-/** The two forms a hook that install wrote can have: what it writes now, and what it wrote before. */
+/** The two forms of a hook that install wrote: what it writes now, and what it wrote before. */
 type OwnForm = 'current' | 'older';
 
 /**
@@ -355,12 +355,12 @@ export function addHookEntries(settingsText: string | null, hookPath: string): S
 
 /**
  * Removes, from each hooked event, the hook objects that install wrote, now or before (isOwnHook:
- * the command is exactly hookCommand(hookPath, event) or one of olderHookCommands); then drops matcher groups left with no hooks, event arrays
- * left empty, and `hooks` when left empty. Nothing else changes: another hook that merely names
- * the path, a hook under another event, a group or array that was empty before, all stay. `events`
- * names the events that lost an entry; `changed` is true when anything went. Throws SkydeckError
- * when hookPath is empty or blank. A hookPath with a quote cannot be in any command install wrote,
- * so nothing is removed.
+ * the command is exactly hookCommand(hookPath, event) or one of olderHookCommands); then drops
+ * matcher groups left with no hooks, event arrays left empty, and `hooks` when left empty. Nothing
+ * else changes: another hook that merely names the path, a hook under another event, a group or
+ * array that was empty before, all stay. `events` names the events that lost an entry; `changed`
+ * is true when anything went. Throws SkydeckError when hookPath is empty or blank. A hookPath with
+ * a quote cannot be in any command install wrote, so nothing is removed.
  */
 export function removeHookEntries(settingsText: string, hookPath: string): SettingsEdit {
   if (hookPath.trim() === '') {

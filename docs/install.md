@@ -185,8 +185,8 @@ Hooks
   skydeck adds these hook entries to /home/you/.claude/settings.json
   (the file is backed up first):
 
-    SessionStart  '/home/you/.local/share/skydeck/skydeck-hook' SessionStart >/dev/null 2>&1 || true  timeout 5 s
-    SessionEnd    '/home/you/.local/share/skydeck/skydeck-hook' SessionEnd >/dev/null 2>&1 || true    timeout 5 s
+    SessionStart  '/home/you/.local/share/skydeck/skydeck-hook' SessionStart 2>/dev/null || true    timeout 5 s
+    SessionEnd    '/home/you/.local/share/skydeck/skydeck-hook' SessionEnd >/dev/null 2>&1 || true  timeout 5 s
 
 > Add them? [y/N]
 ```
@@ -359,6 +359,35 @@ Running `install` again changes nothing: its Hooks section says `hook entries al
 changed`. While the ← shortcut is on, it asks that question again. When python3 3.9 or newer is
 missing, a section `Window` says that the window needs it and the commands do not.
 
+**An installation from before the start hook could speak.** Until this change, install wrote the
+`SessionStart` entry with `>/dev/null 2>&1 || true`, which drops everything the hook prints, so a
+session in the window is told nothing ("What a session in the window is told", under the window).
+An update brings the new hook but never changes Claude Code's settings file. Install then finds
+that older entry, which is still skydeck's, and asks first (on stderr):
+
+```
+Hooks
+  skydeck replaces its SessionStart hook entry in /home/you/.claude/settings.json
+  (the file is backed up first):
+
+    as it is       '/home/you/.local/share/skydeck/skydeck-hook' SessionStart >/dev/null 2>&1 || true  timeout 5 s
+    as it will be  '/home/you/.local/share/skydeck/skydeck-hook' SessionStart 2>/dev/null || true      timeout 5 s
+
+  With the new entry the hook can tell a session that starts in a skydeck window terminal,
+  in one line of context, that skydeck doctor says why a command fails only there.
+
+> Replace it? [y/N]
+```
+
+A `y` makes a backup and changes only that entry's command, where it is (a timeout you set stays):
+`set     the new command of the SessionStart hook entry in /home/you/.claude/settings.json` and
+`backup  ...`. A no, or the end of input, keeps the file as it is, says `kept    the SessionStart
+hook entry as it is: a session in the window is not told about skydeck doctor (skydeck install asks
+again)`, and the install goes on and succeeds; the next install asks again. When an entry is
+missing as well, the section shows both, what is added and what is replaced, under the one
+question `Add them? [y/N]`, and its no ends the install as above. `skydeck uninstall` removes the
+entry in either form.
+
 **4. Put `~/.local/bin` on `PATH`.** Install creates the folder and the link `~/.local/bin/skydeck`.
 
 ```sh
@@ -454,7 +483,7 @@ npm run check
 
 | Where | What |
 |---|---|
-| `<claudeHome>/settings.json` (default `~/.claude/settings.json`) | Two hook entries are added: `SessionStart` and `SessionEnd`, each running `'<dataDir>/skydeck-hook' <event> >/dev/null 2>&1 \|\| true` with a timeout of 5 seconds. Everything else in the file keeps its key order, and its content except a number that cannot be written back exactly (the question names it; the backup has it). The file is parsed and written back in skydeck's formatting (two-space indentation, a newline at the end); when that changes more than the entries, the question has one more line (below). If the file does not exist but the folder does, install creates it. Hook entries that belong to something else are never touched. |
+| `<claudeHome>/settings.json` (default `~/.claude/settings.json`) | Two hook entries are added, each with a timeout of 5 seconds: `SessionStart` running `'<dataDir>/skydeck-hook' SessionStart 2>/dev/null \|\| true`, and `SessionEnd` running `'<dataDir>/skydeck-hook' SessionEnd >/dev/null 2>&1 \|\| true`. The hook prints nothing, but at the start of a session in a terminal of the window one line of context for that session ("What a session in the window is told"); the `SessionStart` command lets that line through, both drop the hook's errors. A `SessionStart` entry of the older form, `... SessionStart >/dev/null 2>&1 \|\| true`, is replaced after a question ("An installation from before the start hook could speak"). Everything else in the file keeps its key order, and its content except a number that cannot be written back exactly (the question names it; the backup has it). The file is parsed and written back in skydeck's formatting (two-space indentation, a newline at the end); when that changes more than the entries, the question has one more line (below). If the file does not exist but the folder does, install creates it. Hook entries that belong to something else are never touched. |
 | `<claudeHome>/settings.json.skydeck-backup-<YYYYMMDDTHHMMSSZ>` | The file as it was before, readable by you only. The time is UTC; a second backup in the same second gets `-2`, and so on. Every install that changes the settings makes a new one. skydeck never removes one, not even with `uninstall --purge`. |
 | Claude Code's global config file, `~/.claude.json` (or `.claude.json` in a named `claudeHome`, see "Places") | Only after your `y` to the ← question: `leftArrowOpensAgents` is set to `false` (added after the last key, or its `true` replaced where it is). Nothing else in the file changes; it is mode 600 afterwards (a file you made read-only is never written). `uninstall` leaves it. |
 | `~/.claude.json.skydeck-backup-<YYYYMMDDTHHMMSSZ>` | That file as it was before the change, readable by you only, named as the settings backups are. skydeck never removes it, and `uninstall` does not name it: it holds your account details, so remove it yourself once you no longer need it. |
@@ -705,7 +734,9 @@ is.
 Nothing is fetched or installed for the window. xterm.js, the terminal in the page, and its addons
 are committed in the repository under `vendor/`, with their licences and a list of their hashes
 (`vendor/MANIFEST.json`, which `doctor` checks). `npm ci` is still for development only. An
-installation of step 1 needs no `skydeck install` again: the hook entries are unchanged.
+installation of step 1 needs no `skydeck install` again for the window to work; run it once so
+that sessions in the window are told about `skydeck doctor` ("What a session in the window is
+told" below): it replaces the older `SessionStart` entry after asking.
 
 ### Starting it: `skydeck window`
 
@@ -784,6 +815,27 @@ With bash all four files are looked at, though a login shell reads only the firs
 `.bash_profile`, `.bash_login`, `.profile` that exists, so an edit of one it does not read shows the
 bar too; and with bash as your login shell, a zsh you start from its startup file has its zsh files
 not looked at.
+
+**What a session in the window is told.** When a command works in your own terminal and fails in
+a session of the window, the one who meets the failure is usually the agent in that session, and it
+does not know that the session's environment is a copy. So a session that starts in a terminal of
+the window is told, in one line of context that skydeck's start hook gives Claude Code:
+
+```text
+This session runs in a skydeck window terminal. Its environment is a copy taken when the window's server started. If a command works in the user's own terminal but fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`.
+```
+
+It is told at every start Claude Code reports to the hook: a first start, a resume, after `/clear`,
+after a compaction. The line goes into the session's context, not into the conversation you type.
+A session in any other terminal is told nothing. skydeck starts the programs and shells of the
+window with `SKYDECK_WINDOW=1` for it; `Tell sessions about skydeck doctor` in Settings
+(`window.sessionHint`) turns it off: they then get `SKYDECK_WINDOW=quiet`, and the hook says
+nothing. A change counts for sessions and shells started after it; one that runs keeps what it got.
+A program started from a session of the window or from its shell has the variable too, so a
+`claude` started there is told the same (its environment is the same copy). The line needs the
+`SessionStart` entry that `skydeck install` writes now: with the older entry ("An installation from
+before the start hook could speak") nothing gets through, and `skydeck doctor` says so in an `info`
+line until `skydeck install` replaces it.
 
 | Option | What it does |
 |---|---|
@@ -2497,7 +2549,7 @@ broken installation.
 | Check | A `problem` means |
 |---|---|
 | skydeck, Claude Code, system | Never a problem: the three lines under Versions, first of all, say what runs, so that a report of a problem can say it too. `skydeck` is the line `skydeck --version` prints. `Claude Code` is the first line that `<claudeCommand> --version` prints, without the ` (Claude Code)` at its end (at most 60 characters), or `Claude Code: version not read (<why>)`: `not installed`, `timed out after 5 s`, `exited <n>`, `ended by a signal`, `printed no version`, `could not be started: <code>` (such as `EACCES`), or `the configuration cannot be read` (then nothing is started). `system` is the distribution's name (`PRETTY_NAME` in `/etc/os-release`) and the kernel's release (on WSL it ends in `WSL2`), `unknown` for what cannot be read. |
-| hook entries | `SessionStart` or `SessionEnd` has no entry in the settings file that is exactly what install writes, or wrote before, for `<dataDir>/skydeck-hook`. Run `skydeck install`. An entry of the older form (the `SessionStart` command ending in `>/dev/null 2>&1 \|\| true`) is no problem, but one `info` line says so: `info     the SessionStart hook entry in <file> is of an older form: a session in a window terminal is not told about skydeck doctor; run skydeck install to replace it` (it shows whatever `window.sessionHint` says). |
+| hook entries | `SessionStart` or `SessionEnd` has no entry in the settings file that is exactly what install writes, or wrote before, for `<dataDir>/skydeck-hook`. Run `skydeck install`. An entry of the older form (the `SessionStart` command ending in `>/dev/null 2>&1 \|\| true`) is no problem, but one `info` line says so: `info     the SessionStart hook entry in <file> is of an older form: a session in a window terminal is not told about skydeck doctor; run skydeck install to replace it` (it shows whatever `window.sessionHint` says; see "What a session in the window is told"). |
 | the hook link | `<dataDir>/skydeck-hook` does not resolve to a file. Run `bin/skydeck install` from the checkout. |
 | Node.js | The Node.js that runs `doctor` is older than 24.12. |
 | database | The database does not exist (run `skydeck install`), cannot be opened, or is not writable. |
@@ -2582,6 +2634,13 @@ count) and `Your branch is behind '<upstream>' by <n> commits`, the update was n
 below.
 
 Each commit's line shows its subject's first 200 characters (a longer one ends with `…`).
+
+An update brings the checkout's files, the hook among them, and never changes Claude Code's
+settings file. After the update that brings the line a session in the window is told ("What a
+session in the window is told"), run `skydeck install` once, in a terminal of your own, and answer
+`y` to `Replace it? [y/N]`. Until then the older `SessionStart` entry lets nothing through: the
+sessions in the window are told nothing, which does no harm, and `skydeck doctor` says so in an
+`info` line.
 
 The window may stay open, also for an update that upgrades the database: the old server is stopped
 before any code of the new commit opens the database, so no old server is left to stop by itself
@@ -2960,7 +3019,9 @@ bin/skydeck install
 ```
 
 It re-points the links and says so (`linked ... -> ...`). The settings file is already right, so it
-prints `hook entries already present` and changes nothing there.
+prints `hook entries already present` and changes nothing there (an entry of the older form is the
+one exception: it asks `Replace it? [y/N]`, "An installation from before the start hook could
+speak").
 
 ## Uninstalling
 
@@ -2976,15 +3037,16 @@ C:\Users\you\AppData\Local\skydeck\edge-profile; Edge wrote it and skydeck leave
 yourself)`. Then it undoes the install, in this order:
 
 1. **Settings.** When the settings file is still exactly what install wrote, and the backup install
-   made still exists, the file is replaced by that backup (`restored ... from ...`). Otherwise (you
-   or Claude Code changed the file since) it removes only the two hook entries that are exactly what
-   install wrote, and leaves everything else (`removed the hook entries from ...`). A hook that
-   merely mentions `<dataDir>/skydeck-hook`, or an entry of an install with another hook path, is
-   not skydeck's and stays. This path writes the file in skydeck's formatting too: when that changes
-   more than the removed entries, it first keeps the file as it is in a new backup and says so
-   (`the rest of the file was rewritten in skydeck's formatting; the file as it was is kept in ...`,
-   naming any number that lost digits). When there was no settings file before the install, and
-   nobody changed it since, it removes the file.
+   made still exists and holds no hook entry of skydeck's, the file is replaced by that backup
+   (`restored ... from ...`). Otherwise (you or Claude Code changed the file since) it removes only
+   the two hook entries that are exactly what install writes, or wrote before (the older
+   `SessionStart` entry), and leaves everything else (`removed the hook entries from ...`). A hook
+   that merely mentions `<dataDir>/skydeck-hook`, or an entry of an install with another hook path,
+   is not skydeck's and stays. This path writes the file in skydeck's formatting too: when that
+   changes more than the removed entries, it first keeps the file as it is in a new backup and says
+   so (`the rest of the file was rewritten in skydeck's formatting; the file as it was is kept in
+   ...`, naming any number that lost digits). When there was no settings file before the install,
+   and nobody changed it since, it removes the file.
 2. **Links.** It removes `<dataDir>/skydeck-hook`, `~/.local/bin/skydeck` and `<dataDir>/node`, each
    only when it still points where install pointed it. One that points elsewhere (another checkout,
    or another Node.js) is left alone and named: `left ... alone: it points at ...`.
