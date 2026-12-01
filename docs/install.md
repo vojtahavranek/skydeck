@@ -3038,15 +3038,18 @@ yourself)`. Then it undoes the install, in this order:
 
 1. **Settings.** When the settings file is still exactly what install wrote, and the backup install
    made still exists and holds no hook entry of skydeck's, the file is replaced by that backup
-   (`restored ... from ...`). Otherwise (you or Claude Code changed the file since) it removes only
-   the two hook entries that are exactly what install writes, or wrote before (the older
-   `SessionStart` entry), and leaves everything else (`removed the hook entries from ...`). A hook
-   that merely mentions `<dataDir>/skydeck-hook`, or an entry of an install with another hook path,
-   is not skydeck's and stays. This path writes the file in skydeck's formatting too: when that
-   changes more than the removed entries, it first keeps the file as it is in a new backup and says
-   so (`the rest of the file was rewritten in skydeck's formatting; the file as it was is kept in
-   ...`, naming any number that lost digits). When there was no settings file before the install,
-   and nobody changed it since, it removes the file.
+   (`restored ... from ...`). After a yes to `Replace it?` there are two backups: when nobody
+   changed the file since, the one that comes back is the first install's (the file as it was before
+   skydeck), not the one the replace named, which holds skydeck's older entry and is never restored.
+   Otherwise (you or Claude Code changed the file since) it removes only the two hook entries that
+   are exactly what install writes, or wrote before (the older `SessionStart` entry), and leaves
+   everything else (`removed the hook entries from ...`). A hook that merely mentions
+   `<dataDir>/skydeck-hook`, or an entry of an install with another hook path, is not skydeck's and
+   stays. This path writes the file in skydeck's formatting too: when that changes more than the
+   removed entries, it first keeps the file as it is in a new backup and says so (`the rest of the
+   file was rewritten in skydeck's formatting; the file as it was is kept in ...`, naming any number
+   that lost digits). When there was no settings file before the install, and nobody changed it
+   since, it removes the file.
 2. **Links.** It removes `<dataDir>/skydeck-hook`, `~/.local/bin/skydeck` and `<dataDir>/node`, each
    only when it still points where install pointed it. One that points elsewhere (another checkout,
    or another Node.js) is left alone and named: `left ... alone: it points at ...`.

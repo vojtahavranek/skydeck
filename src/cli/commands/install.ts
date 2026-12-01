@@ -10,10 +10,10 @@
 // account (principle 2), so that step adds nothing but the two entries (or sets the command of
 // its own entry of an older form, where it is), never touches other hooks, never writes over a
 // change it did not show, and records what uninstall needs to undo exactly this change. Every
-// check that can stop install runs before anything is created, so a refusal, or a no, leaves
-// nothing behind (ruled by the plan owner). The ← step is the user's own choice made
-// through skydeck: after a yes it sets that one key in Claude Code's global config file, and it
-// never changes install's result.
+// check that can stop install runs before anything is created, so a refusal, or a no to
+// `Add them?`, leaves nothing behind (ruled by the plan owner). The ← step is the user's own
+// choice made through skydeck: after a yes it sets that one key in Claude Code's global config
+// file, and it never changes install's result.
 //
 // What it prints comes in sections (design 8): a heading, its explanation indented by two spaces,
 // each question on a line of its own that starts `> `, and short results under it; then a summary

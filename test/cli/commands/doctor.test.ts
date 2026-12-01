@@ -184,7 +184,7 @@ describe('doctor: an entry of the older form (#236)', () => {
     );
   });
 
-  /** doctor's line for an older SessionStart entry, as the plan words it. */
+  /** doctor's line for an older SessionStart entry, as the guide words it. */
   const olderLine = (d: TestPlatform): string =>
     `info     the SessionStart hook entry in ${settingsFile(d.places)} is of an older form: a ` +
     'session in a window terminal is not told about skydeck doctor; run skydeck install to replace it';

@@ -10,6 +10,7 @@ import {
   readlinkSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -1189,9 +1190,14 @@ describe('install: an entry of the older form (#236)', () => {
     assert.equal(kv(d, 'settings_hash'), null);
   });
 
-  test('the file changed while Replace it? was open: exit 1, the change kept', async (t) => {
+  test('the file changed while Replace it? was open: exit 1, the change kept, nothing written or re-pointed', async (t) => {
     const d = testPlatform(t);
     await older(d, '{"model":"opus"}');
+    // A link install would point anew, so that a run that got past the question would show.
+    const elsewhere = join(d.sandbox.root, 'other-checkout', 'bin', 'skydeck');
+    unlinkSync(d.places.binLink);
+    symlinkSync(elsewhere, d.places.binLink);
+    const recorded = [kv(d, 'settings_backup'), kv(d, 'settings_hash')];
     const captured = capture({ lines: ['y'] });
     const io = {
       ...captured.io,
@@ -1207,6 +1213,35 @@ describe('install: an entry of the older form (#236)', () => {
     assert.match(captured.stderr(), /settings\.json changed while the question was open/);
     assert.equal(readFileSync(settingsFile(d.places), 'utf8'), '{"model":"sonnet"}');
     assert.deepEqual(backups(d.places), [backupOf(d)]);
+    assert.equal(readlinkSync(d.places.binLink), elsewhere);
+    assert.equal(captured.stdout(), '');
+    assert.deepEqual([kv(d, 'settings_backup'), kv(d, 'settings_hash')], recorded);
+  });
+
+  test('a write that fails after the yes to Replace it?: a plain error, the new backup removed, file and record as before', async (t) => {
+    const d = testPlatform(t);
+    const text = await older(d, '{"model":"opus"}');
+    const recorded = [kv(d, 'settings_backup'), kv(d, 'settings_hash')];
+    const real = d.platform.files;
+    const files: Files = {
+      ...real,
+      writeText(path: string, content: string, mode?: number): void {
+        if (path === settingsFile(d.places)) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        real.writeText(path, content, mode);
+      },
+    };
+
+    const r = await run({ ...d.platform, files }, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 1);
+    assert.equal(r.prompts[0], '> Replace it? [y/N] ');
+    assert.match(r.stderr, /cannot write .*settings\.json \(EACCES\); it was not changed/);
+    assert.doesNotMatch(r.stderr, /internal error/);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), text);
+    assert.deepEqual(backups(d.places), [backupOf(d)], 'the backup of this run is gone');
+    assert.deepEqual([kv(d, 'settings_backup'), kv(d, 'settings_hash')], recorded);
   });
 
   test('an older entry in a file in other formatting: the rewrite line after the reason', async (t) => {
