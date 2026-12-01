@@ -10,8 +10,10 @@
 // sandbox, to prove that the server hands the hint its login shell and its environment. Real
 // clock: every time is many minutes away from now and, but in the case of a file dated later than
 // now, before now. In the test process (A19) on the sandbox's platform; never a real home or a
-// real startup file.
+// real startup file. Issue #235's `POST /env-digest` on a running server is at the end: it answers
+// for the server's own copy, and logs nothing.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -19,6 +21,7 @@ import type { TestContext } from 'node:test';
 
 import type { Ns } from '../../src/platform/types.ts';
 import { controlClient } from '../../src/window/client.ts';
+import { digestEnvironment } from '../../src/window/env-compare.ts';
 import { DISMISSED_KEY } from '../../src/window/env-hint.ts';
 import type { EnvHintPayload } from '../../src/window/protocol.ts';
 import { sleep } from '../helpers/keeper.ts';
@@ -317,5 +320,36 @@ describe('the environment hint through the server (S2 5.2)', () => {
       file: '~/.config/zsh/.zshrc',
       takenAtNs: String(h.taken),
     });
+  });
+});
+
+describe('POST /env-digest on a running server (issue #235, S2 8.3)', () => {
+  test("it answers for the server's own copy: a variable of its environment under the hash of its value, a skipped one not, and server.log holds no line for it", async (t) => {
+    const marked = `MARKED-${randomBytes(9).toString('hex')}`;
+    const d = serverSandbox(t, {
+      env: { MARKED_VAR: marked, TERM: 'screen', SKYDECK_ENV_ORIGIN: '/an/origin' },
+    });
+    const test = await d.start();
+    const key = new Uint8Array(randomBytes(32));
+    const client = controlClient(d.platform.net, d.files.serverSock);
+
+    const answer = await client.envDigest(key);
+    const again = await client.envDigest(key);
+
+    assert.ok(answer !== 'unknown-route');
+    assert.deepEqual(again, answer);
+    const hashes = new Map(answer.variables);
+    const expected = new Map(digestEnvironment({ MARKED_VAR: marked }, key).variables);
+    assert.equal(hashes.get('MARKED_VAR'), expected.get('MARKED_VAR'));
+    assert.equal(hashes.has('TERM'), false);
+    assert.equal(hashes.has('SKYDECK_ENV_ORIGIN'), false);
+    assert.equal(hashes.has('PATH'), false);
+    assert.ok(answer.path !== null && answer.path.length > 0);
+    const logged = [...test.logs(), ...d.serverLog()].join('\n');
+    assert.equal(logged.includes('env-digest'), false);
+    assert.equal(logged.includes('MARKED'), false);
+    for (const hash of [...hashes.values(), ...answer.path]) {
+      assert.equal(logged.includes(hash), false);
+    }
   });
 });

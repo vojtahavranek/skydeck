@@ -837,6 +837,75 @@ A program started from a session of the window or from its shell has the variabl
 before the start hook could speak") nothing gets through, and `skydeck doctor` says so in an `info`
 line until `skydeck install` replaces it.
 
+**When a session lacks a variable your terminal has.** The bar above sees a startup file's date,
+not what the window's copy of the environment lacks: a startup file that stopped halfway in the
+terminal that started the server, a variable you exported by hand, or a `skydeck window --restart`
+typed in an old terminal leave sessions without variables no date shows. `skydeck doctor` names
+them, in one `info` line after its environment line:
+
+```text
+info     this terminal has 2 variables the window's server lacks or has with another value: AWS_PROFILE, PATH; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it
+```
+
+It names the variables your side has that the copy lacks, and the ones both have with different
+values; one only the copy has is not named. `PATH` is compared entry by entry (order and repeats do
+not count) and named when your side has an entry the copy lacks. Variables that differ in every
+terminal anyway are not looked at (`TERM`, `PWD`, `SHLVL`, a terminal program's own, Claude Code's,
+skydeck's own); `SSH_AUTH_SOCK` and `SSH_AGENT_PID` are, on purpose: a dead agent in the copy is
+what sessions trip on. Only names are shown, never a value: no value leaves either side, the
+comparison is made with hashes under a random key that `doctor` makes for that one run, and
+nothing of it is stored or logged. With no server running, one that does not answer, one of
+another checkout or build, one still starting or one from before this comparison, nothing is
+compared and nothing is added.
+
+Where you run it decides what is compared:
+
+- **in a terminal of your own**: that terminal's environment;
+- **in a session of the window, or its shell**: the session's environment is the copy itself, so
+  `doctor` starts your login shell once (bash, zsh or fish only), as a new terminal would, with
+  its startup files, for at most 10 seconds, from a small environment of its own (`HOME`, `USER`,
+  `LOGNAME`, `SHELL`, `TERM`, the system's `PATH`, your language settings), with no input and
+  its error output dropped; the line then starts `a fresh shell has …` and says to open a new
+  terminal and run `skydeck window --restart`. Its startup files do once more what they do in
+  every new terminal, so run it once, not in a loop. A shell that does not finish in time (it is
+  stopped, with what it started), ends with a failure or prints nothing gives one line that says
+  so instead (`a fresh login shell (/bin/bash) did not finish within 10 s and was stopped, so the
+  environment was not compared: a shell startup file may stop halfway; …`), and another shell is
+  not started (`the login shell is /bin/ksh, not bash, zsh or fish: …`);
+- **in a Claude Code session outside the window**: nothing is compared (Claude Code gives its
+  commands variables of its own that no restart would bring): `the environment is not compared
+  from inside Claude Code: …; run skydeck doctor in a terminal of your own to compare that
+  terminal`.
+
+`skydeck window`, when it finds its server already running, says the same on standard error
+(`skydeck: this terminal has …`), once for each server and list of names: a second run with the
+same list is silent. It starts no shell for it, says nothing inside the window, and its result and
+exit code do not change.
+
+Limits:
+
+- it only speaks when you run a command in that terminal (`doctor`, or `skydeck window`): nothing
+  compares in the background;
+- a variable you set on purpose in one terminal (a virtual environment, `direnv`) shows too;
+- a tool that exports a fresh value in every shell shows as "another value" every time until
+  skydeck's list of such names has it;
+- the fresh shell starts from a small environment, so what your terminal program gives its shells
+  is not seen there;
+- a startup file that stops at a prompt either goes on (there is no input to wait for) or does not
+  finish: you get the names, or the line that it did not finish;
+- a startup file that hands over to another shell (`exec zsh` at the end of a bash profile) gives
+  `printed no environment`, and the line says that a startup file may hand over to another shell;
+- a variable whose name is not a plain name (an exported bash function, a name with a dot) is not
+  seen in the fresh shell;
+- a variable a startup file builds from what the terminal already gave it
+  (`export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}:/more"`, as some do for `XDG_DATA_DIRS` or
+  `MANPATH`) comes out otherwise in the fresh shell, which starts without the terminal's value:
+  `doctor` inside the window names it every time, and a restart does not change that;
+- in a Claude Code session outside the window nothing is compared (above);
+- a Claude Code session of the window started before this update gets that same line; a shell of
+  the window opened before it compares as a terminal (it read your startup files over the copy, so
+  `doctor` there names what they add); start them again for the fresh shell.
+
 | Option | What it does |
 |---|---|
 | (none) | As above. |
@@ -2450,16 +2519,18 @@ promised.
 ### What `doctor` says about the window
 
 After the lines of step 1, `skydeck doctor` prints the window's. It starts no program for them but
-`python3 --version`, nothing on Windows, signals nothing, never connects to a keeper and creates
-nothing. Until the window's server has run once (skydeck's key is made then), every one of these
-lines that would be a `problem` is `info`, so that an installation that uses only the commands is
-judged as before.
+`python3 --version` and, only inside the window and only when the window's server answers the
+comparison of the environment, your login shell once (above, "When a session lacks a variable your
+terminal has"); nothing on Windows; it signals nothing but that shell's group at its 10-second
+limit, never connects to a keeper and creates nothing. Until the window's server has run once
+(skydeck's key is made then), every one of these lines that would be a `problem` is `info`, so that
+an installation that uses only the commands is judged as before.
 
 | Check | A `problem` means |
 |---|---|
 | python3 | `python3` on `PATH` is missing, older than 3.9, or gives no version: the window opens no terminal. |
 | `/usr/bin/python3` | It is missing or not executable: the server would run without the core limit that keeps it from writing crash dumps. |
-| the window's server | Normally `info`: whether one runs, its pid, checkout, build, up time, pages, terminals, and where its environment came from. A problem when it runs another build of this checkout (`skydeck window --restart`), runs from another checkout, is alive but does not answer, answers its ping but not its status, or is starting and did not finish within 5 seconds. When a startup file of your login shell changed after the server took its environment, an `info` line follows it: `~/.bashrc changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it` (whether the window's bar is closed or turned off). |
+| the window's server | Normally `info`: whether one runs, its pid, checkout, build, up time, pages, terminals, and where its environment came from. A problem when it runs another build of this checkout (`skydeck window --restart`), runs from another checkout, is alive but does not answer, answers its ping but not its status, or is starting and did not finish within 5 seconds. When a startup file of your login shell changed after the server took its environment, an `info` line follows it: `~/.bashrc changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it` (whether the window's bar is closed or turned off). Then, when the copy lacks variables (or has them with another value), one `info` line names them: `this terminal has <n> variables the window's server lacks or has with another value: <names>; …` in a terminal of your own, `a fresh shell has <n> variables …` inside the window (12 names at most, then `and <n> more`); none when there is no difference. Instead of it: `the environment is not compared from inside Claude Code: …` in a Claude Code session outside the window; inside the window, when the fresh shell gives nothing to compare, `a fresh login shell (<path>) did not finish within 10 s and was stopped` (or `ended with a failure`, `printed no environment`, `could not be started`) `, so the environment was not compared: …`, or `the login shell is <path>, not bash, zsh or fish: …`; and `the environment was not compared: <why>` when the comparison itself fails. None of these is a problem. |
 | port | Something that is not this installation's server listens on `127.0.0.1:<window.port>` inside WSL (`doctor` only reads `/proc/net/tcp`; a program on the Windows side cannot be seen from WSL). Stop it, or set `window.port`. |
 | launch alarm | A launch address was used twice, so another program may have skydeck's key: run `skydeck window --new-secret`. |
 | update | Never a problem: what the window's last check for a newer skydeck found ("Updating" below) — `update: 3 new commits on origin/main (fetched 2h ago); skydeck update applies them`, `update: skydeck is up to date (…) (fetched 2h ago)`, or `update: never checked …` —, and, when its last fetch failed, when and why. `doctor` itself uses no network: it reads what the window's server stored. |
@@ -3141,6 +3212,8 @@ file.
 | What you type into a window terminal shows up on another row, "running in Claude Code's background" | ← on the terminal's empty prompt sent its session to the background (Claude Code's agent view). That row shows once the background session has a message (`a` in the list shows it before, marked `empty copy`); the session the terminal had stays in the list. `skydeck doctor` says whether that shortcut is on; `skydeck install` offers to turn it off (Install, step 3). |
 | The same, but you see no such terminal | A scripted run (print mode such as `claude -p --resume <id>`, an SDK host, an editor extension) holds that session. skydeck shows it as `running`, `skydeck show <ref>` says `(scripted run)` next to the holder, and `resume` is refused until that process ends. |
 | `skydeck: <id> is being resumed (<n> s ago); try again in <m> s` | A resume of that session started less than a minute ago. When skydeck printed a command for you to run, the same hold applies for that minute. |
+| A command works in your own terminal and fails in a session of the window (a missing variable, certificate or `PATH` entry) | The window's sessions have the environment its server took when it started. Run `skydeck doctor` in that terminal (or in the session): its `info` line names the variables the server lacks or has with another value ("When a session lacks a variable your terminal has"). To apply, open a new terminal and run `skydeck window --restart`, then restart the sessions that need it. |
+| `skydeck doctor` in the window says `a fresh login shell (<path>) did not finish within 10 s and was stopped, …` (or `printed no environment`) | A startup file of your login shell waits for something, stops halfway, or hands over to another shell (`exec zsh`) when it runs with no input. Run `skydeck doctor` in a terminal of your own to compare that terminal instead. |
 | `skydeck: the window's server is not started from inside a Claude Code session: …` | `skydeck window` was run as a `!` command of a Claude Code session, or from a shell that inherited `CLAUDECODE`. Run it in a WSL terminal of your own. |
 | `skydeck: Edge was not found at <path>; set window.edge in <config path>, or open the window in any browser with skydeck window --print-url` | Edge is not at the default place: set `window.edge`. The server keeps running. |
 | `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. |

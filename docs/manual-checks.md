@@ -39,7 +39,8 @@ session unread, at "Marked unread"; W56 checks a session's shell (issue #199), a
 shell"; W57 checks dragging a session of Open with a mouse and a pen (issue #179), at "Dragging a
 session in Open"; W58 checks the bar of a changed shell startup file (issue #234), at "A changed
 shell startup file"; W59 checks the line a session in the window is told (issue #236), at "What a
-session in the window is told".
+session in the window is told"; W60 checks the variables the window's server lacks, named by
+`skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks".
 
 Setup:
 
@@ -4002,3 +4003,55 @@ Code version; for steps 3 to 6, what the session quoted, and whether anything sh
 view. At the end, `/exit` the throwaway sessions and mark them done.
 
 Not tried before this check was written: all of it.
+
+## The variables the window's server lacks
+
+The check of what `skydeck doctor` and `skydeck window` name when the window's server's copy of the
+environment lacks a variable (issue #235; design-step-2.md 5.1, 5.2, 15.5 and 16.3;
+[install.md](install.md), "When a session lacks a variable your terminal has"): W60, with your
+real login shell and its real startup files. The tests start only a stand-in shell that reads no
+profile; only here does a real bash, zsh or fish read its startup files with no input and no
+terminal, inside the window.
+
+## W60. The variables the window's server lacks (real login shell)
+
+Setup: skydeck at a commit that has the comparison; the window open (`skydeck window`); the
+throwaway folder (`mkdir -p ~/skydeck-try`). Note your login shell (`getent passwd "$USER" | cut
+-d: -f7`) and its version. Before step 3, copy its startup file aside (`cp ~/.bashrc
+~/.bashrc.w60` for bash; `~/.zshrc` for zsh; `~/.config/fish/config.fish` for fish): step 7 puts
+it back.
+
+1. **The server without the variable.** In a terminal of your own that has no
+   `SKYDECK_TRY_VAR` (`echo "[$SKYDECK_TRY_VAR]"` prints `[]`), `skydeck window --restart`.
+   Expected: the restart line, and the window comes back.
+2. **A terminal that has it.** In a second terminal of your own, `export SKYDECK_TRY_VAR=1`, then
+   `skydeck doctor`. Expected: right after the server's environment line (and the changed startup
+   file's line, if there is one), `info     this terminal has 1 variable the window's server lacks
+   or has with another value: SKYDECK_TRY_VAR; sessions started from the window do not get them;
+   …`, and the verdict as before. Then `skydeck window` there. Expected: on standard error
+   `skydeck: this terminal has 1 variable … SKYDECK_TRY_VAR; …`, then the result line. Run
+   `skydeck window` again. Expected: the result line only.
+3. **A fresh shell inside the window.** Put `export SKYDECK_TRY_FILE=1` at the end of the startup
+   file. In the window, Ctrl+Shift+N, the throwaway folder, a label `env-1`, Enter; in the session,
+   `!skydeck doctor` and Enter. Expected: within 10 seconds, `info     a fresh shell has 1 variable
+   the window's server lacks or has with another value: SKYDECK_TRY_FILE; … to apply: open a new
+   terminal and run skydeck window --restart, …`, and the session's terminal still takes what you
+   type afterwards (nothing took its foreground). Note how long `doctor` took.
+4. **The same from a session's shell.** Open the session's shell (Ctrl+Shift+S), `skydeck doctor`.
+   Expected: the same line; the shell still takes what you type. Close the shell.
+5. **A startup file that waits.** Put `read -r answer` (fish: `read answer`) at the top of the
+   startup file, then `!skydeck doctor` in `env-1` again. Expected: the line of step 3, or `info
+   a fresh login shell (<path>) did not finish within 10 s and was stopped, so the environment was
+   not compared: …`; never a hang longer than about 10 seconds. Then, in a terminal of your own,
+   `pgrep -u "$USER" -f 'env -0'` prints nothing (no process of that shell was left behind).
+   Take the `read` line out again.
+6. **Nothing logged.** `grep -c SKYDECK_TRY ~/.local/state/skydeck/server.log` prints `0` (no
+   name and no value of the comparison is logged).
+7. **Restored.** Put the startup file back (`mv ~/.bashrc.w60 ~/.bashrc`, or yours), open a new
+   terminal (without `SKYDECK_TRY_VAR`) and run `skydeck window --restart` there, then `skydeck
+   doctor`. Expected: no line about variables the server lacks. `/exit` `env-1` and mark it done.
+
+Write down: for each step whether it went as expected, and the words where they differ; your login
+shell and its version; how long step 3's `doctor` took; for step 5, which of the two lines came.
+
+Not tried before this check was written: a real login shell with real startup files; fish at all.

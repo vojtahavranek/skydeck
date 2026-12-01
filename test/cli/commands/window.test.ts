@@ -13,6 +13,7 @@
 // started; then the keepers (killKeepersIn, A34) and every program they started.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -24,12 +25,14 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { parentPidFromStat } from '../../../src/claude/procstat.ts';
+import { differenceLine } from '../../../src/cli/env-diff.ts';
 import { realPlatform } from '../../../src/platform/real.ts';
 import type {
   Detached,
@@ -104,6 +107,10 @@ interface Request {
   answer: { status: number; body: unknown } | null;
   /** When it was sent (performance.now()). */
   atMs: number;
+  /** The wait the command gave it (the harness's own recorder). */
+  timeoutMs?: number;
+  /** When it was answered or failed (performance.now(); the harness's own recorder). */
+  settledMs?: number;
 }
 
 interface EdgeRun {
@@ -156,6 +163,8 @@ interface Harness {
   signals: { pid: number; signal: string; atMs: number }[];
   /** Every path under /mnt/ the commands asked their files for (A32: there must be none). */
   mntAsked: string[];
+  /** Every program the commands ran through their platform's runner (issue #235: no shell). */
+  runs: { command: string; args: readonly string[] }[];
   run(args: string[], options?: RunOptions): Promise<Result>;
   /** Another skydeck command (`doctor`, `uninstall`) as run() runs `window`: argv in full. */
   exec(argv: string[], options?: RunOptions): Promise<Result>;
@@ -217,11 +226,25 @@ function serveNodeOf(launcher: number): number | null {
   return null;
 }
 
+/** What a harness answers beyond the real server. */
+interface HarnessOptions {
+  /**
+   * Issue #235: the commands' `POST /env-digest` reaches the real server. Without it the harness's
+   * net answers it itself with 404 `route: unknown`, as a server before the route does, so that a
+   * run that meets a server another run started with other variables says nothing about them.
+   */
+  envDigest?: boolean;
+}
+
 /**
  * Call first in a test. A server sandbox (serverSandbox: keepers run the stand-in, keep-alive off)
  * whose config.json names the fake Edge and a fixed profile folder, and a runner of the command.
  */
-function windowHarness(t: TestContext, window: Record<string, unknown> = {}): Harness {
+function windowHarness(
+  t: TestContext,
+  window: Record<string, unknown> = {},
+  harnessOptions: HarnessOptions = {},
+): Harness {
   const started: StartedProgram[] = [];
   const owned: ChildProcess[] = [];
   let sandboxed: ServerSandbox | null = null;
@@ -291,6 +314,17 @@ function windowHarness(t: TestContext, window: Record<string, unknown> = {}): Ha
   const requests: Request[] = [];
   const signals: Harness['signals'] = [];
   const mntAsked: string[] = [];
+  const runs: Harness['runs'] = [];
+  const runner: Platform['runner'] = {
+    run(command, args, runOptions) {
+      runs.push({ command, args });
+      return d.platform.runner.run(command, args, runOptions);
+    },
+    runInteractive(command, args, runOptions) {
+      runs.push({ command, args });
+      return d.platform.runner.runInteractive(command, args, runOptions);
+    },
+  };
   // The commands' files record every path under /mnt/ they are asked for (and read nothing there).
   const baseFiles = d.platform.files as unknown as Record<string, (...args: unknown[]) => unknown>;
   const files = Object.fromEntries(
@@ -335,11 +369,19 @@ function windowHarness(t: TestContext, window: Record<string, unknown> = {}): Ha
         body: request.body,
         answer: null,
         atMs: performance.now(),
+        timeoutMs: request.timeoutMs,
       };
       requests.push(entry);
-      const answer = await d.platform.net.requestUnix(path, request);
-      entry.answer = answer;
-      return answer;
+      try {
+        const answer =
+          request.path === '/env-digest' && harnessOptions.envDigest !== true
+            ? { status: 404, body: { error: 'route: unknown' } }
+            : await d.platform.net.requestUnix(path, request);
+        entry.answer = answer;
+        return answer;
+      } finally {
+        entry.settledMs = performance.now();
+      }
     },
   };
   const baseEnv: Record<string, string | undefined> = {
@@ -369,6 +411,7 @@ function windowHarness(t: TestContext, window: Record<string, unknown> = {}): Ha
     requests,
     signals,
     mntAsked,
+    runs,
     run: (args, options) => h.exec(['window', ...args], options),
     async exec(argv, options = {}) {
       const times = timesText({ ...TIMES, ...options.times });
@@ -383,6 +426,7 @@ function windowHarness(t: TestContext, window: Record<string, unknown> = {}): Ha
         cwd: options.cwd ?? project,
         files,
         processes,
+        runner,
         net: options.net?.(net) ?? net,
         appRoot: options.appRoot ?? d.platform.appRoot,
         proc: options.proc?.(d.platform.proc) ?? d.platform.proc,
@@ -988,6 +1032,255 @@ describe('skydeck window: a server running (S2 5.1, 14)', () => {
     assert.deepEqual(tokensAsked(r), [], 'no token minted');
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// Issue #235 (S2 5.1): the variables this terminal has that the running server's copy lacks.
+// Every run of a test gets the same times and the same environment but for the variables the test
+// itself sets, so that the server's copy differs from a run only by those.
+
+const URL_LINE = /^http:\/\/127\.0\.0\.1:[0-9]+\/#t=[A-Za-z0-9_-]{43}\n$/;
+
+/** The line `skydeck window` says for `names`. */
+function envLine(names: string[]): string {
+  return `skydeck: ${differenceLine('terminal', names)}\n`;
+}
+
+/** The `POST /env-digest` requests of a run. */
+function envAsked(r: Result): Request[] {
+  return r.requests.filter((q) => q.method === 'POST' && q.path === '/env-digest');
+}
+
+/** No run of the commands, through their runner, started the account's login shell. */
+function noShellStarted(h: Harness): void {
+  const shell = h.d.platform.loginShell;
+  assert.ok(shell !== null, 'the sandbox names a login shell');
+  assert.deepEqual(
+    h.runs.filter((run) => run.command === shell),
+    [],
+    'skydeck window starts no shell',
+  );
+}
+
+/** A harness whose commands reach the real `POST /env-digest`, and its server, started by a run. */
+async function digestHarness(
+  t: TestContext,
+  env: Record<string, string> = {},
+): Promise<{ h: Harness; started: Result }> {
+  const h = windowHarness(t, {}, { envDigest: true });
+  const started = await h.run(['--print-url'], { env });
+  assert.equal(started.code, 0, started.stderr);
+  assert.equal(started.stderr, '');
+  await h.running();
+  return { h, started };
+}
+
+describe("skydeck window: the variables the running server's copy lacks (#235)", () => {
+  test('its own server running, a variable this run has and the copy lacks: the line on stderr, stdout still the one result line, exit 0', async (t) => {
+    const { h, started } = await digestHarness(t);
+    assert.deepEqual(envAsked(started), [], 'the run that starts the server asks nothing');
+
+    const r = await h.run(['--print-url'], { env: { ONLY_HERE: 'x' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, URL_LINE);
+    assert.equal(r.stderr, envLine(['ONLY_HERE']));
+    assert.equal(envAsked(r).length, 1);
+    assert.deepEqual(JSON.parse(h.d.deck.store.getKv('window_env_diff_said') ?? ''), {
+      server: h.server()?.serverId,
+      names: ['ONLY_HERE'],
+    });
+    noShellStarted(h);
+  });
+
+  test('a second run with the same list is silent; one more name speaks again; back to the first list speaks again', async (t) => {
+    const { h } = await digestHarness(t);
+    const one = { ONLY_HERE: 'x' };
+    const two = { ONLY_HERE: 'x', ALSO_HERE: 'y' };
+
+    assert.equal((await h.run(['--print-url'], { env: one })).stderr, envLine(['ONLY_HERE']));
+    const again = await h.run(['--print-url'], { env: one });
+    assert.equal(again.stderr, '', 'the same list: silent');
+    assert.match(again.stdout, URL_LINE);
+    assert.equal(envAsked(again).length, 1, 'asked, and silent');
+    assert.equal(
+      (await h.run(['--print-url'], { env: two })).stderr,
+      envLine(['ALSO_HERE', 'ONLY_HERE']),
+    );
+    assert.equal((await h.run(['--print-url'], { env: two })).stderr, '');
+    assert.equal((await h.run(['--print-url'], { env: one })).stderr, envLine(['ONLY_HERE']));
+    noShellStarted(h);
+  });
+
+  test('after a restart of the server (a new server id) the same list speaks once more; --restart, --stop and --new-secret ask nothing', async (t) => {
+    const { h } = await digestHarness(t);
+    const one = { ONLY_HERE: 'x' };
+    assert.equal((await h.run(['--print-url'], { env: one })).stderr, envLine(['ONLY_HERE']));
+    const before = h.server()?.serverId;
+
+    const restarted = await h.run(['--restart', '--print-url']);
+    assert.equal(restarted.code, 0, restarted.stderr);
+    assert.deepEqual(envAsked(restarted), []);
+    await h.running();
+    assert.notEqual(h.server()?.serverId, before, 'a new server');
+
+    const r = await h.run(['--print-url'], { env: one });
+    assert.equal(r.stderr, envLine(['ONLY_HERE']));
+    assert.equal((await h.run(['--print-url'], { env: one })).stderr, '');
+
+    const secret = await h.run(['--new-secret', '--print-url'], { env: one });
+    assert.equal(secret.code, 0, secret.stderr);
+    assert.deepEqual(envAsked(secret), []);
+    await h.running();
+    const stopped = await h.run(['--stop'], { env: one });
+    assert.equal(stopped.code, 0, stopped.stderr);
+    assert.deepEqual(envAsked(stopped), []);
+    assert.equal(stopped.stderr, '');
+    noShellStarted(h);
+  });
+
+  test('no difference: nothing on stderr, nothing stored', async (t) => {
+    const { h } = await digestHarness(t, { SAME: 'x' });
+
+    const r = await h.run(['--print-url'], { env: { SAME: 'x' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    assert.match(r.stdout, URL_LINE);
+    assert.equal(envAsked(r).length, 1);
+    assert.equal(h.d.deck.store.getKv('window_env_diff_said'), null);
+  });
+
+  test('inside the window (SKYDECK_WINDOW=1, and quiet): no POST /env-digest, nothing on stderr, nothing started', async (t) => {
+    const { h } = await digestHarness(t);
+    for (const marker of ['1', 'quiet']) {
+      const r = await h.run(['--print-url'], { env: { SKYDECK_WINDOW: marker, ONLY_HERE: 'x' } });
+
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.stderr, '', marker);
+      assert.match(r.stdout, URL_LINE);
+      assert.deepEqual(envAsked(r), [], marker);
+    }
+    assert.equal(h.started.filter(isServe).length, 1, 'no second serve');
+    assert.equal(h.d.deck.store.getKv('window_env_diff_said'), null);
+    noShellStarted(h);
+  });
+
+  test('a server that does not know the route, or fails it: silent, exit code and result line as without', async (t) => {
+    // The harness's default: POST /env-digest is 404 route: unknown, as a server before it.
+    const before = windowHarness(t);
+    assert.equal((await before.run(['--print-url'])).code, 0);
+    await before.running();
+    const old = await before.run(['--print-url'], { env: { ONLY_HERE: 'x' } });
+    assert.equal(old.code, 0, old.stderr);
+    assert.equal(old.stderr, '');
+    assert.match(old.stdout, URL_LINE);
+    assert.equal(envAsked(old)[0]?.answer?.status, 404);
+    assert.equal(before.d.deck.store.getKv('window_env_diff_said'), null);
+
+    const { h } = await digestHarness(t);
+    const answers: { status: number; body: unknown }[] = [
+      { status: 500, body: { error: 'failed' } },
+      { status: 200, body: { variables: 1 } },
+    ];
+    for (const answer of answers) {
+      const r = await h.run(['--print-url'], {
+        env: { ONLY_HERE: 'x' },
+        net: (net) => ({
+          ...net,
+          requestUnix: (path, request) =>
+            request.path === '/env-digest'
+              ? Promise.resolve(answer)
+              : net.requestUnix(path, request),
+        }),
+      });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.stderr, '', JSON.stringify(answer));
+      assert.match(r.stdout, URL_LINE);
+    }
+    assert.equal(h.d.deck.store.getKv('window_env_diff_said'), null);
+  });
+
+  test('the request waits one second, not five: a server that never answers it holds the command one second, silent', async (t) => {
+    const { h } = await digestHarness(t);
+    const ok = await h.run(['--print-url'], { env: { ONLY_HERE: 'x' } });
+    assert.equal(envAsked(ok)[0]?.timeoutMs, 1000);
+
+    // A socket of the test's own that takes the request and never answers it.
+    const silentSock = join(h.d.s.root, 'silent.sock');
+    const silent = createServer(() => {
+      // takes the connection and says nothing
+    });
+    silent.listen(silentSock);
+    await once(silent, 'listening');
+    t.after(() => {
+      silent.close();
+    });
+
+    const r = await h.run(['--print-url'], {
+      env: { ONLY_HERE: 'y' },
+      net: (net) => ({
+        ...net,
+        requestUnix: (path, request) =>
+          net.requestUnix(request.path === '/env-digest' ? silentSock : path, request),
+      }),
+    });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, '');
+    assert.match(r.stdout, URL_LINE);
+    const [asked] = envAsked(r);
+    assert.ok(asked !== undefined);
+    assert.equal(asked.timeoutMs, 1000);
+    const waited = (asked.settledMs ?? Infinity) - asked.atMs;
+    assert.ok(waited >= 900 && waited < 2500, `waited ${waited} ms`);
+    assert.ok(r.ms < 3000 + 2000, `the command took ${r.ms} ms`);
+  });
+
+  test('no value anywhere: not in stdout, stderr, server.log, the store or the database files; doctor neither', async (t) => {
+    const serverValue = `server-${randomBytes(12).toString('hex')}`;
+    const terminalValue = `terminal-${randomBytes(12).toString('hex')}`;
+    const onlyHere = randomBytes(12).toString('hex');
+    const { h } = await digestHarness(t, { MARKED: serverValue });
+    const env = { MARKED: terminalValue, ONLY_HERE: onlyHere };
+
+    const r = await h.run(['--print-url'], { env });
+    const doctor = await h.exec(['doctor'], { env });
+
+    assert.equal(r.stderr, envLine(['MARKED', 'ONLY_HERE']));
+    assert.ok(
+      doctor.stdout.includes(
+        "this terminal has 2 variables the window's server lacks or has with another value: MARKED, ONLY_HERE;",
+      ),
+      doctor.stdout,
+    );
+    const dbPath = h.d.deck.places.dbPath;
+    const texts: [string, string][] = [
+      ['stdout', r.stdout],
+      ['stderr', r.stderr],
+      ['doctor stdout', doctor.stdout],
+      ['doctor stderr', doctor.stderr],
+      ['server.log', h.d.serverLog().join('\n')],
+      ['kv', JSON.stringify(h.d.deck.store.kvEntries(''))],
+      ['database', readFileSync(dbPath).toString('latin1')],
+      ['wal', readIfThere(`${dbPath}-wal`)],
+    ];
+    for (const [where, text] of texts) {
+      for (const value of [serverValue, terminalValue, onlyHere]) {
+        assert.equal(text.includes(value), false, `${where} holds a value`);
+      }
+    }
+    noShellStarted(h);
+  });
+});
+
+/** A file's bytes as latin1 text; '' when it is not there. */
+function readIfThere(path: string): string {
+  try {
+    return readFileSync(path).toString('latin1');
+  } catch {
+    return '';
+  }
+}
 
 // ---------------------------------------------------------------------------------------------
 // Options that stop the server (S2 5.1)

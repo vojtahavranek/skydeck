@@ -597,6 +597,10 @@ function realRunner(guard: WindowsGuard): Runner {
           reject(abortError()); // nothing is started
           return;
         }
+        if (options.killGroup === true && options.newSession !== true) {
+          reject(new RangeError('killGroup needs newSession: the child must lead its group'));
+          return;
+        }
         const refused = guard(command, options);
         if (refused !== null) {
           reject(refused);
@@ -605,7 +609,11 @@ function realRunner(guard: WindowsGuard): Runner {
         const child = spawn(command, args, {
           cwd: options.cwd,
           env: options.env,
-          stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
+          stdio: [
+            options.input === undefined ? 'ignore' : 'pipe',
+            'pipe',
+            options.discardStderr === true ? 'ignore' : 'pipe',
+          ],
           detached: options.newSession === true, // setsid(2) on Linux
         });
         let stdout = '';
@@ -619,12 +627,36 @@ function realRunner(guard: WindowsGuard): Runner {
         let aborting = false;
         let killTimer: NodeJS.Timeout | undefined;
         const alive = (): boolean => child.exitCode === null && child.signalCode === null;
+        /**
+         * SIGKILL to the child, or with killGroup to its whole group; nothing once the child
+         * ended (perhaps reaped: its number may then be another group's). Never throws: it runs
+         * from a timer and from an event listener. `alive()` means that Node has not seen the
+         * child's exit yet: a child that exits and a limit that fires within one busy stretch of
+         * the event loop can still have the group signal reach a job the child left in its
+         * group. Accepted: the number is still the child's (not reaped), and only such a job is
+         * reached.
+         */
+        const kill = (): void => {
+          if (!alive()) return;
+          const { pid } = child;
+          if (options.killGroup === true && pid !== undefined) {
+            try {
+              process.kill(-pid, 'SIGKILL');
+              return;
+            } catch {
+              // Whatever the group signal failed with (ESRCH, EPERM: no member may be
+              // signalled), the child alone, below: its handle sends nothing once it is gone
+              // and reports a failure to the 'error' listener.
+            }
+          }
+          child.kill('SIGKILL');
+        };
         /** SIGTERM now and SIGKILL after the grace; once only (a timeout and then an abort). */
         const terminate = (): void => {
           if (killTimer !== undefined) return;
           child.kill('SIGTERM');
           killTimer = setTimeout(() => {
-            if (alive()) child.kill('SIGKILL');
+            kill();
             // An abort is answered once SIGKILL was sent; a timeout at the exit that follows.
             if (aborting) rejectAborted();
           }, killGraceMs);
@@ -636,7 +668,7 @@ function realRunner(guard: WindowsGuard): Runner {
                 if (alive()) {
                   timedOut = true;
                   if (killGraceMs === undefined) {
-                    child.kill('SIGKILL');
+                    kill();
                   } else {
                     terminate(); // answered at the child's exit
                   }
@@ -687,7 +719,7 @@ function realRunner(guard: WindowsGuard): Runner {
             return;
           }
           if (finish()) {
-            child.kill('SIGKILL');
+            kill();
             child.stdin?.destroy();
             child.stdout?.destroy();
             child.stderr?.destroy();

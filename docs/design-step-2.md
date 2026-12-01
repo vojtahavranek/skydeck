@@ -222,6 +222,9 @@ Added to design 11:
 | `src/window/updates.ts` | Follow-up F38 (16.5): the server's check for a newer skydeck — when it runs, the state every page is told, the stored outcome; it decides everything the page shows of it. Milestone 2: Update now — its refusals, the start of `skydeck update --from-window` (through python3 for the core limit), the run entry, the result. | platform, sessions (the deck), update, text, `log.ts`'s `serverLog`, and `auth.ts`'s `failureKind` |
 | `src/window/env-hint.ts` | Issue #234 (5.2): the hint that a startup file of the login shell was modified after the server's environment was taken — the startup files of each shell, the newest change by `stat` alone (it is handed nothing else of the file system and no runner: it reads no content, watches nothing and runs nothing), the path as shown, the bar's state (the minute on the clock that cannot step, the setting, the dismissal in `kv`) and `doctor`'s fresh look. | platform (`isNsText` and types), text, store (types), `auth.ts`'s `failureKind`, and `protocol.ts`'s types |
 | `src/update/` | Follow-up F38: the look for a newer skydeck, one copy for three callers — `skydeck update`, the window's server and `doctor` (the server may not import `src/cli/`): `git.ts` (how skydeck runs git on its own checkout, and the window's fetch that never asks; moved from `src/cli/update-git.ts`), `look.ts` (the look in the command's order and in the window's tolerant one, the notes and the other changes an update brings, and `--check`'s lines), `news.ts` (a note of what is new: its name, its parse, its limits, its code runs), `record.ts` (the stored outcome, `kv window_update_check`, and the run entry of an update from the window, `kv window_update_run`). | platform, text, store (types), and `protocol.ts`'s types |
+| `src/window/env-compare.ts` | Issue #235 (5.2): what is compared between a shell's environment and the window's server's copy — THE skip list (what skydeck itself removes or sets, 7.4, and what differs in every terminal for no reason; a test ties it to `env.ts` both ways), the environment as a server would copy it without the skipped names (`comparableEnvironment`), the keyed hashes of the route `POST /env-digest` (8.3), and the one comparison, which gives names only. Pure; used by the server and by the commands alike. | `env.ts`, `src/claude/terminal.ts`'s `CLAUDE_CHILD_VARIABLES`, `node:crypto`'s HMAC, and `protocol.ts`'s types |
+| `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
+| `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
@@ -253,7 +256,15 @@ exit, not when its pipes close); this process's pid, uid and user name; from iss
 account's login shell (`Platform.loginShell`: `os.userInfo().shell` from the account database, an
 absolute path, or null when it cannot be read; 7.10); a file's permission bits and
 owner (`FileInfo.mode`, `uid`); the target of a process's file descriptor and whether a TCP port
-has a listener (`Proc.fdTarget`, `Proc.tcpListening`, read from `/proc/net/tcp` and `tcp6`). A
+has a listener (`Proc.fdTarget`, `Proc.tcpListening`, read from `/proc/net/tcp` and `tcp6`);
+from issue #235 two options of a run, for the fresh login shell of `doctor` (15.5, 16.3):
+`RunOptions.discardStderr`, the child's stderr at `/dev/null` (a startup file that traces prints
+values there, and no byte of it should reach skydeck), and `RunOptions.killGroup`, with
+`newSession` only, the SIGKILL of a limit or an abort sent to the child's whole process group
+while the child has not ended (what a startup file started and waits on ends with the shell).
+"Not ended" is "Node has not seen its exit yet": a child that exits and a limit that fires within
+one busy stretch of the event loop can still have that SIGKILL reach a job the child left in its
+group (accepted: the group is still the child's, its number not yet reaped). A
 process's parent pid is read from `/proc/<pid>/stat` (`Proc.stat`) by a pure helper of
 `src/claude/`. Design 11's rule stands, widened: nothing outside `src/platform/` starts a
 program, signals another process, opens a socket, reads `/proc` or the process's environment, or
@@ -328,6 +339,18 @@ the server's environment becomes every program's (5.2, 7.4). Without options it:
    server stopped before this command could use it; run skydeck window again (its log:
    <stateDir>/server.log)` (exit 1; 5.2; ruled by the plan owner, follow-up "server-findable",
    review 2).
+   When it **found its own server running** (this checkout, this build; not one it started, not
+   with `--restart`, `--stop` or `--new-secret`) in a terminal of the user's own (`SKYDECK_WINDOW`
+   not set, 7.4), it compares this terminal's environment with the server's copy as `doctor` does
+   (issue #235, 5.2 "What doctor compares"): one `POST /env-digest` (8.3) with a wait of its own of
+   1 second, not the client's 5. When the terminal has variables the copy lacks or has with another
+   value, it prints `doctor`'s terminal line on standard error after `skydeck: ` (`this terminal
+   has <n> variables the window's server lacks or has with another value: <names>; …`), before
+   the alarm line and the result line, and only when the server and the list of names are not
+   the ones it said last (`kv window_env_diff_said`, 10.2). No difference, a server before the
+   route, a request that fails, a store that is busy: nothing is said. The line never changes the
+   result, the exit code or standard output, and the command starts no program for it. Inside the
+   window (the marker set) it compares nothing; under `CLAUDECODE` it has refused above.
 2. when no page is connected to the server, asks it for a launch token (`POST /token`, 8.3),
    starts Edge with it (5.3), and waits up to 30 seconds — a cold Edge on a managed PC can take
    several (W1 records the real time) — for the token to be used by a page (`GET /token/<id>`).
@@ -592,6 +615,73 @@ fresh look of the server's (`GET /status`'s `envChanged`, 8.3): only the server 
   file with a clock that can lag the precise one);
 - the first update INTO this version cannot carry the copy's time (the old server sets no
   `SKYDECK_ENV_AT`): that server records its own start, as before.
+
+**What doctor compares** (issue #235). The bar above sees a startup file's date, not what the copy
+lacks: a startup file that stopped halfway in the terminal that started the server, a variable
+exported by hand, or a restart typed in a stale terminal leave a copy without variables that no
+date shows. `skydeck doctor`, run in a terminal of the user's own (no `SKYDECK_WINDOW`, 7.4),
+names them: it compares its own environment with the server's copy and prints one `info` line
+after the environment line (16.3) with the names the terminal has and the copy lacks, and the
+names both have with different values; a name only the copy has is not reported. `PATH` is
+compared entry by entry, order and repeats ignored, and reported as the one name `PATH` when the
+terminal has an entry the copy lacks. Neither side looks at the names skydeck itself removes or
+sets (5.2, 7.4: the launcher's, the terminal's and Claude Code's variables, `TERM`, `COLORTERM`,
+`PWD`, `FORCE_HYPERLINK`, `WSL_INTEROP`, the marker) nor at the ones that differ in every
+terminal for no reason (`SHLVL`, `OLDPWD`, `_`, `WINDOWID`, `COLUMNS`, `LINES`, a prompt's or a
+history tool's session key, `SSH_CONNECTION`, `SSH_CLIENT`, and a terminal program's own
+families `GNOME_TERMINAL_`, `ALACRITTY_`, `KITTY_`, `GHOSTTY_`): one list,
+`src/window/env-compare.ts`, tied to `src/window/env.ts` by a test; `SSH_AUTH_SOCK` and
+`SSH_AGENT_PID` are compared on purpose (a dead agent socket in the copy is what sessions trip
+on). A tool that exports a fresh value in every shell and is not in the list shows as "another
+value" on every run until its name is added. No value travels: the command sends a
+fresh random key (`POST /env-digest`, 8.3), the server answers each compared name of its copy
+with an HMAC-SHA-256 under that key of the name and its value (for `PATH` of each distinct
+entry), the command hashes its own side the same way and compares hashes; neither side prints,
+stores or logs a value or a hash, and an answer is useless to whoever has not the key. In a
+command of Claude Code (`CLAUDECODE` set, no marker) nothing is compared, since Claude Code
+gives its commands variables of its own that no restart would bring: one line says so. With no
+server, a hung one, one of another checkout or build, one still starting, or one that does not
+know the route, nothing is compared and no line is added.
+
+Inside the window (`SKYDECK_WINDOW` set, 7.4, whatever `CLAUDECODE` is: a session's Claude Code
+sets it again for its commands) the command's own environment IS the copy, so the side compared is
+a **fresh login shell** that `doctor` starts once, only after the server answered the route
+(15.5, 16.3; `src/cli/fresh-shell.ts`): `Platform.loginShell`, only bash, zsh or fish by its base
+name, as `<shell> -i -l -c '<command>'`, from a small base environment (`HOME`, `USER`,
+`LOGNAME`, `SHELL`, `TERM=xterm-256color`, a fixed `PATH` of the six system directories from
+`/usr/local/sbin` to `/bin`, and `LANG`, `LC_*` and an absolute `XDG_RUNTIME_DIR` of the
+command's own), never the copy; stdin `/dev/null`, stderr dropped, a session of its own, a limit
+of 10 seconds at which its whole process group is killed. The command prints, through `/bin/sh` and
+`/usr/bin/env` by absolute path, the environment NUL-separated between two random markers; only
+what stands between them is read (a startup file may print lines of its own), and only from a
+shell that ended by itself, in time, with exit 0. A variable whose value is still the base's, and
+the base `PATH`'s entries, do not count as the shell's: what is compared is what the startup files
+set or changed. The line then starts `a fresh shell has …` and names the way to apply as `open a
+new terminal and run skydeck window --restart`. A shell that is not bash, zsh or fish (or none
+known) is not started, one that does not finish, fails or prints no markers gives one line that
+says so; none is compared. The limits:
+
+- it only speaks when a command is run (`doctor`, or `skydeck window` in a terminal, 5.1):
+  nothing compares in the background, on a timer or in the server;
+- a variable set on purpose in one terminal (a virtual environment, `direnv`) shows as one the
+  copy lacks;
+- the fresh shell starts from the small base, so what a terminal program gives its shells (and
+  what a startup file takes from them) is not seen there;
+- a startup file that stops at a prompt reads the end of input and goes on, or the shell does not
+  finish in time: the names, or the line that it did not finish;
+- a startup file that hands over to another shell (`exec zsh` at the end of a bash profile) ends
+  without printing: the line says "printed no environment" and names that case;
+- where `/bin/sh` is dash, a variable whose name is not an identifier (an exported bash function,
+  a name with a dot) is not handed on, so it is not seen in the fresh shell: a missed difference,
+  never a false one;
+- a variable a startup file builds from what the terminal already gave it
+  (`X="${X:-default}:more"`, as some do for `XDG_DATA_DIRS` or `MANPATH`) comes out otherwise in
+  the fresh shell, which starts from the base without the terminal's value: `doctor` inside the
+  window names it on every run, and a restart does not change that;
+- a window shell (7.10) opened before the marker existed has none: it is a login shell that read
+  the startup files over the copy, so `doctor` there compares as in a terminal and names what they
+  add; a Claude Code session of the window started before the marker existed gets the "from
+  inside Claude Code" line.
 
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it
@@ -2386,6 +2476,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
+| `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of the UTF-8 of `"skydeck env 1\nvalue\n" + NAME + "\0" + VALUE` for a variable, and of `"skydeck env 1\nentry\n" + ENTRY` for an entry of PATH (split at every `:`, an empty entry too, nothing trimmed), in base64url (`src/window/env-compare.ts`): no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
 session-id rule (a lower-case UUID, 4.3), a restore's are distinct; strings are well formed; `dir`
@@ -2408,15 +2499,18 @@ timed out, else 0. A restore asked for here stops when the asker's connection cl
 outcome: the sessions already opened go on, the rest are not started (11.4).
 
 A refused request answers `{ error: <kind> }`: 404 for an unknown route (a server of a build before
-stage C answers `/resume`, `/new` and `/restore` so, whatever text the body holds), 400 for a bad
-body, 413 for a body over 64 KiB, which is not read on; `GET /token/<id>` is 404 for a token the
-server does not know. When answering a request fails inside the server (`ping`, `status`, the tokens
-or a launch throw or reject), the answer is 500 `{ error: 'failed' }` — a restore whose answer has
-begun ends without an outcome instead — the log names the error and its code, never its message
-(5.2), and the server goes on; a failure while stopping is the server's uncaught error. On the
-command line, `ping` reports a socket that refuses or is missing as refused, and no answer in time —
-or a full queue of connections, of a server that lives — as not answering (5.1); `POST /token/drop`
-for a token the server does not know is no error.
+stage C answers `/resume`, `/new` and `/restore` so, whatever text the body holds, and one before
+issue #235 `POST /env-digest`: the command line takes that for "no comparison" and says nothing),
+400 for a bad body (for `/env-digest` a key that is missing, not a string or not of that one form:
+`body.key: missing`, `wrong type`, `wrong value`), 413 for a body over 64 KiB, which is not read on;
+`GET /token/<id>` is 404 for a token the server does not know. When answering a request fails
+inside the server (`ping`, `status`, the tokens, the digest or a launch throw or reject), the
+answer is 500 `{ error: 'failed' }` — a restore whose answer has begun ends without an outcome
+instead — the log names the error and its code, never its message (5.2), and the server goes on;
+a failure while stopping is the server's uncaught error. On the command line, `ping` reports a
+socket that refuses or is missing as refused, and no answer in time — or a full queue of
+connections, of a server that lives — as not answering (5.1); `POST /token/drop` for a token the
+server does not know is no error.
 
 ## 9. Typing into and reading from a terminal
 
@@ -2844,6 +2938,7 @@ compares every value.
 | `window_favourites` | The new form's favourite flags (12.6, follow-up F15): a JSON array of their texts, in the order they were added, at most 12; absent while there is none (the last one removed takes the entry away). One write is one transaction that reads the list first. A value that is not such an array is read as no favourite, and of an array only the entries 12.6's rule takes are read; the next save writes the list afresh. An older skydeck reads only the keys it knows and leaves this one alone. |
 | `window_slots` | Follow-up F37 (7.6): the slots moved by hand, a JSON object from terminal id (12 lower-case hex characters) to slot 1–9 or, from follow-up F42, null (a slot a move took away; only a move writes one), holding every live terminal whose slot is not the one of its keeper's meta; absent while there is none. Written whole at a move (before it is applied, in one transaction with `window_open_order`), when a moved terminal's slot is freed at the end of its program (follow-up F43, 7.6), at the close of a moved terminal, at a `hello` that changed an entry, from follow-up F44 whenever the withheld terminals change (with `window_slots_withheld`, in one transaction: a terminal that enters loses its entry, one that leaves gets one when its slot is not its meta's, 7.6), and when a free slot is given to a terminal that waits (issue #189, 7.6: before it is applied, with `window_slots_withheld` and, when an order is kept, `window_open_order`, in one transaction); pruned to the terminals listed or being found. A write that failed outside a move is tried again after the next refresh (7.6). Read tolerantly: an entry with another key or value is left out. An older skydeck leaves it alone and goes by the meta slots. |
 | `window_env_hint_dismissed` | Issue #234 (5.2): the modification time of the startup file whose hint the user closed with ×, decimal ns: the bar shows again only for a file modified later. Written at the ×, never removed (a server with a fresh environment has a copy time later than it, so it no longer matters). Read tolerantly: a value that is not decimal ns reads as none. |
+| `window_env_diff_said` | Issue #235 (5.1): what `skydeck window` said last about the variables this terminal has that its running server's copy lacks, as JSON `{ "server": <the server id of 8.3's ping>, "names": [<name>, …] }`, the whole sorted list (not the 12 shown). Names only, never a value or a hash. Written after the line is printed, only when there was a difference; never removed. The line is not said again while the stored value names the same server and the same names; any other value (absent, not such a record, another server, another list) lets it speak and is replaced. Read tolerantly; a store that cannot be read or written does not hold the line back. |
 | `window_slots_withheld` | Follow-up F44 (7.6, 12.15): the terminals whose slot the server withholds (their sessions are parked), a JSON array of terminal ids (12 lower-case hex characters) in id order; absent while there is none. Written whole with `window_slots`, in one transaction, at every write of the slots outside a move (a move's own write leaves it alone), a free slot given to a terminal that waits too (issue #189); pruned to the terminals listed or being found. Applied at each `hello`: such a terminal takes no slot. Read tolerantly: what is not a terminal id is left out. An older skydeck never sees it: after migration 5 it refuses the database. |
 | `window_restore_order` | Follow-up F37, F42 (design 7.8): the order the sessions last had under Open in the window, a JSON array of at most two parts, the newest boot first, each `{ "bootId", "order": [<session id>, …] }`: Open's drawn order (done ones shown) in that boot, with each session that left Open while still a restore's candidate put back after the nearest earlier session still there; at most 500 ids a part. The server takes Open into its own boot's part after each refresh that worked and after a move, writing only when that changes it; nothing changes while Open is empty, so a reboot that ends the keepers first cannot empty it. Read tolerantly: a part F37 wrote, `{ "bootId", "sessions": { <session id>: <slot> } }`, is read as its sessions in the order of their slots. The command's restore reads it too. A limit: an F37 skydeck reads an F42 part as none, restores in list order and drops the part at its next write. |
 | `window_open_order` | Follow-up F42 (12.1): Open's kept order, a JSON array of session ids (at most 500 read, each once); absent until the first move by hand, and while it is absent Open is computed and nothing is written. Written whole at a move (with `window_slots`, one transaction), when a free slot is given to a terminal that waits while an order is kept (issue #189, 7.6: its row at its slot's place, with `window_slots`, one transaction) and, from then on, at every refresh that worked where Open's drawn order changed (the freeze): the drawn order with done ones shown, plus the place held for a process's next session after `/clear`, an in-session `/resume` or a fork in that process (12.9; at most one per running process). A refresh that sees Open empty and holds no place removes it: the kept order ends. A failed write is logged once by kind and tried again at the next refresh. Read tolerantly. An older skydeck leaves it alone; a limit: after a switch back to a version before F42 and forward again, the old kept order wins over the older version's moves until the next move or until a refresh sees Open empty (7.6). |
@@ -6254,6 +6349,17 @@ there is none (17.3), as `SKYDECK_TEST_PYTHON3` stands for the launcher's python
 session terminal's keeper still runs `argv[0]`. The server chooses the program, its arguments,
 its folder and its environment; what opens a shell names only the session's terminal.
 
+From issue #235 `skydeck doctor`, and nothing else, starts the account's login shell once more,
+inside the window only (16.3): `Platform.loginShell`, and only when its base name is exactly
+`bash`, `zsh` or `fish` (any other shell is not started, and one line says so). The argument list
+is skydeck's own: `-i -l -c` and one command text that holds two random markers and nothing from
+any input (it prints the environment between the markers, 5.2). Its environment is a small base
+built from the platform (`HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, a fixed `PATH`, and `LANG`,
+`LC_*` and `XDG_RUNTIME_DIR` of the command's own), never the server's copy; stdin is `/dev/null`,
+stderr is dropped at the descriptor, it runs in a session of its own (no controlling terminal),
+in the home, and at its limit of 10 seconds its whole process group is killed. In a marked test
+sandbox the shell is `SKYDECK_TEST_LOGIN_SHELL`, as for 7.10.
+
 From follow-up F38 the server also runs `git` on its own checkout (16.5: the check for a newer
 skydeck, and the looks around it), as `git -C <checkout> …` with an argument list it builds itself,
 never a shell; the remote is the one the checkout's branch follows, and nothing a page sends
@@ -6324,8 +6430,14 @@ temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too.
 New lines, with `ok`, `info` or `problem` as in design 8, under its Window heading after the
 terminal's line. It still starts no program but those it
 already runs (`gh`, `wezterm`, and for its first three lines git and `<claudeCommand> --version`,
-design 8, follow-up F20) and `python3 --version`; it starts nothing on Windows, signals
-nothing and creates nothing. While the window has never been used — no `window_secret`, or no
+design 8, follow-up F20) and `python3 --version`, with one exception from issue #235: inside the
+window (`SKYDECK_WINDOW` set, 7.4), and only when a server of this checkout and build answers
+`POST /env-digest` (8.3), it starts the account's login shell once, through the platform's
+runner, with a limit of 10 seconds, to read the environment a new terminal would have (5.2; how
+it is started: 15.5); never in a terminal of the user's own, never in a command of Claude Code
+outside the window (where it compares nothing), never by the server, never by `skydeck window`,
+never on a timer. It starts nothing on Windows, signals nothing but that shell's process group at
+its limit, and creates nothing. While the window has never been used — no `window_secret`, or no
 database to read it from — every line below that would be a `problem` is `info`, so that `doctor`
 judges an installation that uses only the commands as step 1's did; once the window was used they
 are problems.
@@ -6333,7 +6445,7 @@ are problems.
 | Check | `problem` when |
 |---|---|
 | python3 | `python3` is not found or is older than 3.9 (`info` instead when the window has never been used: no `window_secret`). A second line: `/usr/bin/python3`, through which the launcher sets the server's core limit (2), is missing or not executable. |
-| server | never: `info` says whether a server runs (`GET /status` on `server.sock`), its pid, checkout, build, uptime, pages and terminals, and where its environment came from (5.2), or, while its `GET /status` says `starting`, `the window's server (pid <n>) is starting, from <checkout>, build <build>; run skydeck doctor again once it has started` (ruled by the plan owner, follow-up "server-findable"); `problem` when it runs another build of this checkout (`run skydeck window --restart`), runs from another checkout, is alive but does not answer, answers `GET /ping` but not `GET /status`, or is starting and did not finish within the 5 seconds of the ping wait — it has not written `server.json`, or wrote it late in the wait and has not answered in what was left (5.2: its `window_server` lock names it; `the window's server (pid <n>) is starting and did not finish within 5 s (it holds the window_server lock and has not answered yet); see <stateDir>/server.log; skydeck window --restart stops it`; ruled by the plan owner, follow-up "server-findable"). From issue #234 one more `info` line follows the server's while its `GET /status` names a startup file of the login shell newer than the environment (`envChanged`, 5.2): `<file> changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`; none when it names none, while the server is starting and when no server runs (there is no copy to compare with). It follows neither `window.envHint` nor the bar's ×: it is a fact the user asked for. |
+| server | never: `info` says whether a server runs (`GET /status` on `server.sock`), its pid, checkout, build, uptime, pages and terminals, and where its environment came from (5.2), or, while its `GET /status` says `starting`, `the window's server (pid <n>) is starting, from <checkout>, build <build>; run skydeck doctor again once it has started` (ruled by the plan owner, follow-up "server-findable"); `problem` when it runs another build of this checkout (`run skydeck window --restart`), runs from another checkout, is alive but does not answer, answers `GET /ping` but not `GET /status`, or is starting and did not finish within the 5 seconds of the ping wait — it has not written `server.json`, or wrote it late in the wait and has not answered in what was left (5.2: its `window_server` lock names it; `the window's server (pid <n>) is starting and did not finish within 5 s (it holds the window_server lock and has not answered yet); see <stateDir>/server.log; skydeck window --restart stops it`; ruled by the plan owner, follow-up "server-findable"). From issue #234 one more `info` line follows the server's while its `GET /status` names a startup file of the login shell newer than the environment (`envChanged`, 5.2): `<file> changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`; none when it names none, while the server is starting and when no server runs (there is no copy to compare with). It follows neither `window.envHint` nor the bar's ×: it is a fact the user asked for. From issue #235 one more `info` line follows those, in a terminal of the user's own and only when the server is of this checkout and build, has started and answers `POST /env-digest` (8.3): `this terminal has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it` (`1 variable` for one; the first 12 names, then `, and <n> more`; each name sanitised), none when there is no difference (5.2, "What doctor compares"); in a command of Claude Code (`CLAUDECODE` set, no `SKYDECK_WINDOW`) instead `the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal`; when the request or anything else of the comparison fails, `the environment was not compared: <why>` (the client's words, or the error's kind, never its text). Inside the window (`SKYDECK_WINDOW` set, whatever `CLAUDECODE` is) the side compared is a fresh login shell `doctor` starts once (5.2, 15.5; only once the server answered the route), and the line reads `a fresh shell has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: open a new terminal and run skydeck window --restart, then restart the sessions that need it`; when that shell gives nothing to compare, one of: `the login shell is <path>, not bash, zsh or fish: skydeck doctor does not start it, so the environment was not compared; run skydeck doctor in a terminal of your own to compare that terminal`; `the account's login shell is not known, so the environment was not compared; …` (the same end); `a fresh login shell (<path>) <what>, so the environment was not compared: a shell startup file may stop halfway; run skydeck doctor in a terminal of your own to compare that terminal`, `<what>` one of `did not finish within 10 s and was stopped`, `ended with a failure (exit <n>)`, `ended with a failure (ended by a signal)`, `could not be started (<code>)` and `printed no environment` (for that one the middle reads `a shell startup file may stop halfway or hand over to another shell`). No such line, and no shell started, with no server, a hung one, another build or checkout, one still starting, or one that does not know the route. All `info`: the exit code does not change; `doctor` inside the window can take up to 10 seconds longer, and runs the user's startup files once more. |
 | port | something that is not this installation's server answers on `127.0.0.1:<window.port>`: `/proc/net/tcp` or `tcp6` lists a listener on that port and no server of this installation is alive: one that answers `GET /ping` holds it, and while one is alive but does not answer, or cannot be judged, the port is most likely its own (`info`; the server's own line is the problem). `doctor` never binds the port, not even for an instant (a server starting at that moment would exit 10), and sends nothing to a foreign program. |
 | launch alarm | `window_alarm` is set: a launch token was presented twice at <time>, so another program may have skydeck's key (8.2.2); `run skydeck window --new-secret`. |
 | update | never (follow-up F38): `info` gives what the window's server's last check for a newer skydeck said (16.5), from `kv window_update_check` alone — `doctor` uses no network and runs no git but its first line's: `update: <n> new commits on <upstream> (fetched <age> ago); skydeck update applies them`, `update: skydeck is up to date (<branch> at <version>, <id>, as <upstream>) (fetched <age> ago)`, `update: <the look's line>` when it could not tell, or `update: never checked (the window's server checks when it starts)`; with a failed last fetch the line goes on `; the last check failed <age> ago: <git's line>` (`(never fetched)` where no fetch ever worked); a check that failed in itself (a git call failed or timed out, the check threw) is its own line, said once: `update: <its line> (the last check failed <age> ago)`. An entry whose HEAD is not the commit of doctor's first line: `update: last looked <age> ago at <version> (<id>), which is not the commit this checkout is at now (`at <id>` when the entry knows no version); the window's server checks again when it starts`; one of another checkout: `update: the last check was of another checkout (<root>); none of this one yet`. |
@@ -7082,6 +7194,38 @@ With real sockets on `127.0.0.1` and real keepers running the stand-in:
   restart`); a `claude` started in a shell runs elsewhere. The parser's refusals and the act's
   dispatch (`protocol.test.ts`, `actions.test.ts`), and a shell's size owned as a terminal's
   (`pages-stream.test.ts`).
+- issue #235, the environment compared by names: the skip list tied to `src/window/env.ts` both
+  ways, by its source and by what `serverEnvironment`, `programEnvironment` and
+  `shellEnvironment` remove or set (`test/window/env.test.ts`); the keyed hashes, their exact
+  texts, two keys with no hash in common, no part of a value in a digest, and the comparison
+  (`test/window/env-compare.test.ts`); `POST /env-digest`'s parse and each refusal with its kind
+  (`test/window/protocol.test.ts`); the route through the handler and the client: the answer's
+  shape, no value and no part of one in it, a bad key refused and logged by kind, nothing logged
+  for a request that succeeds, 404 `route: unknown` without the dependency (`'unknown-route'` for
+  the client), a dependency that throws, and every answer the client cannot read
+  (`test/window/control.test.ts`); on a running server, its own copy answered, a skipped name
+  left out and nothing in `server.log` (`test/window/server-env-hint.test.ts`); the fresh login
+  shell as a module (`test/cli/fresh-shell.test.ts`): which shells are tried, the exact command
+  text, the parse (text before and after the markers, a value with a line break or `=`, echoed
+  markers), what the base gave left out, the base itself, and the run with **the stand-in's
+  second form**, `loginShellStandin` (`test/helpers/shell-standin.ts`): a `#!/bin/sh` script in
+  the sandbox named `bash`, `zsh` or `fish`, so no profile is read, that records each start (its
+  arguments, its descriptors 0 and 2, its environment, whether it leads its session), refuses any
+  other arguments than `-i -l -c <one word>` and runs a test's `before`, the command and `after`:
+  started once, the base environment exactly, a startup that exports, one that prints around the
+  markers, one that never ends (killed at the limit with the sleep it waits on), one that fails,
+  one that prints nothing, a shell that is no file, and one named otherwise (never started); the
+  module's one importer, `src/cli/window-checks.ts`, with one call; `doctor` inside the window
+  (`test/cli/commands/doctor-window.test.ts`, the stand-in as the login shell): the line of a
+  fresh shell, started once with its argv and the base environment, the marker with and without
+  `CLAUDECODE`, text around the markers, a value with a line break, one that never ends (the one
+  test that waits the real 10 s), one that fails, one that prints nothing, a shell that is not
+  bash, zsh or fish and none, no shell started without a server that answers the route, no value
+  in the output or the store, and no line for what the base gave; `skydeck window`
+  (`test/cli/commands/window.test.ts`, a real server, the harness answering the route 404 itself
+  unless a test asks for the real one): the line once per server and list, nothing inside the
+  window, nothing for a run that starts or stops the server, the 1-second wait, no value in its
+  output, `server.log`, the store or the database's files, and no shell started.
 
 ### 17.4 The page
 
@@ -7400,6 +7544,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W56 | **Real claude** and the owner's own login shell, a session's shell on a throwaway session (issue #199): Ctrl+Shift+S in Edge's app window opens it under the terminal and Edge takes nothing of the chord; `echo $0` shows the login form and the profile was read; hidden with a command running and shown again with its output; the bar dragged, the height kept over a reload, a double click back to a third, a window too low for both, made high again with Win+↑ (the keyboard goes back to the session's terminal); a program that asks a hidden question; a `claude` started in it reads as running in another terminal; `r`, `skydeck window --restart` and `skydeck update` keep it with its screen and the same pid; End session ends it and its background and foreground jobs, in bash and in zsh, and what a `nohup` job does is written down (manual-checks.md, "A session's shell"). | #199 | 7.10, 8.2.6, 12.5, 12.6, 12.9, 12.10 |
 | W58 | The owner's own login shell and its real startup files, and a real Update now (issue #234): no bar and no `doctor` line at first; a line appended to the shell's main startup file raises the bar within a minute, with that file's name, the date the environment was taken and the command, and `doctor`'s line after its environment line; closed, a new line and a new session at once bring it back before the minute, and the new session lacks the variable; closed, it stays closed over a reload, in a second window and over Update now, after which `doctor`'s environment line still gives the time the environment was taken; `skydeck window --restart` from a NEW terminal takes it away with no click, and the next session has the variable; the switch in Settings takes it away and brings it back at once. The check copies the startup file aside first and gives it back at the end. | #234 | 5.2, 12.1, 12.13, 16.3, 16.5 |
 | W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
+| W60 | **Real login shell**, a throwaway session (issue #235): a server started from a terminal without a variable; a terminal that has it gets `doctor`'s `this terminal has 1 variable …` line and `skydeck window`'s line once, a second run silent; a variable added to the startup file is named inside the window by `doctor`'s `a fresh shell has …` line within 10 s, from a session and from its shell, whose terminal keeps its foreground; a startup file that waits gives the names or the "did not finish" line, never a hang, and leaves no process; `server.log` holds no value; after the startup file is restored and the server restarted, no line (manual-checks.md, "The variables the window's server lacks"). | #235 | 5.1, 5.2, 15.5, 16.3 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's

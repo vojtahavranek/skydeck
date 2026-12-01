@@ -232,6 +232,9 @@ export type KvKey =
   // Issue #234 (S2 5.2): the newest modification time of a startup file whose hint the user
   // dismissed, decimal ns.
   | 'window_env_hint_dismissed'
+  // Issue #235 (S2 5.1, 10.2): what skydeck window said last about the variables its server's copy
+  // of the environment lacks: JSON { server: <server id>, names: [<name>, …] }; names only.
+  | 'window_env_diff_said'
   // F44 (S2 7.6): the terminals whose slot the server withholds (their sessions are parked): a JSON
   // array of terminal ids.
   | 'window_slots_withheld'

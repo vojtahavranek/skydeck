@@ -38,6 +38,7 @@ import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
+import { digestEnvironment } from './env-compare.ts';
 import { createEnvHint } from './env-hint.ts';
 import { readFavourites } from './favourites.ts';
 import type { KeeperHello } from './frames.ts';
@@ -1214,6 +1215,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
               },
             },
             launchState: () => (stopBegun ? 'stopping' : ready ? null : 'starting'),
+            // Issue #235: the copy every session gets, as names and keyed hashes; fixed above.
+            envDigest: (key) => digestEnvironment(environment.env, key),
           }),
         },
       );

@@ -13,6 +13,7 @@ import type { Tokens } from './auth.ts';
 import { parseControlRequest } from './protocol.ts';
 import type {
   ControlRequest,
+  EnvDigestAnswer,
   LaunchAnswer,
   NewRequest,
   PingAnswer,
@@ -27,6 +28,8 @@ import type {
 const BODY_LIMIT = 64 * 1024;
 /** Stage C's routes, all `POST` (plan C 2.2). */
 const LAUNCH_PATHS: ReadonlySet<string> = new Set(['/resume', '/new', '/restore']);
+/** Issue #235's route: unknown to a server without `ControlDeps.envDigest`. */
+const ENV_DIGEST_PATH = '/env-digest';
 /** `POST /restore`'s answer: one JSON object per line (plan C5). */
 const STREAM_TYPE = 'application/x-ndjson; charset=utf-8';
 
@@ -64,6 +67,13 @@ export interface ControlDeps {
   launch?: ControlLaunch;
   /** C4: 'starting' or 'stopping' while the routes answer 503 { error }; null when they act. */
   launchState?: () => 'starting' | 'stopping' | null;
+  /**
+   * Issue #235 (S2 8.3): the names of the server's copy of the environment, each with the hash of
+   * its value keyed with the asker's 32-byte `key` (`digestEnvironment`). Absent: `POST
+   * /env-digest` answers 404 { error: 'route: unknown' } — a server before the route, as the
+   * command line sees it (the fake serve's default).
+   */
+  envDigest?: (key: Uint8Array) => EnvDigestAnswer;
 }
 
 interface Answer {
@@ -88,6 +98,10 @@ interface Answer {
  * connection closes before then. A launch that rejects (or throws) is 500 `{ error: 'failed' }`
  * and one log line by kind; a restore that rejects after its first line ends the answer without an
  * outcome (the command then says that the server stopped answering).
+ *
+ * Issue #235: `POST /env-digest` answers what `deps.envDigest` gives for the body's key, and logs
+ * nothing when it succeeds (no name and no hash is ever logged); without `deps.envDigest` it is
+ * 404 `route: unknown` whatever text the body holds, as stage C's routes without `launch`.
  *
  * `POST /token` answers the token in base64url and `expiresAtNs` as decimal text; tokens stay in
  * `deps.tokens`, in memory (S2 15.2). `GET /token/<id>` is 404 for an id the tokens do not know.
@@ -228,6 +242,15 @@ export function controlHandler(
       }
       case 'token-drop':
         return { status: 200, value: { ok: deps.tokens.drop(request.id) } };
+      case 'env-digest': {
+        // `handle` answers 404 without the dependency; the key's text is 32 bytes (protocol.ts).
+        const digest = deps.envDigest;
+        if (digest === undefined) return refusal(404, 'route: unknown');
+        const value: EnvDigestAnswer = digest(
+          new Uint8Array(Buffer.from(request.key, 'base64url')),
+        );
+        return { status: 200, value };
+      }
       case 'shutdown':
         if (!shutdownAsked) {
           shutdownAsked = true;
@@ -261,8 +284,10 @@ export function controlHandler(
     if (!parsed.ok) {
       // Without `launch`, a stage C route is unknown whatever text its body holds (a server before
       // stage C; a body over 64 KiB is 413 and one that is not UTF-8 is 400, as there).
+      // So is `/env-digest` without `envDigest` (issue #235).
       const kind =
-        deps.launch === undefined && method === 'POST' && LAUNCH_PATHS.has(path)
+        (deps.launch === undefined && method === 'POST' && LAUNCH_PATHS.has(path)) ||
+        (deps.envDigest === undefined && method === 'POST' && path === ENV_DIGEST_PATH)
           ? 'route: unknown'
           : parsed.kind;
       send(res, refusal(kind.startsWith('route') ? 404 : 400, kind));

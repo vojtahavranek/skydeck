@@ -761,6 +761,47 @@ describe('real proc', () => {
   });
 });
 
+/** Whether process `pid` still runs (a signal 0 reaches it). */
+const runs = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** Waits up to `ms` for `pid` to be gone; whether it is. */
+const gone = async (pid: number, ms = 2000): Promise<boolean> => {
+  const until = Date.now() + ms;
+  while (runs(pid) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  return !runs(pid);
+};
+const pidIn = (path: string): number => Number(readFileSync(path, 'utf8').trim());
+/** Waits until `path` exists (the child has started and written it). */
+const written = async (path: string): Promise<void> => {
+  const until = Date.now() + 5000;
+  while (!existsSync(path) && Date.now() < until) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(existsSync(path), `${path} was not written`);
+};
+/**
+ * Ends a `sleep` a test's own child started and left running, by the pid the child wrote: only
+ * while that pid is still a `sleep` (never a process the number was given to since).
+ */
+const endSleep = (pid: number): void => {
+  if (!Number.isInteger(pid) || pid <= 0 || !runs(pid)) return;
+  let argv0 = '';
+  try {
+    argv0 = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0')[0] ?? '';
+  } catch {
+    return;
+  }
+  if (basename(argv0) === 'sleep') process.kill(pid, 'SIGKILL');
+};
+
 describe('real runner', () => {
   test('run reports exit code, both streams, and no timeout', async (t) => {
     const s = sandbox(t);
@@ -923,32 +964,6 @@ describe('real runner', () => {
   });
 
   describe('killGraceMs (F38): SIGTERM first, SIGKILL after the grace', () => {
-    /** Whether process `pid` still runs (a signal 0 reaches it). */
-    const runs = (pid: number): boolean => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch {
-        return false;
-      }
-    };
-    /** Waits up to `ms` for `pid` to be gone; whether it is. */
-    const gone = async (pid: number, ms = 2000): Promise<boolean> => {
-      const until = Date.now() + ms;
-      while (runs(pid) && Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      return !runs(pid);
-    };
-    const pidIn = (path: string): number => Number(readFileSync(path, 'utf8').trim());
-    /** Waits until `path` exists (the child has started and written it). */
-    const written = async (path: string): Promise<void> => {
-      const until = Date.now() + 5000;
-      while (!existsSync(path) && Date.now() < until) {
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
-      assert.ok(existsSync(path), `${path} was not written`);
-    };
     /** A shell that writes its pid, then loops in short sleeps, so that a trap runs at once. */
     const looping = (s: Sandbox, trap: string): string[] => {
       const pid = join(s.root, 'pid');
@@ -1105,6 +1120,224 @@ describe('real runner', () => {
 
       assert.equal(result.timedOut, true);
       assert.equal(existsSync(marker), false);
+    });
+  });
+
+  describe('discardStderr and killGroup (#235)', () => {
+    /** A shell that starts a sleep in its group, writes both pids, then `tail` (the shell's). */
+    const withSleep = (s: Sandbox, tail: string): string[] => [
+      '-c',
+      `sleep 30 & echo $! > '${join(s.root, 'sleep')}'; echo $$ > '${join(s.root, 'pid')}'; ${tail}`,
+    ];
+    /** The sleep's pid once the child wrote it; a survivor is ended when the test ends. */
+    const sleepOf = async (t: TestContext, s: Sandbox): Promise<number> => {
+      await written(join(s.root, 'sleep'));
+      const pid = pidIn(join(s.root, 'sleep'));
+      t.after(() => {
+        endSleep(pid);
+      });
+      return pid;
+    };
+
+    test("discardStderr: the child's stderr is /dev/null and the result's stderr is empty; stdout as before", async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'readlink');
+      const fd2 = join(s.root, 'fd2');
+
+      const result = await realPlatform().runner.run(
+        'sh',
+        ['-c', `printf out; printf err >&2; readlink /proc/$$/fd/2 > '${fd2}'; exit 3`],
+        { env: s.env(), discardStderr: true, timeoutMs: 10_000 },
+      );
+
+      assert.deepEqual(result, {
+        code: 3,
+        stdout: 'out',
+        stderr: '',
+        timedOut: false,
+        notFound: false,
+      });
+      assert.equal(readFileSync(fd2, 'utf8').trim(), '/dev/null');
+    });
+
+    test('killGroup with newSession: at the limit the child and the sleep it waits on are both gone; without killGroup the sleep survives the child', async (t) => {
+      for (const killGroup of [true, false]) {
+        const s = sandbox(t);
+        s.link('sh', 'sleep');
+
+        const running = realPlatform().runner.run('sh', withSleep(s, 'wait'), {
+          env: s.env(),
+          timeoutMs: 300,
+          newSession: true,
+          killGroup,
+        });
+        const sleep = await sleepOf(t, s);
+        const child = pidIn(join(s.root, 'pid'));
+        const result = await running;
+
+        assert.equal(result.timedOut, true, String(killGroup));
+        assert.equal(result.code, null);
+        assert.equal(await gone(child), true, `the child, killGroup ${killGroup}`);
+        if (killGroup) {
+          assert.equal(await gone(sleep), true, 'the sleep ends with the group');
+        } else {
+          assert.equal(runs(sleep), true, 'the sleep survives the child alone');
+          endSleep(sleep);
+        }
+      }
+    });
+
+    test('killGroup with killGraceMs: a child that ignores TERM and the sleep in its group are both gone once the grace is over', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'sleep');
+      const [flag, script] = withSleep(s, 'wait');
+
+      const running = realPlatform().runner.run('sh', [flag ?? '-c', `trap '' TERM; ${script}`], {
+        env: s.env(),
+        timeoutMs: 300,
+        killGraceMs: 300,
+        newSession: true,
+        killGroup: true,
+      });
+      const sleep = await sleepOf(t, s);
+      await written(join(s.root, 'pid'));
+      const child = pidIn(join(s.root, 'pid'));
+      const result = await running;
+
+      assert.equal(result.timedOut, true);
+      assert.equal(result.code, null);
+      assert.equal(await gone(child), true, 'the child, which ignored TERM');
+      assert.equal(await gone(sleep), true, 'the sleep ends with the group after the grace');
+    });
+
+    test('killGroup: a child that ended by itself in time is not signalled, and a background process it left runs on', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'sleep');
+
+      // The sleep holds stdout, so the limit's timer fires after the child's exit.
+      const result = await realPlatform().runner.run('sh', withSleep(s, 'printf x; exit 0'), {
+        env: s.env(),
+        timeoutMs: 300,
+        newSession: true,
+        killGroup: true,
+      });
+      const sleep = await sleepOf(t, s);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      assert.equal(result.code, 0);
+      assert.equal(result.timedOut, false);
+      assert.equal(result.stdout, 'x');
+      assert.equal(runs(sleep), true, 'the job the child left is not signalled');
+    });
+
+    test('killGroup without newSession is a RangeError and nothing is started', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'touch');
+      const marker = join(s.root, 'started');
+
+      await assert.rejects(
+        realPlatform().runner.run('sh', ['-c', `touch '${marker}'`], {
+          env: s.env(),
+          timeoutMs: 1000,
+          killGroup: true,
+        }),
+        RangeError,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(existsSync(marker), false);
+    });
+
+    test('an abort with killGroup ends the group as the limit does', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'sleep');
+      const controller = new AbortController();
+
+      const running = realPlatform().runner.run('sh', withSleep(s, 'wait'), {
+        env: s.env(),
+        timeoutMs: 20_000,
+        newSession: true,
+        killGroup: true,
+        signal: controller.signal,
+      });
+      const sleep = await sleepOf(t, s);
+      await written(join(s.root, 'pid'));
+      const child = pidIn(join(s.root, 'pid'));
+      controller.abort();
+
+      await assert.rejects(running, { name: 'AbortError' });
+      assert.equal(await gone(child), true, 'the child');
+      assert.equal(await gone(sleep), true, 'the sleep ends with the group');
+    });
+
+    test('an abort after the child ended by itself, while a job it left still holds stdout: the run rejects with an AbortError and the job is NOT signalled', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'sleep');
+      const controller = new AbortController();
+
+      const running = realPlatform().runner.run('sh', withSleep(s, 'exit 0'), {
+        env: s.env(),
+        timeoutMs: 20_000,
+        newSession: true,
+        killGroup: true,
+        signal: controller.signal,
+      });
+      const sleep = await sleepOf(t, s);
+      await written(join(s.root, 'pid'));
+      const child = pidIn(join(s.root, 'pid'));
+      assert.equal(await gone(child, 5000), true, 'the child ended by itself');
+      controller.abort();
+
+      await assert.rejects(running, { name: 'AbortError' });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.equal(runs(sleep), true, "the job is not reached through the ended child's number");
+    });
+
+    for (const code of ['EPERM', 'ESRCH']) {
+      test(`killGroup when the group cannot be signalled (${code}) falls back to the child alone, and the run is answered`, async (t) => {
+        const s = sandbox(t);
+        s.link('sh', 'sleep');
+        const real = process.kill.bind(process);
+        const kill = t.mock.method(process, 'kill', (pid: number, signal?: string | number) => {
+          if (pid < 0) {
+            throw Object.assign(new Error(`kill ${code}`), { code });
+          }
+          return real(pid, signal);
+        });
+
+        const running = realPlatform().runner.run('sh', withSleep(s, 'wait'), {
+          env: s.env(),
+          timeoutMs: 300,
+          newSession: true,
+          killGroup: true,
+        });
+        const sleep = await sleepOf(t, s);
+        await written(join(s.root, 'pid'));
+        const child = pidIn(join(s.root, 'pid'));
+        const result = await running;
+        const calls = kill.mock.calls.map((call) => call.arguments);
+        kill.mock.restore();
+
+        assert.equal(result.timedOut, true);
+        assert.equal(result.code, null);
+        assert.deepEqual(calls, [[-child, 'SIGKILL']]);
+        assert.equal(await gone(child), true, 'the child, ended through its handle');
+        assert.equal(runs(sleep), true, 'the mocked group signal reached no one');
+      });
+    }
+
+    test('stdout that holds NUL bytes and a line break inside a value comes back as it was written, also with maxOutputBytes', async (t) => {
+      const s = sandbox(t);
+      s.link('sh');
+      const script = ['-c', String.raw`printf 'B\0A=x\ny\0C=\0E\0'`];
+
+      for (const maxOutputBytes of [undefined, 4 * 1024 * 1024]) {
+        const result = await realPlatform().runner.run('sh', script, {
+          env: s.env(),
+          timeoutMs: 10_000,
+          ...(maxOutputBytes === undefined ? {} : { maxOutputBytes }),
+        });
+        assert.equal(result.stdout, 'B\0A=x\ny\0C=\0E\0', String(maxOutputBytes));
+      }
     });
   });
 

@@ -1615,6 +1615,7 @@ describe('the schema guard of the server (S2 10.1)', () => {
       'window_alarm',
       'window_launching',
       'window_env_hint_dismissed',
+      'window_env_diff_said',
     ];
     for (const key of keys) {
       store.setKv(key, `value of ${key}`);

@@ -1459,6 +1459,14 @@ export interface StatusAnswer {
    *  build, which does not look. */
   envChanged?: { file: string; changedAtNs: NsText } | null;
 }
+/** Issue #235 (S2 8.3): the names of the server's copy that are compared, each with the keyed
+ *  hash of its value, in name order; `path`: the keyed hashes of PATH's distinct entries, in
+ *  hash order, null when the copy has no PATH. PATH is never in `variables`. No value. Pairs, not
+ *  an object keyed by name: a variable may be named `__proto__`. */
+export interface EnvDigestAnswer {
+  variables: [name: string, hash: string][];
+  path: string[] | null;
+}
 export interface TokenAnswer {
   id: string;
   token: string;
@@ -1498,7 +1506,8 @@ export type ControlRequest =
   | { route: 'token-drop'; id: string }
   | ResumeRequest
   | ({ route: 'new' } & NewRequest)
-  | ({ route: 'restore' } & RestoreRequest);
+  | ({ route: 'restore' } & RestoreRequest)
+  | { route: 'env-digest'; key: string };
 /** POST /resume and POST /new (plan C2): the exit code and the lines the command prints on stderr,
  *  each as printed (`skydeck: …`); `sessionId`: the session it started, null when none. */
 export interface LaunchAnswer {
@@ -1521,6 +1530,12 @@ type ControlResult = { ok: true; value: ControlRequest } | { ok: false; kind: st
 /** A token's id: 32 lower-case hex characters. */
 const TOKEN_ID = /^[0-9a-f]{32}$/;
 const TOKEN_STATE_PATH = /^\/token\/([0-9a-f]{32})$/;
+/**
+ * Issue #235: `POST /env-digest`'s key, exactly 32 bytes as canonical base64url without padding
+ * (one text per value, as every 32-byte value of 8.2): 43 characters, the last with its two spare
+ * bits zero.
+ */
+const ENV_KEY = matching(/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/);
 
 const SECONDS: Check = (value, where) => {
   if (typeof value !== 'number') return `${where}: wrong type`;
@@ -1611,6 +1626,13 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
         route: 'restore',
         sessionIds: body['sessionIds'] as string[],
         all: body['all'] as boolean,
+      })),
+    },
+    // Issue #235: the names of the server's copy and the keyed hashes of their values.
+    '/env-digest': {
+      POST: jsonBody({ key: ENV_KEY }, (body) => ({
+        route: 'env-digest',
+        key: body['key'] as string,
       })),
     },
   };

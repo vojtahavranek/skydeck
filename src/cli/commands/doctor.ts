@@ -51,10 +51,10 @@ const SPEC: ArgSpec = {
     'Shows the versions of skydeck and Claude Code and the system, then checks the\n' +
     'configuration, the hook entries and links, Node.js, the database, the spool,\n' +
     "hook.log, what the last refresh skipped, Claude Code's folders and its ← shortcut, gh and\n" +
-    'the terminal, then what the window needs (python3, its server, the port, the keep-alive,\n' +
-    'Edge, the runtime directory, the vendored files) and its terminals. One line per check;\n' +
-    'exits 1 when any line is a problem (a line of the window only once the window has been\n' +
-    'used).\n',
+    'the terminal, then what the window needs (python3, its server and its environment, the\n' +
+    'port, the keep-alive, Edge, the runtime directory, the vendored files) and its terminals.\n' +
+    'One line per check; exits 1 when any line is a problem (a line of the window only once\n' +
+    'the window has been used).\n',
   flags: {},
   min: 0,
   max: 0,

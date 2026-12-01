@@ -8,6 +8,7 @@ import { isNsText, MAX_TIMER_MS } from '../platform/time.ts';
 import type { Clock, Net } from '../platform/types.ts';
 import { isNonce } from './auth.ts';
 import type {
+  EnvDigestAnswer,
   LaunchAnswer,
   NewRequest,
   PingAnswer,
@@ -41,6 +42,14 @@ export interface ControlClient {
   /** Resolves also when the server did not know the token (`{ ok: false }`): nothing to give up. */
   dropToken(id: string): Promise<void>;
   shutdown(): Promise<void>;
+  /**
+   * Issue #235: `POST /env-digest` with `key` (32 bytes, sent as base64url; a RangeError, and
+   * nothing sent, for another length), waiting `timeoutMs` (5 s by default) for the answer.
+   * 'unknown-route' for a 404 whose kind starts with `route` (a server before the route); rejects
+   * with a SkydeckError as the others for any other status, no answer in time, or an answer of
+   * another shape. The key is never in a message.
+   */
+  envDigest(key: Uint8Array, timeoutMs?: number): Promise<EnvDigestAnswer | 'unknown-route'>;
   /**
    * `POST /resume` (plan C2, C4, C11): waits `answerMs` (30 s by default) in all; a 503 `starting`
    * is asked again every 500 ms within it. 'unknown-route' for a 404 whose kind starts with
@@ -95,6 +104,9 @@ const BODY_LIMIT = 64 * 1024;
 /** Failures of a request on which nothing reached the server: no socket, refused, its queue full. */
 const NOTHING_SENT: ReadonlySet<string> = new Set(['ECONNREFUSED', 'ENOENT', 'EAGAIN', 'EACCES']);
 const TOKEN_ID = /^[0-9a-f]{32}$/;
+/** Issue #235: the key of `POST /env-digest`, and the form of each hash in its answer. */
+const ENV_KEY_BYTES = 32;
+const ENV_HASH = /^[A-Za-z0-9_-]{43}$/;
 const TOKEN_STATES: ReadonlySet<string> = new Set([
   'waiting',
   'used',
@@ -117,22 +129,27 @@ type Reader<T> = (body: unknown) => T | null;
  * with between two answers of a server that is starting; stage A's requests need none.
  */
 export function controlClient(net: Net, sockPath: string, clock?: Clock): ControlClient {
-  /** The request's answer read by `read`, or a SkydeckError naming what went wrong. */
-  const request = async <T>(ask: Ask, read: Reader<T>): Promise<T> => {
+  /** The request's status and body, or a SkydeckError naming what went wrong. */
+  const asked = async (
+    ask: Ask,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<{ status: number; body: unknown }> => {
     const what = `${ask.method} ${ask.path}`;
-    let answer: { status: number; body: unknown };
     try {
-      answer = await net.requestUnix(sockPath, { ...ask, timeoutMs: REQUEST_TIMEOUT_MS });
+      return await net.requestUnix(sockPath, { ...ask, timeoutMs });
     } catch (error) {
       if (systemCode(error) === 'ETIMEDOUT') {
         throw new SkydeckError(
-          `the window's server did not answer ${what} within ${REQUEST_TIMEOUT_MS / 1000} s`,
+          `the window's server did not answer ${what} within ${secondsOf(timeoutMs)} s`,
         );
       }
       throw askFailure(error, sockPath, what);
     }
-    return readAnswer(answer, what, read);
   };
+
+  /** The request's answer read by `read`, or a SkydeckError naming what went wrong. */
+  const request = async <T>(ask: Ask, read: Reader<T>): Promise<T> =>
+    readAnswer(await asked(ask), `${ask.method} ${ask.path}`, read);
 
   /**
    * The clock and the answer time of a stage C request, and its body within the server's limit;
@@ -229,6 +246,21 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
     },
     async shutdown() {
       await request({ method: 'POST', path: '/shutdown' }, readOk);
+    },
+    async envDigest(key, timeoutMs = REQUEST_TIMEOUT_MS) {
+      if (!(key instanceof Uint8Array) || key.length !== ENV_KEY_BYTES) {
+        throw new RangeError(`the key of POST /env-digest is ${ENV_KEY_BYTES} bytes`);
+      }
+      const ask: Ask = {
+        method: 'POST',
+        path: '/env-digest',
+        body: { key: Buffer.from(key).toString('base64url') },
+      };
+      const answer = await asked(ask, timeoutMs);
+      if (answer.status === 404 && refusalKind(answer.body)?.startsWith('route') === true) {
+        return 'unknown-route';
+      }
+      return readAnswer(answer, 'POST /env-digest', readEnvDigest);
     },
     resume(sessionId, answerMs = ANSWER_MS, flags = null) {
       return launch('/resume', flags === null ? { sessionId } : { sessionId, flags }, answerMs);
@@ -684,6 +716,36 @@ const readDropped: Reader<boolean> = (body) =>
   isObject(body) && typeof body['ok'] === 'boolean' ? body['ok'] : null;
 
 const readOk: Reader<true> = (body) => (isObject(body) && body['ok'] === true ? true : null);
+
+/**
+ * Issue #235: `POST /env-digest`'s answer: `variables` pairs of a name (not empty, each once) and
+ * a hash, `path` null or such hashes; each hash 43 characters of base64url. Anything else cannot
+ * be read; a field a newer server adds is left out.
+ */
+const readEnvDigest: Reader<EnvDigestAnswer> = (body) => {
+  if (!isObject(body)) return null;
+  const variables = body['variables'];
+  const path = body['path'];
+  if (!Array.isArray(variables)) return null;
+  const names = new Set<string>();
+  const pairs: [string, string][] = [];
+  for (const pair of variables as unknown[]) {
+    if (!Array.isArray(pair) || pair.length !== 2) return null;
+    const [name, hash] = pair as unknown[];
+    if (typeof name !== 'string' || name === '' || names.has(name)) return null;
+    if (typeof hash !== 'string' || !ENV_HASH.test(hash)) return null;
+    names.add(name);
+    pairs.push([name, hash]);
+  }
+  if (path === null) return { variables: pairs, path: null };
+  if (!Array.isArray(path)) return null;
+  const entries: string[] = [];
+  for (const hash of path as unknown[]) {
+    if (typeof hash !== 'string' || !ENV_HASH.test(hash)) return null;
+    entries.push(hash);
+  }
+  return { variables: pairs, path: entries };
+};
 
 /** Plan C2: a LaunchAnswer — `code` a whole number, `lines` texts, `sessionId` a session id or null. */
 const readLaunch: Reader<LaunchAnswer> = (body) => {

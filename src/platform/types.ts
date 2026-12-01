@@ -171,9 +171,21 @@ export interface RunOptions {
    * `exit`, and an aborted one rejects with an AbortError at that `exit` — or, for an abort, when
    * the grace is over and SIGKILL was sent; at that `exit` the pipes are destroyed, not waited for
    * (something the child started may hold them). Without it a timeout and an abort send SIGKILL
-   * at once, and an abort rejects at once.
+   * at once, and an abort rejects at once. With `killGroup` the SIGKILL goes to the group; the
+   * SIGTERM stays the child's alone.
    */
   killGraceMs?: number;
+  /**
+   * Issue #235: the child's stderr is /dev/null: nothing of it is read, and `stderr` is ''.
+   */
+  discardStderr?: boolean;
+  /**
+   * Issue #235, with `newSession` only (a RangeError without it, and nothing is started): the
+   * SIGKILL of a timeout or an abort goes to the child's whole process group (the child leads
+   * it), so what it started and left in the group ends with it. Sent only while the child has not
+   * ended; when the group cannot be signalled, the child alone is killed.
+   */
+  killGroup?: boolean;
 }
 
 export interface RunResult {

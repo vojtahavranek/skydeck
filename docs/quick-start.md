@@ -281,3 +281,10 @@ there).
    `server.log` and `keepers.log` (the window's). They hold no conversation content.
 3. The guide's last section, [If something goes wrong](install.md#if-something-goes-wrong), lists
    messages and what to do about each.
+4. A command works in your own terminal and fails in a session of the window: the window's
+   sessions have the environment its server took when it started. Run `skydeck doctor` in a
+   terminal of your own (or in the session): it names the variables the server lacks (names only).
+   To apply, open a new terminal and run `skydeck window --restart`, then restart the sessions that
+   need it. More in the guide, under
+   [Starting it: `skydeck window`](install.md#starting-it-skydeck-window): "When a session lacks a
+   variable your terminal has".

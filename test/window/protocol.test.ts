@@ -1828,3 +1828,48 @@ describe("parsePageMessage: issue #199's shell (S2 7.10, 15.1)", () => {
     }
   });
 });
+
+describe('parseControlRequest: POST /env-digest (issue #235, S2 8.3)', () => {
+  const KEY = Buffer.alloc(32, 0xa5).toString('base64url');
+
+  test('a key of 32 bytes in canonical base64url parses to { route, key }', () => {
+    assert.equal(KEY.length, 43);
+    for (const key of [
+      KEY,
+      Buffer.alloc(32).toString('base64url'),
+      Buffer.alloc(32, 0xff).toString('base64url'),
+    ]) {
+      assert.deepEqual(parseControlRequest('POST', '/env-digest', JSON.stringify({ key })), {
+        ok: true,
+        value: { route: 'env-digest', key },
+      });
+    }
+  });
+
+  test('GET /env-digest is route: method', () => {
+    assert.equal(refused(parseControlRequest('GET', '/env-digest', '')), 'route: method');
+  });
+
+  test('each bad body with its exact kind', () => {
+    const cases: [string, string][] = [
+      ['', 'body: not JSON'],
+      ['{"key"', 'body: not JSON'],
+      ['[1]', 'body: not an object'],
+      ['null', 'body: not an object'],
+      ['{}', 'body.key: missing'],
+      [JSON.stringify({ key: 1 }), 'body.key: wrong type'],
+      [JSON.stringify({ key: null }), 'body.key: wrong type'],
+      [JSON.stringify({ key: KEY.slice(1) }), 'body.key: wrong value'],
+      [JSON.stringify({ key: `${KEY}A` }), 'body.key: wrong value'],
+      [JSON.stringify({ key: `${KEY}=` }), 'body.key: wrong value'],
+      [JSON.stringify({ key: Buffer.alloc(32).toString('base64') }), 'body.key: wrong value'],
+      // The last character's two spare bits set: the same bytes, a second text.
+      [JSON.stringify({ key: `${KEY.slice(0, 42)}B` }), 'body.key: wrong value'],
+      [JSON.stringify({ key: `${KEY.slice(0, 42)}/` }), 'body.key: wrong value'],
+      [JSON.stringify({ key: KEY, more: 1 }), 'body: unknown field'],
+    ];
+    for (const [body, kind] of cases) {
+      assert.equal(refused(parseControlRequest('POST', '/env-digest', body)), kind, body);
+    }
+  });
+});
