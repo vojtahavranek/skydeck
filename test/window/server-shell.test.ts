@@ -344,9 +344,11 @@ describe('act shell through the server (issue #199, S2 7.10)', () => {
     const { env: serverEnv } = serverEnvironment(w.d.platform.env);
     assert.deepEqual(
       spec['env'],
-      shellEnvironment(serverEnv, { cwd: w.dir, interop: null }),
+      shellEnvironment(serverEnv, { cwd: w.dir, interop: null, sessionHint: true }),
       "the server's environment, cleaned",
     );
+    // Issue #236: `window.sessionHint` is "on" by default.
+    assert.equal((spec['env'] as Record<string, string>)['SKYDECK_WINDOW'], '1');
     // S2 7.4: FORCE_HYPERLINK is set for Claude Code alone (`window.webAddresses`, "links" here).
     const { FORCE_HYPERLINK: forced, ...shared } = session['env'] as Record<string, string>;
     assert.equal(forced, '1', "the session terminal's program has FORCE_HYPERLINK");

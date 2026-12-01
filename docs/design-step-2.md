@@ -518,7 +518,8 @@ it passes `SKYDECK_LAUNCHER_CACHE` with the same value beside it; a `NODE_COMPIL
 caller set is passed unchanged with no marker of its own, and a marker the caller has is left as
 it is — that is how the `window` command's own cache and marker reach the `serve` it starts. The
 server removes `NODE_COMPILE_CACHE` when it equals the marker, and the marker itself, so a cache
-the user set stays.
+the user set stays. It also removes `SKYDECK_WINDOW` (issue #236, 7.4): a server started from a
+shell of the window does not take the window's marker for the user's own, nor hand it on.
 The programs of the terminals inherit it (7.4), so it matters which shell started the server: one
 with a project's `direnv`, virtual environment or `AWS_PROFILE` gives them to every session.
 `server.json`, `GET /status` and `doctor` say where it came from (`environment of skydeck window
@@ -1189,7 +1190,7 @@ The server's environment (5.2), with:
   `SKYDECK_CORE_SOFT` (2; its value goes into the keeper's spec instead), `SKYDECK_ENV_ORIGIN`
   and `SKYDECK_ENV_AT` (5.2: where and when the server's environment was taken). The other
   `SKYDECK_*` variables pass: `SKYDECK_HOME` and `SKYDECK_NODE` are the user's settings, and the
-  hook needs them;
+  hook needs them; `SKYDECK_WINDOW` is set, below, over whatever the server's environment held;
 - removed, as a second line of defence behind 5.1's refusal to start a server inside a Claude Code
   session: the variables Claude Code sets for the programs it runs, so that no program in the
   window looks like another session's child or carries its messaging token. The list lives in
@@ -1205,7 +1206,8 @@ The server's environment (5.2), with:
   `FORCE_HYPERLINK=1` while `window.webAddresses` is `"links"` (16.4, the default) unless the
   server's environment has one (the user's choice, `0` too, wins), and
   `WSL_INTEROP=<runtimeDir>/interop` while that link points at a live socket (6.4; otherwise
-  `WSL_INTEROP` is left as it is). The window's terminal follows OSC 8 links (9.6), but Claude Code
+  `WSL_INTEROP` is left as it is), and from issue #236 `SKYDECK_WINDOW` (below). The window's
+  terminal follows OSC 8 links (9.6), but Claude Code
   cannot tell from the environment: in a terminal it does not know it prints a URL as plain text,
   in the colour of the text around it, and a Markdown link as `text (url)`. `FORCE_HYPERLINK` is
   the switch it reads: with it, a URL is drawn in blue as an OSC 8 link, and a Markdown link shows
@@ -1222,13 +1224,23 @@ The server's environment (5.2), with:
   in the settings applies to the next session started; a running one keeps the environment it was
   started with.
 
+  `SKYDECK_WINDOW` (issue #236) is `1` while `window.sessionHint` is `"on"` (16.4, the default),
+  else `quiet`, read when the window terminal starts a program (a running one keeps the value it
+  got), over whatever the server's environment held. Set and not empty, it says that the window
+  started the program; at `1` the hook gives a session that starts there one constant line of
+  context (design.md 5.1), at `quiet` it says nothing. A program a session runs inherits it, and so
+  does a session started from the session's shell: its environment is the copy all the same. Its
+  name and values are `WINDOW_MARKER`, `WINDOW_MARKER_SPEAKING` and `WINDOW_MARKER_QUIET` of
+  `src/window/env.ts` (with `startedByWindow`); `bin/skydeck-hook` holds the same text.
+
 `TERM_PROGRAM=vscode` is never set: Claude Code would take the terminal for an editor's (section
 21). The program runs directly (`exec`), as in step 1; no shell is started around it.
 
 **A session's shell** (issue #199, 7.10) gets what a terminal's program gets, by the same cleaning
 (`shellEnvironment` and `programEnvironment` of `src/window/env.ts` share it), and nothing that is
 set for Claude Code alone: for any server environment, the only names in a shell's environment
-that the server's lacks are `TERM`, `COLORTERM`, `PWD` (the shell's folder) and `WSL_INTEROP`.
+that the server's lacks are `TERM`, `COLORTERM`, `PWD` (the shell's folder), `WSL_INTEROP` and
+`SKYDECK_WINDOW` (by `window.sessionHint` as it is when the shell opens, as for a program).
 So a shell gets no `FORCE_HYPERLINK` from skydeck, whatever `window.webAddresses` says: the
 commands typed there write links as they would in any terminal. `SHELL` and every other variable
 are the server's.

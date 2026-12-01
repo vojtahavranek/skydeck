@@ -604,6 +604,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
           coreSoft: environment.coreSoft,
           interop: () => interop.current(),
           hyperlinks: () => deck.config.window.webAddresses === 'links',
+          // Issue #236 (S2 7.4): read at each start, as `hyperlinks` is.
+          sessionHint: () => deck.config.window.sessionHint === 'on',
           build,
           // F44 (S2 7.6): a terminal opened for a parked session gives its number up in the step
           // that spawns it.
@@ -639,6 +641,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       refreshInterop: async () => {
         await interop.refresh();
       },
+      sessionHint: () => deck.config.window.sessionHint === 'on',
       build,
       log,
       stopping: () => stopBegun,

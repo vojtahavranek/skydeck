@@ -23,6 +23,19 @@ const ENV_ORIGIN = 'SKYDECK_ENV_ORIGIN';
  */
 const ENV_AT = 'SKYDECK_ENV_AT';
 
+/** Issue #236 (S2 7.4): set, and not empty, in a program or shell the window's server started. */
+export const WINDOW_MARKER = 'SKYDECK_WINDOW';
+/** The one value at which the hook speaks (design 5.1); bin/skydeck-hook holds the same text. */
+export const WINDOW_MARKER_SPEAKING = '1';
+/** In the window, and the hook says nothing (`window.sessionHint` "off"). */
+export const WINDOW_MARKER_QUIET = 'quiet';
+
+/** Whether `env` is that of a program or shell of the window: the marker set and not empty. */
+export function startedByWindow(env: Env): boolean {
+  const value = env[WINDOW_MARKER];
+  return value !== undefined && value !== '';
+}
+
 /** S2 7.4: the variables that say which terminal or multiplexer a process runs in. */
 const TERMINAL_VARIABLES: readonly string[] = [
   'TERM_PROGRAM',
@@ -94,7 +107,8 @@ function takeOut(env: Record<string, string>, name: string): string | undefined 
 
 /**
  * S2 5.2: the server's own environment without SKYDECK_HANDOFF, without NODE_COMPILE_CACHE when it
- * equals SKYDECK_LAUNCHER_CACHE, without the marker; SKYDECK_CORE_SOFT, SKYDECK_ENV_ORIGIN (A29)
+ * equals SKYDECK_LAUNCHER_CACHE, without the marker, without SKYDECK_WINDOW (a server started from
+ * a shell of the window does not take it for the user's own, issue #236); SKYDECK_CORE_SOFT, SKYDECK_ENV_ORIGIN (A29)
  * and SKYDECK_ENV_AT (16.5) taken out and returned. Each is null when absent or unusable: a core
  * limit that is not decimal bytes or `unlimited`, an origin that is not an absolute path, a time
  * that is not decimal ns as `server.json` holds one (`isNsText`).
@@ -110,6 +124,7 @@ export function serverEnvironment(env: Env): {
     Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
   dropLauncherVariables(result);
+  delete result[WINDOW_MARKER];
   const coreSoft = takeOut(result, CORE_SOFT);
   const origin = takeOut(result, ENV_ORIGIN);
   const takenAt = takeOut(result, ENV_AT);
@@ -157,12 +172,14 @@ function isTerminalVariable(name: string): boolean {
  * FORCE_HYPERLINK=1 when `hyperlinks` (`window.webAddresses` "links", S2 16.4) unless the server
  * had one (the window's terminal draws OSC 8 links, and Claude Code, which cannot tell, would
  * otherwise print a URL as plain text; without `hyperlinks` FORCE_HYPERLINK is left as it is), and
- * WSL_INTEROP = `interop` when a live link is given (otherwise WSL_INTEROP is left as it is).
- * TERM_PROGRAM is never set (Claude Code would take the terminal for an editor's).
+ * WSL_INTEROP = `interop` when a live link is given (otherwise WSL_INTEROP is left as it is), and
+ * SKYDECK_WINDOW = `1` with `sessionHint` (`window.sessionHint` "on", issue #236), else `quiet`,
+ * whatever the server's environment held. TERM_PROGRAM is never set (Claude Code would take the
+ * terminal for an editor's).
  */
 export function programEnvironment(
   serverEnv: Readonly<Record<string, string>>,
-  options: { cwd: string; interop: string | null; hyperlinks: boolean },
+  options: { cwd: string; interop: string | null; hyperlinks: boolean; sessionHint: boolean },
 ): Record<string, string> {
   const env = cleanedEnvironment(serverEnv, options);
   if (options.hyperlinks) {
@@ -173,26 +190,28 @@ export function programEnvironment(
 
 /**
  * Issue #199 (S2 7.4, 7.10): a session's shell's environment: what a terminal's program gets
- * (`programEnvironment`'s cleaning, `TERM`, `COLORTERM`, `PWD`, `WSL_INTEROP`), and nothing that is
- * set for Claude Code alone. `SHELL` and every other variable are the server's.
+ * (`programEnvironment`'s cleaning, `TERM`, `COLORTERM`, `PWD`, `WSL_INTEROP`, `SKYDECK_WINDOW`),
+ * and nothing that is set for Claude Code alone. `SHELL` and every other variable are the server's.
  */
 export function shellEnvironment(
   serverEnv: Readonly<Record<string, string>>,
-  options: { cwd: string; interop: string | null },
+  options: { cwd: string; interop: string | null; sessionHint: boolean },
 ): Record<string, string> {
   return cleanedEnvironment(serverEnv, options);
 }
 
-/** The part both kinds of terminal share: the cleaning and the four variables every one gets. */
+/** The part both kinds of terminal share: the cleaning and the five variables every one gets. */
 function cleanedEnvironment(
   serverEnv: Readonly<Record<string, string>>,
-  options: { cwd: string; interop: string | null },
+  options: { cwd: string; interop: string | null; sessionHint: boolean },
 ): Record<string, string> {
   const env: Record<string, string> = { ...serverEnv };
   dropLauncherVariables(env);
   delete env[CORE_SOFT];
   delete env[ENV_ORIGIN];
   delete env[ENV_AT];
+  // Issue #236: a value the server's own environment held never keeps its place or its value.
+  delete env[WINDOW_MARKER];
   if (env[EDITOR_ASKPASS_MARKER] !== undefined) {
     // The editor's askpass script runs "$VSCODE_GIT_ASKPASS_NODE" "$VSCODE_GIT_ASKPASS_MAIN",
     // which go below; left alone it would answer git with empty credentials.
@@ -209,5 +228,6 @@ function cleanedEnvironment(
   if (options.interop !== null) {
     env.WSL_INTEROP = options.interop;
   }
+  env[WINDOW_MARKER] = options.sessionHint ? WINDOW_MARKER_SPEAKING : WINDOW_MARKER_QUIET;
   return env;
 }

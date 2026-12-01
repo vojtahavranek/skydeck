@@ -448,6 +448,7 @@ describe('stand-in: start', () => {
       PWD: s.home,
       WSL_INTEROP: '/run/WSL/9_interop',
       FORCE_HYPERLINK: null,
+      SKYDECK_WINDOW: null,
     });
     const names = [...start.envNames];
     assert.deepEqual(names, [...names].sort());
