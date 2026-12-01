@@ -253,7 +253,12 @@ exit, not when its pipes close); this process's pid, uid and user name; from iss
 account's login shell (`Platform.loginShell`: `os.userInfo().shell` from the account database, an
 absolute path, or null when it cannot be read; 7.10); a file's permission bits and
 owner (`FileInfo.mode`, `uid`); the target of a process's file descriptor and whether a TCP port
-has a listener (`Proc.fdTarget`, `Proc.tcpListening`, read from `/proc/net/tcp` and `tcp6`). A
+has a listener (`Proc.fdTarget`, `Proc.tcpListening`, read from `/proc/net/tcp` and `tcp6`);
+from issue #235 two options of a run, for the fresh login shell of `doctor` (15.5, 16.3):
+`RunOptions.discardStderr`, the child's stderr at `/dev/null` (a startup file that traces prints
+values there, and no byte of it should reach skydeck), and `RunOptions.killGroup`, with
+`newSession` only, the SIGKILL of a limit or an abort sent to the child's whole process group
+while the child has not ended (what a startup file started and waits on ends with the shell). A
 process's parent pid is read from `/proc/<pid>/stat` (`Proc.stat`) by a pure helper of
 `src/claude/`. Design 11's rule stands, widened: nothing outside `src/platform/` starts a
 program, signals another process, opens a socket, reads `/proc` or the process's environment, or
@@ -6254,6 +6259,17 @@ there is none (17.3), as `SKYDECK_TEST_PYTHON3` stands for the launcher's python
 session terminal's keeper still runs `argv[0]`. The server chooses the program, its arguments,
 its folder and its environment; what opens a shell names only the session's terminal.
 
+From issue #235 `skydeck doctor`, and nothing else, starts the account's login shell once more,
+inside the window only (16.3): `Platform.loginShell`, and only when its base name is exactly
+`bash`, `zsh` or `fish` (any other shell is not started, and one line says so). The argument list
+is skydeck's own: `-i -l -c` and one command text that holds two random markers and nothing from
+any input (it prints the environment between the markers, 5.2). Its environment is a small base
+built from the platform (`HOME`, `USER`, `LOGNAME`, `SHELL`, `TERM`, a fixed `PATH`, and `LANG`,
+`LC_*` and `XDG_RUNTIME_DIR` of the command's own), never the server's copy; stdin is `/dev/null`,
+stderr is dropped at the descriptor, it runs in a session of its own (no controlling terminal),
+in the home, and at its limit of 10 seconds its whole process group is killed. In a marked test
+sandbox the shell is `SKYDECK_TEST_LOGIN_SHELL`, as for 7.10.
+
 From follow-up F38 the server also runs `git` on its own checkout (16.5: the check for a newer
 skydeck, and the looks around it), as `git -C <checkout> …` with an argument list it builds itself,
 never a shell; the remote is the one the checkout's branch follows, and nothing a page sends
@@ -6324,8 +6340,14 @@ temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too.
 New lines, with `ok`, `info` or `problem` as in design 8, under its Window heading after the
 terminal's line. It still starts no program but those it
 already runs (`gh`, `wezterm`, and for its first three lines git and `<claudeCommand> --version`,
-design 8, follow-up F20) and `python3 --version`; it starts nothing on Windows, signals
-nothing and creates nothing. While the window has never been used — no `window_secret`, or no
+design 8, follow-up F20) and `python3 --version`, with one exception from issue #235: inside the
+window (`SKYDECK_WINDOW` set, 7.4), and only when a server of this checkout and build answers
+`POST /env-digest` (8.3), it starts the account's login shell once, through the platform's
+runner, with a limit of 10 seconds, to read the environment a new terminal would have (5.2; how
+it is started: 15.5); never in a terminal of the user's own, never in a command of Claude Code
+outside the window (where it compares nothing), never by the server, never by `skydeck window`,
+never on a timer. It starts nothing on Windows, signals nothing but that shell's process group at
+its limit, and creates nothing. While the window has never been used — no `window_secret`, or no
 database to read it from — every line below that would be a `problem` is `info`, so that `doctor`
 judges an installation that uses only the commands as step 1's did; once the window was used they
 are problems.

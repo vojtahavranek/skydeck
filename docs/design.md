@@ -1266,13 +1266,17 @@ could not be resumed; see above`).
   problem line follows the three). (3) `system: <PRETTY_NAME of /etc/os-release>, Linux <kernel
   release>` (`Proc.kernelRelease`, `/proc/sys/kernel/osrelease`), each part `unknown` when it
   cannot be read. The time limits end the program skydeck started, not what that program started
-  (the inner program of a wrapper script runs on).
+  (the inner program of a wrapper script runs on), but for the fresh shell of design-step-2.md
+  16.3, whose limit ends its whole process group.
 
   Among the window's lines (design-step-2.md 16.3; follow-up F38), one `info` line `update: …`
   says what the window's server's last check for a newer skydeck found — how many new commits on
   which branch, up to date, or why it could not tell, and a failed last fetch beside it — from the
   stored entry alone: `doctor` itself uses no network for it and runs no git but line (1)'s, whose
-  commit it compares with the entry's.
+  commit it compares with the entry's. From issue #235 one more `info` line after the server's
+  names the variables the window's server's copy of the environment lacks, or has with another
+  value, compared with this terminal's (inside the window: with a fresh login shell's), names
+  only (design-step-2.md 5.2 and 16.3).
 
 `docs/install.md` is the guide for setting skydeck up on another machine.
 
