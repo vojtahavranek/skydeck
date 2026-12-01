@@ -1198,18 +1198,20 @@ could not be resumed; see above`).
   every place would then be relative to the working directory): it names the variable and does not
   purge the installation it would find. A relative directory is never purged. A plain `uninstall`
   is not affected.
-- **`skydeck doctor`** reports and exits 1 on any problem: hook entries present and `<hookPath>`
-  resolvable; Node.js version; database writable; spool size, and the files in `spool/bad/` with
-  their ages (they are removed after seven days); age of the last event; the last lines of
-  `hook.log`; scripted runs dropped; what the last refresh skipped (a spool file, a process, a
-  transcript folder or file that could not be read); whether `<claudeHome>/sessions` and every
-  folder and file under `<claudeHome>/projects` can be read (5.6; a folder that is a file or a
-  symbolic link to nothing is a problem); Claude Code's ← shortcut, read as install reads it
-  (`ok` when off, `info` when on or unknown, never a problem: it is the user's choice); `gh`
-  present and logged in; the terminal adapter. It does not refresh and creates nothing (but the
-  copy of an older database its open migrates, 9.2, whose line it says on stderr). A check that fails unexpectedly is one problem line, not the end
-  of the report; so is a configuration file that cannot be read or a database that is missing or
-  cannot be opened, and the checks that do not need it still run.
+- **`skydeck doctor`** reports and exits 1 on any problem: hook entries present, in either form
+  (5.1), with one `info` line, never a problem and whatever `window.sessionHint` says, for a
+  `SessionStart` entry of the older form that names `skydeck install`, and `<hookPath>` resolvable;
+  Node.js version; database writable; spool size, and the files in `spool/bad/` with their ages
+  (they are removed after seven days); age of the last event; the last lines of `hook.log`; scripted
+  runs dropped; what the last refresh skipped (a spool file, a process, a transcript folder or file
+  that could not be read); whether `<claudeHome>/sessions` and every folder and file under
+  `<claudeHome>/projects` can be read (5.6; a folder that is a file or a symbolic link to nothing is
+  a problem); Claude Code's ← shortcut, read as install reads it (`ok` when off, `info` when on or
+  unknown, never a problem: it is the user's choice); `gh` present and logged in; the terminal
+  adapter. It does not refresh and creates nothing (but the copy of an older database its open
+  migrates, 9.2, whose line it says on stderr). A check that fails unexpectedly is one problem line,
+  not the end of the report; so is a configuration file that cannot be read or a database that is
+  missing or cannot be opened, and the checks that do not need it still run.
 
   Each line is `ok`, `info` or `problem` padded to 9 characters, then the text, at the start of
   its line, on stdout. The lines stand in groups, in this order, each under a heading line with a

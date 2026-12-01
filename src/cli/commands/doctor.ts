@@ -359,7 +359,8 @@ const CHECKS: readonly Check[] = [
 
 /**
  * Design 8: both hook entries present, in either form install wrote, one problem line per event
- * without its entry.
+ * without its entry; then one info line per event whose entry is of an older form only (never a
+ * problem, and whatever window.sessionHint says: the entry is the same for both values).
  */
 function checkHookEntries({ platform, places }: Facts, report: Report): void {
   const { hookPath, claudeHome } = places;
@@ -371,6 +372,13 @@ function checkHookEntries({ platform, places }: Facts, report: Report): void {
   }
   for (const event of missing) {
     report('problem', `no ${event} hook entry for ${hookPath} in ${path}; run skydeck install`);
+  }
+  for (const event of HOOK_EVENTS.filter((name) => status[name] === 'older')) {
+    report(
+      'info',
+      `the ${event} hook entry in ${path} is of an older form: a session in a window terminal ` +
+        'is not told about skydeck doctor; run skydeck install to replace it',
+    );
   }
 }
 

@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -181,6 +182,59 @@ describe('doctor: an entry of the older form (#236)', () => {
       r.lines.includes(`ok       hook entries present in ${settingsFile(d.places)}`),
       r.stdout,
     );
+  });
+
+  /** doctor's line for an older SessionStart entry, as the plan words it. */
+  const olderLine = (d: TestPlatform): string =>
+    `info     the SessionStart hook entry in ${settingsFile(d.places)} is of an older form: a ` +
+    'session in a window terminal is not told about skydeck doctor; run skydeck install to replace it';
+
+  test('an older SessionStart entry: the ok line, one info line with its words, exit 0, no problems', async (t) => {
+    const d = await installedMachine(t, {}, true);
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(
+      r.lines.filter((line) => line.includes('hook entr')),
+      [`ok       hook entries present in ${settingsFile(d.places)}`, olderLine(d)],
+    );
+    assert.ok(r.stdout.endsWith('\n\nno problems\n'), r.stdout);
+  });
+
+  test('the new form: no such line', async (t) => {
+    const d = await installedMachine(t);
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.ok(!r.lines.some((line) => line.includes('older form')), r.stdout);
+  });
+
+  test('the line does not follow window.sessionHint', async (t) => {
+    const d = await installedMachine(t, {}, true);
+    writeFileSync(d.places.configPath, '{"window":{"sessionHint":"off"}}');
+
+    const r = await doctor(d);
+
+    assert.ok(r.lines.includes(olderLine(d)), r.stdout);
+  });
+
+  test('an older SessionStart and no SessionEnd: the info line beside the one problem', async (t) => {
+    const d = await installedMachine(t, {}, true);
+    const settings = JSON.parse(readFileSync(settingsFile(d.places), 'utf8')) as {
+      hooks: Record<string, unknown>;
+    };
+    delete settings.hooks['SessionEnd'];
+    writeFileSync(settingsFile(d.places), JSON.stringify(settings));
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.problems, [
+      `problem  no SessionEnd hook entry for ${d.places.hookPath} in ${settingsFile(d.places)}; run skydeck install`,
+    ]);
+    assert.ok(r.lines.includes(olderLine(d)), r.stdout);
   });
 });
 
