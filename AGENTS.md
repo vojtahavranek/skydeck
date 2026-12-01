@@ -151,9 +151,8 @@ The window's sessions get a copy of the environment its server took when it star
 added since (or lost in that terminal) is missing there. Run `skydeck doctor` once: it changes
 nothing of skydeck's, and inside the window it starts the user's login shell once (at most 10
 seconds), which runs its startup files as a new terminal does; do not run it in a loop. Read its
-environment lines to the user: where the copy came from, a
-startup file changed since, and the variables named (names only, never a value). Run from a Claude
-Code session that is not in the window, it compares nothing and says so: the human runs `skydeck
-doctor` in a terminal of their own. To apply, THE HUMAN opens a new terminal of their own and runs
-`skydeck window --restart`, then restarts the sessions that need it; never run that yourself (part
-1, "Never").
+environment lines to the user: where the copy came from, a startup file changed since, and the
+variables named (names only, never a value). Run from a Claude Code session that is not in the
+window, it compares nothing and says so: the human runs `skydeck doctor` in a terminal of their own.
+To apply, THE HUMAN opens a new terminal of their own and runs `skydeck window --restart`, then
+restarts the sessions that need it; never run that yourself (part 1, "Never").
