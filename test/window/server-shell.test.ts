@@ -365,6 +365,21 @@ describe('act shell through the server (issue #199, S2 7.10)', () => {
       `${w.dir}\nxterm-256color\n`,
     );
   });
+
+  test('window.sessionHint (issue #236, S2 7.4): a shell opened after the setting is set "off" gets SKYDECK_WINDOW=quiet; the running session keeps what it got', async (t) => {
+    const w = await inWindow(t);
+    const off = await w.page.act({ kind: 'setting-set', key: 'window.sessionHint', value: 'off' });
+    assert.equal(off.ok, true, JSON.stringify(off));
+
+    const { id } = await opened(w);
+
+    const spec = w.specs.get(id);
+    assert.ok(spec !== undefined, "the shell's keeper spec");
+    assert.equal((spec['env'] as Record<string, string>)['SKYDECK_WINDOW'], 'quiet');
+    const session = w.specs.get(w.term);
+    assert.ok(session !== undefined, "the session terminal's keeper spec");
+    assert.equal((session['env'] as Record<string, string>)['SKYDECK_WINDOW'], '1');
+  });
 });
 
 // ---------------------------------------------------------------------------------------------

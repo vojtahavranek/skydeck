@@ -107,11 +107,12 @@ function takeOut(env: Record<string, string>, name: string): string | undefined 
 
 /**
  * S2 5.2: the server's own environment without SKYDECK_HANDOFF, without NODE_COMPILE_CACHE when it
- * equals SKYDECK_LAUNCHER_CACHE, without the marker, without SKYDECK_WINDOW (a server started from
- * a shell of the window does not take it for the user's own, issue #236); SKYDECK_CORE_SOFT, SKYDECK_ENV_ORIGIN (A29)
- * and SKYDECK_ENV_AT (16.5) taken out and returned. Each is null when absent or unusable: a core
- * limit that is not decimal bytes or `unlimited`, an origin that is not an absolute path, a time
- * that is not decimal ns as `server.json` holds one (`isNsText`).
+ * equals SKYDECK_LAUNCHER_CACHE, without the launcher's marker, without SKYDECK_WINDOW (a server
+ * started from a shell of the window does not take it for the user's own, issue #236);
+ * SKYDECK_CORE_SOFT, SKYDECK_ENV_ORIGIN (A29) and SKYDECK_ENV_AT (16.5) taken out and returned.
+ * Each is null when absent or unusable: a core limit that is not decimal bytes or `unlimited`, an
+ * origin that is not an absolute path, a time that is not decimal ns as `server.json` holds one
+ * (`isNsText`).
  */
 export function serverEnvironment(env: Env): {
   env: Record<string, string>;
@@ -210,8 +211,6 @@ function cleanedEnvironment(
   delete env[CORE_SOFT];
   delete env[ENV_ORIGIN];
   delete env[ENV_AT];
-  // Issue #236: a value the server's own environment held never keeps its place or its value.
-  delete env[WINDOW_MARKER];
   if (env[EDITOR_ASKPASS_MARKER] !== undefined) {
     // The editor's askpass script runs "$VSCODE_GIT_ASKPASS_NODE" "$VSCODE_GIT_ASKPASS_MAIN",
     // which go below; left alone it would answer git with empty credentials.

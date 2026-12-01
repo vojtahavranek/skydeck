@@ -517,8 +517,8 @@ the launcher chooses the cache itself (the caller has no `NODE_COMPILE_CACHE`, o
 it passes `SKYDECK_LAUNCHER_CACHE` with the same value beside it; a `NODE_COMPILE_CACHE` the
 caller set is passed unchanged with no marker of its own, and a marker the caller has is left as
 it is — that is how the `window` command's own cache and marker reach the `serve` it starts. The
-server removes `NODE_COMPILE_CACHE` when it equals the marker, and the marker itself, so a cache
-the user set stays. It also removes `SKYDECK_WINDOW` (issue #236, 7.4): a server started from a
+server removes `NODE_COMPILE_CACHE` when it equals the launcher's marker, and that marker itself,
+so a cache the user set stays. It also removes `SKYDECK_WINDOW` (issue #236, 7.4): a server started from a
 shell of the window does not take the window's marker for the user's own, nor hand it on.
 The programs of the terminals inherit it (7.4), so it matters which shell started the server: one
 with a project's `direnv`, virtual environment or `AWS_PROFILE` gives them to every session.
