@@ -1,7 +1,8 @@
 // The lines S2 16.3 adds to `skydeck doctor`: what the window needs and what of it runs. doctor
 // starts no program for them but `python3 --version`, nothing on Windows, signals nothing and never
 // connects to a keeper (S2 7.1): keepers are judged by their `.pid` lines alone. It talks to the
-// window's server over server.sock (GET /ping, GET /status) and connects once, sending nothing, to
+// window's server over server.sock (GET /ping, GET /status, and issue #235's POST /env-digest,
+// which compares the environment by names and keyed hashes) and connects once, sending nothing, to
 // the socket the interop link points at. It creates nothing. In a test sandbox it reads nothing
 // under /mnt/ (src/window/drive.ts).
 //
@@ -22,6 +23,9 @@ import { isoFromNs } from '../platform/time.ts';
 import { computeBuild } from '../window/build.ts';
 import { controlClient } from '../window/client.ts';
 import { driveC, readablePath } from '../window/drive.ts';
+import { digestEnvironment, environmentDifference } from '../window/env-compare.ts';
+import { startedByWindow } from '../window/env.ts';
+import { failureKind } from '../window/auth.ts';
 import { probeSocket } from '../window/interop.ts';
 import { findServer } from '../window/lifecycle.ts';
 import { parsePidLine, pidLineState } from '../window/pidline.ts';
@@ -40,6 +44,7 @@ import { deriveProfileDirUnder } from '../window/windows.ts';
 import { instanceIdleTimeout } from '../window/wslconfig.ts';
 import { counted, short } from '../update/look.ts';
 import { checkoutRoot, readCheckEntry } from '../update/record.ts';
+import { differenceLine, newKey } from './env-diff.ts';
 import { PYTHON3_NEEDED, probePython3 } from './python.ts';
 
 type Kind = 'ok' | 'info' | 'problem';
@@ -180,6 +185,7 @@ export const WINDOW_CHECKS: readonly WindowCheck[] = [
   { name: 'python3', needs: 'nothing', run: checkPython },
   { name: 'python3 for the core limit', needs: 'nothing', run: checkCoreLimit },
   { name: "the window's server", needs: 'deck', run: checkServer },
+  { name: 'environment', needs: 'deck', run: checkEnvironment },
   { name: 'port', needs: 'deck', run: checkPort },
   { name: 'launch alarm', needs: 'deck', run: checkAlarm },
   { name: 'update', needs: 'deck', run: checkUpdate },
@@ -231,6 +237,42 @@ function checkCoreLimit({ facts }: WindowView, report: Report): void {
       'problem',
       `${path} is missing or not executable: the window's server would run without the core limit that keeps it from writing crash dumps (S2 2)`,
     );
+  }
+}
+
+/** Issue #235 (S2 16.3): Claude Code gives its commands variables no restart brings. */
+const IN_CLAUDE_CODE =
+  "the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal";
+
+/**
+ * Issue #235 (S2 5.2, 16.3): the variables the window's server's copy of the environment lacks, or
+ * has with another value, compared with this terminal's; names only. Only where the server's
+ * environment line was printed (a server of this checkout and build that has started), and only
+ * once that server answered `POST /env-digest` (a server before the route: no line at all). In a
+ * command of Claude Code (CLAUDECODE set) nothing is compared and one line says so. Inside the
+ * window (SKYDECK_WINDOW set) the command's own environment is the copy: nothing is compared here.
+ * Never throws: any failure is one `info` line, with the client's words or the error's kind.
+ */
+async function checkEnvironment(view: WindowView, report: Report): Promise<void> {
+  const { platform } = view.facts;
+  try {
+    const server = await view.server();
+    if (server.kind !== 'ours' || server.status === null || server.status.starting === true) {
+      return;
+    }
+    if (startedByWindow(platform.env)) return;
+    const key = newKey(platform);
+    const copy = await controlClient(platform.net, view.runtime().files.serverSock).envDigest(key);
+    if (copy === 'unknown-route') return;
+    if (platform.env.CLAUDECODE !== undefined) {
+      report('info', IN_CLAUDE_CODE);
+      return;
+    }
+    const names = environmentDifference(digestEnvironment(platform.env, key), copy);
+    if (names.length > 0) report('info', differenceLine('terminal', names));
+  } catch (error) {
+    const why = error instanceof SkydeckError ? error.message : failureKind(error);
+    report('info', `the environment was not compared: ${why}`);
   }
 }
 

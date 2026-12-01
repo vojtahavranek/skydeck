@@ -3,7 +3,9 @@
 // (SKYDECK_TEST_MNT_C); the server is the fake serve of task 22, started by the test; keepers are
 // `.pid` lines naming processes the test started. doctor starts nothing but gh,
 // `python3 --version` and, for its first lines (follow-up F20), git and `<claudeCommand>
-// --version`; nothing on Windows; it signals nothing and never connects to a keeper.
+// --version`; nothing on Windows; it signals nothing and never connects to a keeper. Issue #235's
+// comparison of the environment asks the fake serve's `POST /env-digest` (FAKE_SERVE_ENV_DIGEST
+// gives it a copy); in a terminal it starts no shell.
 import assert from 'node:assert/strict';
 import {
   chmodSync,
@@ -1590,5 +1592,304 @@ describe('doctor: from review 2', () => {
     assert.doesNotMatch(r.stdout, /[\u001b\u009b‪-‮⁦-⁩]/);
     assert.ok(!r.lines.some((line) => line.startsWith('problem  forged')), r.stdout);
     lineOf(r, 'problem', /the window's server runs from \/x problem {2}forged/);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Issue #235 (S2 5.2, 16.3): the environment against the server's copy, in a terminal
+
+/** The machine's command environment as a server's copy, with `change` over it (undefined: out). */
+function copyOf(m: WindowMachine, change: Record<string, string | undefined> = {}): string {
+  const copy: Record<string, string> = {};
+  for (const [name, value] of Object.entries({ ...m.platform.env, ...change })) {
+    if (value !== undefined) copy[name] = value;
+  }
+  return `copy:${JSON.stringify(copy)}`;
+}
+
+/** The platform's net, with every request's method and path recorded. */
+function recordingNet(
+  m: WindowMachine,
+  answer?: (path: string) => Promise<{ status: number; body: unknown }> | null,
+): { net: Platform['net']; asked: string[] } {
+  const asked: string[] = [];
+  const net: Platform['net'] = {
+    ...m.platform.net,
+    requestUnix: (...args: Parameters<Platform['net']['requestUnix']>) => {
+      asked.push(`${args[1].method} ${args[1].path}`);
+      return answer?.(args[1].path) ?? m.platform.net.requestUnix(...args);
+    },
+  };
+  return { net, asked };
+}
+
+/** A login shell in the sandbox that only records that it was started. */
+function recordingShell(m: WindowMachine): { path: string; started: () => boolean } {
+  const path = join(m.s.root, 'login-shell');
+  const mark = join(m.s.root, 'login-shell-started');
+  writeFileSync(path, `#!/bin/sh\necho started > '${mark}'\n`, { mode: 0o755 });
+  return {
+    path,
+    started: () => {
+      try {
+        readFileSync(mark);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  };
+}
+
+const DIFFERENCE = /the window's server lacks or has with another value/;
+const NOT_COMPARED = /the environment (was not compared|is not compared)/;
+const IN_CLAUDE_CODE =
+  "info     the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal";
+
+/** The line right after the server's lines (its own, and #234's when it is there). */
+function afterServer(r: Lines): string | undefined {
+  let at = r.lines.findIndex((line) => /the window's server runs:/.test(line));
+  assert.ok(at >= 0, r.stdout);
+  if (/after the window's server took its environment/.test(r.lines[at + 1] ?? '')) at += 1;
+  return r.lines[at + 1];
+}
+
+/** No line about the environment's comparison, and no problem line of it. */
+function noComparison(r: Lines): void {
+  noLine(r, DIFFERENCE);
+  noLine(r, NOT_COMPARED);
+}
+
+describe("doctor: the environment against the server's copy (#235)", () => {
+  test('a variable the copy lacks: one info line right after the server’s lines, with its exact words', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+
+    const r = await doctor(m);
+
+    assert.equal(
+      afterServer(r),
+      "info     this terminal has 1 variable the window's server lacks or has with another value: ONLY_HERE; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it",
+      r.stdout,
+    );
+    assert.equal(r.problems.filter((line) => DIFFERENCE.test(line)).length, 0);
+  });
+
+  test('after #234’s line when both are there', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, {
+      FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }),
+      FAKE_SERVE_ENV_CHANGED: '~/.bashrc|1762988000123456789',
+    });
+
+    const r = await doctor(m);
+
+    const at = r.lines.findIndex((line) => /the window's server runs:/.test(line));
+    assert.match(r.lines[at + 1] ?? '', /~\/\.bashrc changed at/);
+    assert.match(r.lines[at + 2] ?? '', /^info {5}this terminal has 1 variable .*: ONLY_HERE;/);
+  });
+
+  test('a variable with another value: named; equal environments, or a variable only the server has: no such line', async (t) => {
+    const m = machine(t, { env: () => ({ MINE: 'here' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { MINE: 'there' }) });
+    lineOf(await doctor(m), 'info', /this terminal has 1 variable .*: MINE;/);
+
+    for (const change of [{}, { ONLY_SERVER: 'x' }]) {
+      const same = machine(t, { env: () => ({ MINE: 'here' }) });
+      await startFakeServe(t, same, { FAKE_SERVE_ENV_DIGEST: copyOf(same, change) });
+      const r = await doctor(same);
+      lineOf(r, 'info', /the window's server runs:/);
+      noComparison(r);
+    }
+  });
+
+  test('PATH: an entry the copy lacks names PATH; another order and repeats alone do not', async (t) => {
+    const m = machine(t);
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { PATH: '/only/the/copy' }) });
+    lineOf(await doctor(m), 'info', /this terminal has 1 variable .*: PATH;/);
+
+    const reordered = machine(t, { env: () => ({ PATH: '/b:/a:/b' }) });
+    await startFakeServe(t, reordered, {
+      FAKE_SERVE_ENV_DIGEST: copyOf(reordered, { PATH: '/a:/b:/a:/a' }),
+    });
+    noComparison(await doctor(reordered));
+  });
+
+  test('13 names: twelve in order, then "and 1 more"', async (t) => {
+    const names = Array.from({ length: 13 }, (_, i) => `VAR_${String(i).padStart(2, '0')}`);
+    const m = machine(t, { env: () => Object.fromEntries(names.map((name) => [name, 'x'])) });
+    await startFakeServe(t, m, {
+      FAKE_SERVE_ENV_DIGEST: copyOf(m, Object.fromEntries(names.map((name) => [name, undefined]))),
+    });
+
+    const line = lineOf(await doctor(m), 'info', DIFFERENCE);
+
+    assert.ok(
+      line.includes(
+        `this terminal has 13 variables the window's server lacks or has with another value: ${names.slice(0, 12).join(', ')}, and 1 more; sessions`,
+      ),
+      line,
+    );
+    assert.equal(line.includes('VAR_12'), false);
+  });
+
+  test('skipped names never show; SSH_AUTH_SOCK with another value is named', async (t) => {
+    const here = {
+      TERM: 'screen',
+      PWD: '/here',
+      TMUX: '/tmp/tmux-1/default,1,0',
+      VSCODE_X: '1',
+      SHLVL: '2',
+      STARSHIP_SESSION_KEY: '123',
+      SSH_CONNECTION: '1 2 3 4',
+      KITTY_PID: '7',
+      GNOME_TERMINAL_SCREEN: '/x',
+    };
+    const m = machine(t, { env: () => here });
+    const there = Object.fromEntries(Object.keys(here).map((name) => [name, 'other']));
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, there) });
+    noComparison(await doctor(m));
+
+    const agent = machine(t, { env: () => ({ SSH_AUTH_SOCK: '/run/agent-new' }) });
+    await startFakeServe(t, agent, {
+      FAKE_SERVE_ENV_DIGEST: copyOf(agent, { SSH_AUTH_SOCK: '/run/agent-gone' }),
+    });
+    lineOf(await doctor(agent), 'info', /this terminal has 1 variable .*: SSH_AUTH_SOCK;/);
+  });
+
+  test('CLAUDECODE set and no marker: the one "not compared from inside Claude Code" line, right after the server’s lines; a variable only the command has is named nowhere; no shell started', async (t) => {
+    const m = machine(t, { env: () => ({ CLAUDECODE: '1', ONLY_THE_COMMAND: 'x' }) });
+    await startFakeServe(t, m, {
+      FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_THE_COMMAND: undefined, CLAUDECODE: undefined }),
+    });
+    const shell = recordingShell(m);
+
+    const r = await doctor(m, { loginShell: shell.path });
+
+    assert.equal(afterServer(r), IN_CLAUDE_CODE, r.stdout);
+    assert.equal(r.stdout.includes('ONLY_THE_COMMAND'), false, r.stdout);
+    noLine(r, DIFFERENCE);
+    assert.equal(r.problems.filter((line) => NOT_COMPARED.test(line)).length, 0);
+    assert.equal(shell.started(), false);
+  });
+
+  test('no line and no request: no server, a hung one, another checkout, another build, a starting one, a failing GET /status; in a terminal and with CLAUDECODE set', async (t) => {
+    const cases: [string, Record<string, string> | null][] = [
+      ['no server', null],
+      ['hung', { FAKE_SERVE_MODE: 'silent' }],
+      ['another checkout', { FAKE_SERVE_CHECKOUT: '/elsewhere/skydeck' }],
+      ['another build', { FAKE_SERVE_BUILD: 'ffffffffffffffff' }],
+      ['starting', { FAKE_SERVE_STARTING_MS: '600000' }],
+      ['GET /status failing', { FAKE_SERVE_STATUS: 'pages-only' }],
+    ];
+    for (const [name, env] of cases) {
+      const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+      if (env !== null) {
+        await startFakeServe(t, m, {
+          ...env,
+          FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }),
+        });
+      }
+      for (const claudeCode of [false, true]) {
+        const { net, asked } = recordingNet(m);
+        const r = await doctor(m, {
+          net,
+          ...(claudeCode ? { env: { ...m.platform.env, CLAUDECODE: '1' } } : {}),
+        });
+        noComparison(r);
+        assert.equal(asked.includes('POST /env-digest'), false, `${name}, ${String(claudeCode)}`);
+      }
+    }
+  });
+
+  test('a server that does not know the route (the fake’s default): no line, in a terminal and with CLAUDECODE set', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m);
+    for (const claudeCode of [false, true]) {
+      const { net, asked } = recordingNet(m);
+      const r = await doctor(m, {
+        net,
+        ...(claudeCode ? { env: { ...m.platform.env, CLAUDECODE: '1' } } : {}),
+      });
+      lineOf(r, 'info', /the window's server runs:/);
+      noComparison(r);
+      assert.equal(asked.filter((one) => one === 'POST /env-digest').length, 1);
+    }
+  });
+
+  test('the request fails (the dependency throws; an answer of another shape): one info line with the client’s words, no problem', async (t) => {
+    const cases: [string, string][] = [
+      ['throws', "the window's server refused POST /env-digest (500: failed)"],
+      [
+        'answer:{"variables":1}',
+        "the window's server gave an answer to POST /env-digest that cannot be read",
+      ],
+    ];
+    for (const [digest, words] of cases) {
+      const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+      await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: digest });
+
+      const r = await doctor(m);
+
+      assert.equal(afterServer(r), `info     the environment was not compared: ${words}`, digest);
+      noLine(r, DIFFERENCE);
+      assert.equal(r.problems.filter((line) => /environment/.test(line)).length, 0);
+    }
+  });
+
+  test('the check never throws: a request that rejects with a plain error gives its kind, never its text', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+    for (const error of [new Error('boom MARKED'), new TypeError('boom MARKED')]) {
+      const { net } = recordingNet(m, (path) =>
+        path === '/env-digest' ? Promise.reject(error) : null,
+      );
+
+      const r = await doctor(m, { net });
+
+      assert.equal(afterServer(r), `info     the environment was not compared: ${error.name}`);
+      assert.equal(r.stdout.includes('boom'), false, r.stdout);
+      assert.equal(r.stdout.includes('MARKED'), false, r.stdout);
+      noLine(r, /environment: could not be checked/);
+    }
+  });
+
+  test('a hostile name is shown sanitised', async (t) => {
+    const hostile = 'X\u001b[31m\nproblem  forged\u202e';
+    const m = machine(t, { env: () => ({ [hostile]: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { [hostile]: undefined }) });
+
+    const r = await doctor(m);
+
+    assert.doesNotMatch(r.stdout, /[\u001b\u009b\u202a-\u202e\u2066-\u2069]/);
+    assert.ok(!r.lines.some((line) => line.startsWith('problem  forged')), r.stdout);
+    lineOf(r, 'info', /this terminal has 1 variable .*: X problem {2}forged;/);
+  });
+
+  test('in a terminal doctor starts no shell: the line is there, and the login shell never ran', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+    const shell = recordingShell(m);
+
+    const r = await doctor(m, { loginShell: shell.path });
+
+    lineOf(r, 'info', /this terminal has 1 variable .*: ONLY_HERE;/);
+    assert.equal(shell.started(), false);
+  });
+
+  test('inside the window (the marker set, with and without CLAUDECODE): nothing is compared and nothing is asked', async (t) => {
+    for (const env of [{ SKYDECK_WINDOW: '1' }, { SKYDECK_WINDOW: 'quiet', CLAUDECODE: '1' }]) {
+      const m = machine(t, { env: () => ({ ...env, ONLY_HERE: 'x' }) });
+      await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+      const { net, asked } = recordingNet(m);
+      const shell = recordingShell(m);
+
+      const r = await doctor(m, { net, loginShell: shell.path });
+
+      lineOf(r, 'info', /the window's server runs:/);
+      noComparison(r);
+      assert.equal(asked.includes('POST /env-digest'), false);
+      assert.equal(shell.started(), false);
+    }
   });
 });
