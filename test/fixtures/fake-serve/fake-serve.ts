@@ -298,6 +298,14 @@ function envChangedOf(text: string | undefined): Pick<StatusAnswer, 'envChanged'
 }
 
 /** Ends the fake with exit 2 when `name` is set but not of `form`: a typo in a test must not pass. */
+function refuseMalformed(name: string, form: RegExp, valid = (_text: string) => true): void {
+  const text = env[name];
+  if (text !== undefined && (!form.test(text) || !valid(text))) {
+    process.stderr.write(`fake-serve: ${name} is not ${String(form)}: ${JSON.stringify(text)}\n`);
+    process.exit(2);
+  }
+}
+
 /** FAKE_SERVE_ENV_DIGEST's dependency (issue #235); none when it is unset. */
 function envDigestOf(text: string | undefined): {
   envDigest?: (key: Uint8Array) => EnvDigestAnswer;
@@ -326,14 +334,6 @@ function isRecordOfText(value: unknown): boolean {
     !Array.isArray(value) &&
     Object.values(value).every((one) => typeof one === 'string')
   );
-}
-
-function refuseMalformed(name: string, form: RegExp, valid = (_text: string) => true): void {
-  const text = env[name];
-  if (text !== undefined && (!form.test(text) || !valid(text))) {
-    process.stderr.write(`fake-serve: ${name} is not ${String(form)}: ${JSON.stringify(text)}\n`);
-    process.exit(2);
-  }
 }
 
 function isJson(text: string): boolean {

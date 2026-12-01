@@ -630,7 +630,11 @@ function realRunner(guard: WindowsGuard): Runner {
         /**
          * SIGKILL to the child, or with killGroup to its whole group; nothing once the child
          * ended (perhaps reaped: its number may then be another group's). Never throws: it runs
-         * from a timer and from an event listener.
+         * from a timer and from an event listener. `alive()` means that Node has not seen the
+         * child's exit yet: a child that exits and a limit that fires within one busy stretch of
+         * the event loop can still have the group signal reach a job the child left in its
+         * group. Accepted: the number is still the child's (not reaped), and only such a job is
+         * reached.
          */
         const kill = (): void => {
           if (!alive()) return;

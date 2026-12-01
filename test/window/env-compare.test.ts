@@ -102,6 +102,9 @@ test('isSkipped: near misses are compared', () => {
     'GIT_ASKPASS',
     'NODE_COMPILE_CACHE',
     'term',
+    // a skipped prefix inside a name, not at its start
+    'MY_VSCODE_X',
+    'NOT_KITTY_ID',
   ]) {
     assert.equal(isSkipped(name), false, name);
   }

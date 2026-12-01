@@ -1854,6 +1854,65 @@ describe("doctor: the environment against the server's copy (#235)", () => {
     }
   });
 
+  test('the key is fresh from the platform at every run, and printed nowhere', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+    const keys: string[] = [];
+    for (let run = 0; run < 2; run += 1) {
+      const given: string[] = [];
+      const sent: unknown[] = [];
+      const net: Platform['net'] = {
+        ...m.platform.net,
+        requestUnix: (...args: Parameters<Platform['net']['requestUnix']>) => {
+          if (args[1].path === '/env-digest') sent.push(args[1].body);
+          return m.platform.net.requestUnix(...args);
+        },
+      };
+      const randomBytes = (n: number): Uint8Array => {
+        const bytes = m.platform.randomBytes(n);
+        given.push(Buffer.from(bytes).toString('base64url'));
+        return bytes;
+      };
+
+      const r = await doctor(m, { net, randomBytes });
+
+      lineOf(r, 'info', /this terminal has 1 variable .*: ONLY_HERE;/);
+      assert.equal(sent.length, 1);
+      const key = (sent[0] as { key?: unknown }).key;
+      assert.equal(typeof key, 'string');
+      assert.equal(Buffer.from(key as string, 'base64url').length, 32);
+      assert.ok(given.includes(key as string), 'the key is the bytes randomBytes gave');
+      assert.equal(r.stdout.includes(key as string), false);
+      assert.equal(r.stderr.includes(key as string), false);
+      keys.push(key as string);
+    }
+    assert.notEqual(keys[0], keys[1]);
+  });
+
+  test('a server lookup that rejects with a plain error: the environment line gives the kind only, and no problem line of its own', async (t) => {
+    const m = machine(t, { env: () => ({ ONLY_HERE: 'x' }) });
+    await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m, { ONLY_HERE: undefined }) });
+    const { net } = recordingNet(m, (path) =>
+      path === '/ping' ? Promise.reject(new Error('boom MARKED')) : null,
+    );
+
+    const r = await doctor(m, { net });
+
+    // The server's own check, and the others that share its lookup (port, keep-alive, interop),
+    // each say so with doctor's wrapper; the environment's check adds no problem of its own.
+    lineOf(r, 'problem', /^problem {2}the window's server: could not be checked/);
+    lineOf(r, 'info', /^info {5}the environment was not compared: Error$/);
+    noLine(r, /environment: could not be checked/);
+    assert.equal(r.problems.filter((line) => /environment/.test(line)).length, 0, r.stdout);
+    for (const line of r.lines.filter((one) => one.includes('MARKED'))) {
+      assert.match(
+        line,
+        /^problem {2}(the window's server|port|keep-alive|interop): could not be checked/,
+      );
+    }
+    assert.equal(r.stderr.includes('MARKED'), false);
+  });
+
   test('a hostile name is shown sanitised', async (t) => {
     const hostile = 'X\u001b[31m\nproblem  forged\u202e';
     const m = machine(t, { env: () => ({ [hostile]: 'x' }) });

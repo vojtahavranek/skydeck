@@ -260,7 +260,10 @@ from issue #235 two options of a run, for the fresh login shell of `doctor` (15.
 `RunOptions.discardStderr`, the child's stderr at `/dev/null` (a startup file that traces prints
 values there, and no byte of it should reach skydeck), and `RunOptions.killGroup`, with
 `newSession` only, the SIGKILL of a limit or an abort sent to the child's whole process group
-while the child has not ended (what a startup file started and waits on ends with the shell). A
+while the child has not ended (what a startup file started and waits on ends with the shell).
+"Not ended" is "Node has not seen its exit yet": a child that exits and a limit that fires within
+one busy stretch of the event loop can still have that SIGKILL reach a job the child left in its
+group (accepted: the group is still the child's, its number not yet reaped). A
 process's parent pid is read from `/proc/<pid>/stat` (`Proc.stat`) by a pure helper of
 `src/claude/`. Design 11's rule stands, widened: nothing outside `src/platform/` starts a
 program, signals another process, opens a socket, reads `/proc` or the process's environment, or
@@ -625,7 +628,7 @@ stores or logs a value or a hash, and an answer is useless to whoever has not th
 command of Claude Code (`CLAUDECODE` set, no marker) nothing is compared, since Claude Code
 gives its commands variables of its own that no restart would bring: one line says so. With no
 server, a hung one, one of another checkout or build, one still starting, or one that does not
-know the route (an older build still running), nothing is compared and no line is added.
+know the route, nothing is compared and no line is added.
 
 **One server per installation.** The lock is the `kv` entry `window_server`
 (`<pid>:<process start>:<boot id>:<checkout>`), taken in one store transaction when the server it
@@ -2420,7 +2423,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
-| `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of a text that holds the name and the value (or the entry), in base64url: no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
+| `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of the UTF-8 of `"skydeck env 1\nvalue\n" + NAME + "\0" + VALUE` for a variable, and of `"skydeck env 1\nentry\n" + ENTRY` for an entry of PATH (split at every `:`, an empty entry too, nothing trimmed), in base64url (`src/window/env-compare.ts`): no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
 session-id rule (a lower-case UUID, 4.3), a restore's are distinct; strings are well formed; `dir`

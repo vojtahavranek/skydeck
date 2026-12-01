@@ -1187,6 +1187,29 @@ describe('real runner', () => {
       }
     });
 
+    test('killGroup with killGraceMs: a child that ignores TERM and the sleep in its group are both gone once the grace is over', async (t) => {
+      const s = sandbox(t);
+      s.link('sh', 'sleep');
+      const [flag, script] = withSleep(s, 'wait');
+
+      const running = realPlatform().runner.run('sh', [flag ?? '-c', `trap '' TERM; ${script}`], {
+        env: s.env(),
+        timeoutMs: 300,
+        killGraceMs: 300,
+        newSession: true,
+        killGroup: true,
+      });
+      const sleep = await sleepOf(t, s);
+      await written(join(s.root, 'pid'));
+      const child = pidIn(join(s.root, 'pid'));
+      const result = await running;
+
+      assert.equal(result.timedOut, true);
+      assert.equal(result.code, null);
+      assert.equal(await gone(child), true, 'the child, which ignored TERM');
+      assert.equal(await gone(sleep), true, 'the sleep ends with the group after the grace');
+    });
+
     test('killGroup: a child that ended by itself in time is not signalled, and a background process it left runs on', async (t) => {
       const s = sandbox(t);
       s.link('sh', 'sleep');
