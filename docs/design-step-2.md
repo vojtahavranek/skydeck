@@ -224,6 +224,7 @@ Added to design 11:
 | `src/update/` | Follow-up F38: the look for a newer skydeck, one copy for three callers — `skydeck update`, the window's server and `doctor` (the server may not import `src/cli/`): `git.ts` (how skydeck runs git on its own checkout, and the window's fetch that never asks; moved from `src/cli/update-git.ts`), `look.ts` (the look in the command's order and in the window's tolerant one, the notes and the other changes an update brings, and `--check`'s lines), `news.ts` (a note of what is new: its name, its parse, its limits, its code runs), `record.ts` (the stored outcome, `kv window_update_check`, and the run entry of an update from the window, `kv window_update_run`). | platform, text, store (types), and `protocol.ts`'s types |
 | `src/window/env-compare.ts` | Issue #235 (5.2): what is compared between a shell's environment and the window's server's copy — THE skip list (what skydeck itself removes or sets, 7.4, and what differs in every terminal for no reason; a test ties it to `env.ts` both ways), the environment as a server would copy it without the skipped names (`comparableEnvironment`), the keyed hashes of the route `POST /env-digest` (8.3), and the one comparison, which gives names only. Pure; used by the server and by the commands alike. | `env.ts`, `src/claude/terminal.ts`'s `CLAUDE_CHILD_VARIABLES`, `node:crypto`'s HMAC, and `protocol.ts`'s types |
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
+| `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
@@ -7163,7 +7164,17 @@ With real sockets on `127.0.0.1` and real keepers running the stand-in:
   for a request that succeeds, 404 `route: unknown` without the dependency (`'unknown-route'` for
   the client), a dependency that throws, and every answer the client cannot read
   (`test/window/control.test.ts`); on a running server, its own copy answered, a skipped name
-  left out and nothing in `server.log` (`test/window/server-env-hint.test.ts`).
+  left out and nothing in `server.log` (`test/window/server-env-hint.test.ts`); the fresh login
+  shell as a module (`test/cli/fresh-shell.test.ts`): which shells are tried, the exact command
+  text, the parse (text before and after the markers, a value with a line break or `=`, echoed
+  markers), what the base gave left out, the base itself, and the run with **the stand-in's
+  second form**, `loginShellStandin` (`test/helpers/shell-standin.ts`): a `#!/bin/sh` script in
+  the sandbox named `bash`, `zsh` or `fish`, so no profile is read, that records each start (its
+  arguments, its descriptors 0 and 2, its environment, whether it leads its session), refuses any
+  other arguments than `-i -l -c <one word>` and runs a test's `before`, the command and `after`:
+  started once, the base environment exactly, a startup that exports, one that prints around the
+  markers, one that never ends (killed at the limit with the sleep it waits on), one that fails,
+  one that prints nothing, a shell that is no file, and one named otherwise (never started).
 
 ### 17.4 The page
 

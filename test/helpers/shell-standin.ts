@@ -2,9 +2,11 @@
  * The tests' stand-in for the account's login shell (design-step-2.md 7.10, 17.1): what both test
  * platforms set as `loginShell`, so that no test ever starts a real shell with a real profile.
  * The kernel runs it as `/bin/sh <script>`: not a login shell and not interactive, so `sh` reads
- * no profile, and `HOME` is the sandbox's.
+ * no profile, and `HOME` is the sandbox's. Its second form, `loginShellStandin`, stands for the
+ * fresh login shell `skydeck doctor` starts inside the window (issue #235): a script named `bash`,
+ * `zsh` or `fish` that records each start and runs the command it is given.
  */
-import { chmodSync, lstatSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { Sandbox } from './sandbox.ts';
@@ -44,4 +46,89 @@ function present(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** What the fresh shell's stand-in recorded of one start. */
+export interface LoginShellStart {
+  /** Its arguments, after the program's name. */
+  args: string[];
+  /** What its descriptors 0 and 2 were (`/dev/null`, `pipe:[…]`). */
+  stdin: string;
+  stderr: string;
+  /** Its environment as it was started (`/proc/<pid>/environ`). */
+  env: Record<string, string>;
+  /** Whether it led its own session (setsid). */
+  sessionLeader: boolean;
+}
+
+export interface LoginShellStandin {
+  /** The script's path: `<s.root>/login-shells/<name>`. */
+  path: string;
+  /** Every start so far, in order. */
+  starts(): LoginShellStart[];
+}
+
+/**
+ * Issue #235: writes `<s.root>/login-shells/<name>` (mode 755), a `#!/bin/sh` script, so no
+ * profile is read. Each start records itself (its arguments, the targets of descriptors 0 and 2,
+ * its environment, whether it leads its session) under `<name>.runs/`, exits 64 unless its
+ * arguments are `-i -l -c <one word>`, then runs `before`, `eval "$4"`, `after`. It runs the
+ * programs it names by the PATH it is given (the fresh shell's base: the system's directories).
+ */
+export function loginShellStandin(
+  s: Sandbox,
+  name: 'bash' | 'zsh' | 'fish',
+  script: { before?: string; after?: string } = {},
+): LoginShellStandin {
+  const dir = join(s.root, 'login-shells');
+  const runs = join(dir, `${name}.runs`);
+  mkdirSync(runs, { recursive: true });
+  const path = join(dir, name);
+  writeFileSync(
+    path,
+    `#!/bin/sh
+# The tests' stand-in for a fresh login shell: sh runs it as a script, so no profile is read.
+i=1
+while [ -e '${runs}/'$i.args ]; do i=$((i + 1)); done
+run='${runs}/'$i
+cat /proc/$$/environ > "$run.env"
+cat /proc/$$/stat > "$run.stat"
+readlink /proc/$$/fd/0 > "$run.fd0"
+readlink /proc/$$/fd/2 > "$run.fd2"
+printf '%s\\0' "$@" > "$run.args"
+[ "$#" -eq 4 ] && [ "$1" = -i ] && [ "$2" = -l ] && [ "$3" = -c ] || exit 64
+${script.before ?? ''}
+eval "$4"
+${script.after ?? ''}
+`,
+  );
+  chmodSync(path, 0o755);
+  return {
+    path,
+    starts() {
+      const numbers = readdirSync(runs)
+        .filter((file) => file.endsWith('.args'))
+        .map((file) => Number(file.slice(0, -'.args'.length)))
+        .sort((a, b) => a - b);
+      return numbers.map((n) => {
+        const read = (suffix: string): string => readFileSync(join(runs, `${n}${suffix}`), 'utf8');
+        const fields = (text: string): string[] => text.split('\0').slice(0, -1);
+        const stat = read('.stat');
+        const [pid] = stat.split(' ');
+        const after = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+        return {
+          args: fields(read('.args')),
+          stdin: read('.fd0').trim(),
+          stderr: read('.fd2').trim(),
+          env: Object.fromEntries(
+            fields(read('.env')).map((field) => {
+              const at = field.indexOf('=');
+              return [field.slice(0, at), field.slice(at + 1)];
+            }),
+          ),
+          sessionLeader: after[3] === pid,
+        };
+      });
+    },
+  };
 }
