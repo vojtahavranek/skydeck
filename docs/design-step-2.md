@@ -2392,6 +2392,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
+| `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of a text that holds the name and the value (or the entry), in base64url: no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
 session-id rule (a lower-case UUID, 4.3), a restore's are distinct; strings are well formed; `dir`
@@ -2414,15 +2415,18 @@ timed out, else 0. A restore asked for here stops when the asker's connection cl
 outcome: the sessions already opened go on, the rest are not started (11.4).
 
 A refused request answers `{ error: <kind> }`: 404 for an unknown route (a server of a build before
-stage C answers `/resume`, `/new` and `/restore` so, whatever text the body holds), 400 for a bad
-body, 413 for a body over 64 KiB, which is not read on; `GET /token/<id>` is 404 for a token the
-server does not know. When answering a request fails inside the server (`ping`, `status`, the tokens
-or a launch throw or reject), the answer is 500 `{ error: 'failed' }` — a restore whose answer has
-begun ends without an outcome instead — the log names the error and its code, never its message
-(5.2), and the server goes on; a failure while stopping is the server's uncaught error. On the
-command line, `ping` reports a socket that refuses or is missing as refused, and no answer in time —
-or a full queue of connections, of a server that lives — as not answering (5.1); `POST /token/drop`
-for a token the server does not know is no error.
+stage C answers `/resume`, `/new` and `/restore` so, whatever text the body holds, and one before
+issue #235 `POST /env-digest`: the command line takes that for "no comparison" and says nothing),
+400 for a bad body (for `/env-digest` a key that is missing, not a string or not of that one form:
+`body.key: missing`, `wrong type`, `wrong value`), 413 for a body over 64 KiB, which is not read on;
+`GET /token/<id>` is 404 for a token the server does not know. When answering a request fails
+inside the server (`ping`, `status`, the tokens, the digest or a launch throw or reject), the
+answer is 500 `{ error: 'failed' }` — a restore whose answer has begun ends without an outcome
+instead — the log names the error and its code, never its message (5.2), and the server goes on;
+a failure while stopping is the server's uncaught error. On the command line, `ping` reports a
+socket that refuses or is missing as refused, and no answer in time — or a full queue of
+connections, of a server that lives — as not answering (5.1); `POST /token/drop` for a token the
+server does not know is no error.
 
 ## 9. Typing into and reading from a terminal
 
@@ -7105,6 +7109,17 @@ With real sockets on `127.0.0.1` and real keepers running the stand-in:
   restart`); a `claude` started in a shell runs elsewhere. The parser's refusals and the act's
   dispatch (`protocol.test.ts`, `actions.test.ts`), and a shell's size owned as a terminal's
   (`pages-stream.test.ts`).
+- issue #235, the environment compared by names: the skip list tied to `src/window/env.ts` both
+  ways, by its source and by what `serverEnvironment`, `programEnvironment` and
+  `shellEnvironment` remove or set (`test/window/env.test.ts`); the keyed hashes, their exact
+  texts, two keys with no hash in common, no part of a value in a digest, and the comparison
+  (`test/window/env-compare.test.ts`); `POST /env-digest`'s parse and each refusal with its kind
+  (`test/window/protocol.test.ts`); the route through the handler and the client: the answer's
+  shape, no value and no part of one in it, a bad key refused and logged by kind, nothing logged
+  for a request that succeeds, 404 `route: unknown` without the dependency (`'unknown-route'` for
+  the client), a dependency that throws, and every answer the client cannot read
+  (`test/window/control.test.ts`); on a running server, its own copy answered, a skipped name
+  left out and nothing in `server.log` (`test/window/server-env-hint.test.ts`).
 
 ### 17.4 The page
 

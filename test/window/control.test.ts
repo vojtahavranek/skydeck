@@ -18,7 +18,9 @@ import { controlClient } from '../../src/window/client.ts';
 import type { ControlClient } from '../../src/window/client.ts';
 import { controlHandler } from '../../src/window/control.ts';
 import type { ControlDeps, ControlLaunch } from '../../src/window/control.ts';
+import { digestEnvironment } from '../../src/window/env-compare.ts';
 import type {
+  EnvDigestAnswer,
   LaunchAnswer,
   NewRequest,
   PingAnswer,
@@ -1496,4 +1498,243 @@ test('the restore answer ends when the run settles, not at its outcome line', as
   release.resolve();
   assert.deepEqual(await answer, { status: 200, body: null });
   assert.deepEqual(lines, [{ line: 'restore: 2 sessions' }, OUTCOME]);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Issue #235 (S2 8.3): POST /env-digest, the names and keyed hashes of the server's copy
+
+const MARKED_VALUE = 'MARKED-0123456789-secret';
+const COPY: Record<string, string> = {
+  HOME: '/home/dev',
+  TOKEN: MARKED_VALUE,
+  EMPTY: '',
+  TERM: 'xterm-256color',
+  PATH: '/usr/local/bin:/usr/bin:/opt/MARKEDdir/bin',
+};
+const KEY_A = new Uint8Array(32).fill(0x11);
+const KEY_B = new Uint8Array(32).fill(0x22);
+const keyText = (key: Uint8Array): string => Buffer.from(key).toString('base64url');
+
+/** A handler whose envDigest is that of COPY, counting its calls. */
+async function digestControl(t: TestContext): Promise<{ c: Control; digests: () => number }> {
+  let digests = 0;
+  const c = await startControl(t, () => ({
+    envDigest: (key) => (digests++, digestEnvironment(COPY, key)),
+  }));
+  return { c, digests: () => digests };
+}
+
+test('POST /env-digest answers the names and keyed hashes of the copy: the shape', async (t) => {
+  const { c, digests } = await digestControl(t);
+
+  const answer = await c.client.envDigest(KEY_A);
+  assert.notEqual(answer, 'unknown-route');
+  assert.deepEqual(answer, digestEnvironment(COPY, KEY_A));
+  assert.deepEqual(
+    (answer as EnvDigestAnswer).variables.map(([name]) => name),
+    ['EMPTY', 'HOME', 'TOKEN'],
+  );
+  assert.equal((answer as EnvDigestAnswer).path?.length, 3);
+
+  const rawAnswer = await raw(
+    c.files.serverSock,
+    'POST',
+    '/env-digest',
+    JSON.stringify({ key: keyText(KEY_A) }),
+  );
+  assert.equal(rawAnswer.status, 200);
+  assert.deepEqual(Object.keys(JSON.parse(rawAnswer.text) as object), ['variables', 'path']);
+  assert.equal(digests(), 2);
+});
+
+test('two keys give different hashes for every name and entry', async (t) => {
+  const { c } = await digestControl(t);
+  const a = (await c.client.envDigest(KEY_A)) as EnvDigestAnswer;
+  const b = (await c.client.envDigest(KEY_B)) as EnvDigestAnswer;
+
+  const hashes = (answer: EnvDigestAnswer): string[] => [
+    ...answer.variables.map(([, hash]) => hash),
+    ...(answer.path ?? []),
+  ];
+  const first = new Set(hashes(a));
+  assert.equal(first.size, 6);
+  for (const hash of hashes(b)) assert.equal(first.has(hash), false);
+});
+
+test('no value and no part of one is in the answer', async (t) => {
+  const { c } = await digestControl(t);
+  const { text } = await raw(
+    c.files.serverSock,
+    'POST',
+    '/env-digest',
+    JSON.stringify({ key: keyText(KEY_A) }),
+  );
+
+  const half = MARKED_VALUE.length / 2;
+  for (const part of [
+    MARKED_VALUE,
+    MARKED_VALUE.slice(0, half),
+    MARKED_VALUE.slice(half),
+    '/home/dev',
+    '/usr/local/bin',
+    '/opt/MARKEDdir/bin',
+    'MARKED',
+  ]) {
+    assert.equal(text.includes(part), false, part);
+  }
+});
+
+test('a bad or missing key is refused with its kind and the dependency is not called; the log holds the kind, never the text', async (t) => {
+  const { c, digests } = await digestControl(t);
+  const good = keyText(KEY_A);
+  const cases: [string, string][] = [
+    ['', 'body: not JSON'],
+    ['[1]', 'body: not an object'],
+    ['{}', 'body.key: missing'],
+    [JSON.stringify({ key: 42 }), 'body.key: wrong type'],
+    [JSON.stringify({ key: good.slice(1) }), 'body.key: wrong value'],
+    [JSON.stringify({ key: `${good}A` }), 'body.key: wrong value'],
+    [JSON.stringify({ key: `${good}=` }), 'body.key: wrong value'],
+    [JSON.stringify({ key: `${good.slice(0, 42)}B` }), 'body.key: wrong value'],
+    [JSON.stringify({ key: good, MARKED: MARKED_VALUE }), 'body: unknown field'],
+  ];
+  for (const [body, kind] of cases) {
+    const answer = await raw(c.files.serverSock, 'POST', '/env-digest', body);
+    assert.equal(answer.status, 400, body);
+    assert.deepEqual(JSON.parse(answer.text), { error: kind }, body);
+  }
+  const method = await raw(c.files.serverSock, 'GET', '/env-digest');
+  assert.equal(method.status, 404);
+  assert.deepEqual(JSON.parse(method.text), { error: 'route: method' });
+
+  assert.equal(digests(), 0);
+  assert.deepEqual(c.logs, [
+    ...cases.map(([, kind]) => `server.sock: refused a request (${kind})`),
+    'server.sock: refused a request (route: method)',
+  ]);
+  for (const line of c.logs) {
+    assert.equal(line.includes(MARKED_VALUE), false, line);
+    assert.equal(line.includes(good.slice(0, 20)), false, line);
+  }
+});
+
+test('nothing is logged for a request that succeeds', async (t) => {
+  const { c } = await digestControl(t);
+  await c.client.envDigest(KEY_A);
+  await c.client.envDigest(KEY_B);
+  assert.deepEqual(c.logs, []);
+});
+
+test("without envDigest the route is 404 route: unknown whatever its body, and the client says 'unknown-route'", async (t) => {
+  const c = await startControl(t);
+  for (const body of [
+    '',
+    '{}',
+    JSON.stringify({ key: keyText(KEY_A) }),
+    JSON.stringify({ x: 1 }),
+  ]) {
+    const answer = await raw(c.files.serverSock, 'POST', '/env-digest', body);
+    assert.equal(answer.status, 404, body);
+    assert.deepEqual(JSON.parse(answer.text), { error: 'route: unknown' }, body);
+  }
+  assert.equal(await c.client.envDigest(KEY_A), 'unknown-route');
+});
+
+test('an envDigest that throws is 500, logged by kind, and the next request is answered', async (t) => {
+  let fail = true;
+  const c = await startControl(t, () => ({
+    envDigest: (key) => {
+      if (fail) throw new TypeError(`MARKED ${MARKED_VALUE}`);
+      return digestEnvironment(COPY, key);
+    },
+  }));
+
+  await assert.rejects(c.client.envDigest(KEY_A), (error: unknown) => {
+    assert.ok(error instanceof SkydeckError);
+    assert.equal(error.message, "the window's server refused POST /env-digest (500: failed)");
+    return true;
+  });
+  assert.deepEqual(c.logs, ['server.sock: env-digest failed (TypeError)']);
+  fail = false;
+  assert.deepEqual(await c.client.envDigest(KEY_A), digestEnvironment(COPY, KEY_A));
+});
+
+test('the client: a 500 and an answer of another shape are SkydeckErrors that name the route and hold no name or hash; a key that is not 32 bytes is a RangeError and nothing is sent; a newer field is left out', async () => {
+  const good = digestEnvironment(COPY, KEY_A);
+  const hash = good.variables[0]?.[1] ?? '';
+  const bad: unknown[] = [
+    null,
+    'text',
+    [],
+    { variables: 1, path: null },
+    { variables: [['A', hash.slice(1)]], path: null },
+    { variables: [['A', `${hash}x`]], path: null },
+    {
+      variables: [
+        ['A', hash],
+        ['A', hash],
+      ],
+      path: null,
+    },
+    { variables: [['A', hash, hash]], path: null },
+    { variables: [['', hash]], path: null },
+    { variables: [[1, hash]], path: null },
+    { variables: [], path: hash },
+    { variables: [], path: [hash.slice(2)] },
+    { variables: [] },
+    { path: null },
+  ];
+  for (const body of bad) {
+    const { net } = fakeNet(answering(200, body));
+    await assert.rejects(controlClient(net, SOCK).envDigest(KEY_A), (error: unknown) => {
+      assert.ok(error instanceof SkydeckError, JSON.stringify(body));
+      assert.equal(
+        error.message,
+        "the window's server gave an answer to POST /env-digest that cannot be read",
+      );
+      return true;
+    });
+  }
+  const failures: [() => Promise<{ status: number; body: unknown }>, string][] = [
+    [
+      answering(500, { error: 'failed' }),
+      "the window's server refused POST /env-digest (500: failed)",
+    ],
+    [
+      answering(404, { error: 'token: unknown' }),
+      "the window's server refused POST /env-digest (404: token: unknown)",
+    ],
+    [failing('ETIMEDOUT'), "the window's server did not answer POST /env-digest within 5 s"],
+    [failing('ECONNREFUSED'), `the window's server does not run (nothing answers on ${SOCK})`],
+  ];
+  for (const [answer, message] of failures) {
+    const { net } = fakeNet(answer);
+    await assert.rejects(controlClient(net, SOCK).envDigest(KEY_A), (error: unknown) => {
+      assert.ok(error instanceof SkydeckError);
+      assert.equal(error.message, message);
+      assert.equal(error.message.includes(keyText(KEY_A).slice(0, 10)), false);
+      return true;
+    });
+  }
+
+  const { net, sent } = fakeNet(answering(200, { ...good, newer: 1 }));
+  for (const key of [new Uint8Array(31), new Uint8Array(33), new Uint8Array(0)]) {
+    await assert.rejects(controlClient(net, SOCK).envDigest(key), RangeError);
+  }
+  assert.equal(sent.length, 0);
+  assert.deepEqual(await controlClient(net, SOCK).envDigest(KEY_A), good);
+  assert.deepEqual(await controlClient(net, SOCK).envDigest(KEY_A, 1000), good);
+  assert.deepEqual(
+    sent.map(({ method, path, body, timeoutMs }) => ({ method, path, body, timeoutMs })),
+    [
+      { method: 'POST', path: '/env-digest', body: { key: keyText(KEY_A) }, timeoutMs: 5000 },
+      { method: 'POST', path: '/env-digest', body: { key: keyText(KEY_A) }, timeoutMs: 1000 },
+    ],
+  );
+  const { net: none } = fakeNet(answering(200, { variables: [], path: null }));
+  assert.deepEqual(await controlClient(none, SOCK).envDigest(KEY_A), { variables: [], path: null });
+  const { net: slow } = fakeNet(failing('ETIMEDOUT'));
+  await assert.rejects(controlClient(slow, SOCK).envDigest(KEY_A, 1000), {
+    message: "the window's server did not answer POST /env-digest within 1 s",
+  });
 });

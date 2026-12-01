@@ -66,6 +66,12 @@
 //   FAKE_SERVE_REQUESTS     an absolute path: each stage C request that reaches `launch` is appended
 //                           as one JSON line, `{ route, ...body }` (none for a 503, a 400, a 404 or
 //                           FAKE_SERVE_LAUNCH's `status:`)
+// Issue #235's route, through the server's own handler and parser too:
+//   FAKE_SERVE_ENV_DIGEST   `copy:<JSON object of name → value>`: `POST /env-digest` answers
+//                           digestEnvironment of that object under the request's key; `throws`:
+//                           the dependency throws (500); `answer:<JSON>`: that value as it is,
+//                           whatever its shape. Unset: no dependency, so the route is 404
+//                           `route: unknown`, as a server before it answers it
 // A value of these of another form ends the fake at once (exit 2), as for the timed options.
 // It writes one line to stdout and one to stderr at start (so that a test sees where they go)
 // and prints `ready` on stdout once server.json is written (idle: at once). It ends itself when
@@ -88,9 +94,11 @@ import { openDeck } from '../../../src/sessions/deck.ts';
 import { createTokens } from '../../../src/window/auth.ts';
 import { computeBuild } from '../../../src/window/build.ts';
 import { controlHandler } from '../../../src/window/control.ts';
+import { digestEnvironment } from '../../../src/window/env-compare.ts';
 import type { ControlLaunch } from '../../../src/window/control.ts';
 import { formatPidLine } from '../../../src/window/pidline.ts';
 import type {
+  EnvDigestAnswer,
   LaunchAnswer,
   PingAnswer,
   RestoreStreamLine,
@@ -151,6 +159,13 @@ refuseMalformed('FAKE_SERVE_STATE', /^(starting(:(0|[1-9][0-9]*))?|stopping)$/);
 refuseMalformed('FAKE_SERVE_REQUESTS', /^\/./);
 refuseMalformed('FAKE_SERVE_ENV_AT', /^(0|[1-9][0-9]*)$/);
 refuseMalformed('FAKE_SERVE_ENV_CHANGED', /^(null|[^|]*\|(0|[1-9][0-9]*))$/s);
+refuseMalformed('FAKE_SERVE_ENV_DIGEST', /^(copy:.*|throws|answer:.*)$/s, (text) =>
+  text.startsWith('copy:')
+    ? isJson(text.slice('copy:'.length)) && isRecordOfText(JSON.parse(text.slice('copy:'.length)))
+    : text.startsWith('answer:')
+      ? isJson(text.slice('answer:'.length))
+      : true,
+);
 
 const mode = env.FAKE_SERVE_MODE ?? 'serve';
 if (mode === 'exit') {
@@ -239,6 +254,7 @@ async function serve(silent: boolean): Promise<void> {
       process.stderr.write(`fake-serve: ${line}\n`);
     },
     ...stageC(),
+    ...envDigestOf(env.FAKE_SERVE_ENV_DIGEST),
   });
   const listener = await platform.net.listenHttp(
     { path: files.serverSock },
@@ -282,6 +298,36 @@ function envChangedOf(text: string | undefined): Pick<StatusAnswer, 'envChanged'
 }
 
 /** Ends the fake with exit 2 when `name` is set but not of `form`: a typo in a test must not pass. */
+/** FAKE_SERVE_ENV_DIGEST's dependency (issue #235); none when it is unset. */
+function envDigestOf(text: string | undefined): {
+  envDigest?: (key: Uint8Array) => EnvDigestAnswer;
+} {
+  if (text === undefined) return {};
+  if (text === 'throws') {
+    return {
+      envDigest: () => {
+        throw new Error('fake-serve: the digest fails');
+      },
+    };
+  }
+  if (text.startsWith('answer:')) {
+    const value = JSON.parse(text.slice('answer:'.length)) as EnvDigestAnswer;
+    return { envDigest: () => value };
+  }
+  const copy = JSON.parse(text.slice('copy:'.length)) as Record<string, string>;
+  return { envDigest: (key) => digestEnvironment(copy, key) };
+}
+
+/** A JSON object whose every value is a string. */
+function isRecordOfText(value: unknown): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.values(value).every((one) => typeof one === 'string')
+  );
+}
+
 function refuseMalformed(name: string, form: RegExp, valid = (_text: string) => true): void {
   const text = env[name];
   if (text !== undefined && (!form.test(text) || !valid(text))) {
