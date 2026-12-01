@@ -73,8 +73,8 @@ export interface LoginShellStandin {
 /**
  * Issue #235: writes `<s.root>/login-shells/<name>` (mode 755), a `#!/bin/sh` script, so no
  * profile is read. Each start records itself (its arguments, the targets of descriptors 0 and 2,
- * its folder, its environment, whether it leads its session) under `<name>.runs/`, exits 64 unless its
- * arguments are `-i -l -c <one word>`, then runs `before`, `eval "$4"`, `after`. It runs the
+ * its folder, its environment, whether it leads its session) under `<name>.runs/`, exits 64 unless
+ * its arguments are `-i -l -c <one word>`, then runs `before`, `eval "$4"`, `after`. It runs the
  * programs it names by the PATH it is given (the fresh shell's base: the system's directories).
  */
 export function loginShellStandin(
