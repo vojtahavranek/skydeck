@@ -1,13 +1,17 @@
 #!/bin/sh
 # skydeck hook: skydeck-hook <SessionStart|SessionEnd>   (design 5.1 and 5.2, plan 2.10.1)
 #
-# Claude Code runs this for the two hooked events. It writes one spool file and does nothing else.
-# Rules (design principle 3): it prints nothing, it always exits 0, it uses only sh builtins plus
+# Claude Code runs this for the two hooked events. It writes one spool file and, at the start of a
+# session in a skydeck window terminal, prints one constant line of context; it prints nothing
+# else, ever. Rules (design principle 3, 5.1): it always exits 0, it uses only sh builtins plus
 # date, cat, base64, mkdir and mv, and it interprets nothing: reading the file is ingest's job.
 # Its own errors are appended to hook.log in the state directory; when even that fails they are
 # dropped.
 
 # The spool holds working directories and launch command lines, so it is private to the user.
+# umask runs with stdout open: a function of that name from the environment (bash as sh imports
+# them) is removed first, so that it neither prints nor keeps the umask from being set.
+unset -f umask 2>/dev/null
 umask 077
 
 # A newline in a value would add header lines to the spool file, and a carriage return would do the
@@ -132,8 +136,35 @@ main() {
 
   if ! err=$(mv -f -- "$tmp" "$spool/$name" 2>&1); then
     log "$err"
+    return
+  fi
+
+  # The spool file is written. SKYDECK_WINDOW is exactly 1 only in a program the window's server
+  # started while window.sessionHint is on (design 5.1): main notes it, the line is printed below.
+  if [ "$event" = SessionStart ] && [ "${SKYDECK_WINDOW-}" = 1 ]; then
+    hint=1
   fi
 }
 
+hint=
 main "$@" >/dev/null 2>&1
+
+# The one line this script ever prints (design principle 3, 5.1): constant text, nothing from
+# the environment, the input or a file. Outside main only reserved words and special builtins
+# run with stdout open, and printf: a shell may have taken a function of that name from the
+# environment (bash as sh does), so it is removed first. A reader that went away must not end
+# the script by a signal, and printf's own complaint goes nowhere.
+case $hint in
+  1)
+    trap '' PIPE
+    unset -f printf 2>/dev/null
+    # shellcheck disable=SC2016
+    printf '%s%s%s%s\n' \
+      '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"' \
+      'This session runs in a skydeck window terminal. Its environment is a copy taken when ' \
+      'the window'\''s server started. If a command works in the user'\''s own terminal but ' \
+      'fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`."}}' \
+      2>/dev/null
+    ;;
+esac
 exit 0

@@ -1478,7 +1478,11 @@ module takes those as parameters, so tests pass fakes.
   and they contain no conversation text (principle 4).
 - What must be covered:
   - **Hook:** the spool file it writes; silent and exit 0 with an unwritable state directory, an
-    unreadable `/proc`, and no `CLAUDE_PID`; ten hooks at once produce ten files.
+    unreadable `/proc`, and no `CLAUDE_PID`; ten hooks at once produce ten files. The one line of
+    5.1 (issue #236): exactly that line at `SessionStart` with `SKYDECK_WINDOW` `1`, under dash and
+    bash as `sh`; nothing with no marker, `quiet` or any other value, at `SessionEnd`, with another
+    or no event, and on every failure; hostile values never change it; functions from the
+    environment give the line or nothing; a reader that is gone gives exit 0 and an empty stderr.
   - **Ingest:** each event and detail; a file read twice; a bad file; scripted runs dropped;
     links for clear, switch and fork, and the copy link of `--fork-session --resume` (F33); path
     flags made absolute.
