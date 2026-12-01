@@ -214,10 +214,15 @@ describe('window terminal: sessions start through step 1’s launch', () => {
     const { deps, record } = w.deps(r, {
       env: { WSL_INTEROP: '/run/WSL/99_interop', MY_OWN: 'kept' },
     });
-    // Every removed name in the server environment as given, even those serverEnvironment drops.
+    // Every removed name in the server environment as given, even those serverEnvironment drops;
+    // and a SKYDECK_WINDOW that must not keep its value (issue #236).
     const link = w.files.interop;
     const terminal = windowTerminal(
-      { ...deps, serverEnv: { ...deps.serverEnv, ...removed }, interop: () => link },
+      {
+        ...deps,
+        serverEnv: { ...deps.serverEnv, ...removed, SKYDECK_WINDOW: 'stale' },
+        interop: () => link,
+      },
       SIZE,
     );
     assert.equal((await launchPrepared(w.deck, prepareResumeById(w.deck, S1), terminal)).code, 0);
@@ -232,6 +237,7 @@ describe('window terminal: sessions start through step 1’s launch', () => {
       PWD: dir,
       WSL_INTEROP: link,
       FORCE_HYPERLINK: '1',
+      SKYDECK_WINDOW: '1',
     });
     assert.equal(deps.coreSoft, '1');
     assert.equal(start.coreSoft, '1');
@@ -276,6 +282,24 @@ describe('window terminal: sessions start through step 1’s launch', () => {
     w.deck.config.window.webAddresses = 'text';
     assert.equal(await started(S3, {}), null, '"text": left as the server has it');
     assert.equal(await started(S4, { FORCE_HYPERLINK: '1' }), '1');
+  });
+
+  test('SKYDECK_WINDOW follows window.sessionHint as it is when the program starts (issue #236)', async (t) => {
+    const w = await windowDeck(t);
+    const r = w.registry();
+    const started = async (sessionId: string): Promise<string | null> => {
+      w.resumable(sessionId);
+      const { deps, record } = w.deps(r);
+      const prepared = prepareResumeById(w.deck, sessionId);
+      assert.equal((await launchPrepared(w.deck, prepared, windowTerminal(deps, SIZE))).code, 0);
+      return (await waitForRecord(record, isStart, 15_000)).env.SKYDECK_WINDOW;
+    };
+    assert.equal(await started(S1), '1', '"on", the default');
+    // A change in the settings puts the new value into deck.config: the next start reads it.
+    w.deck.config.window.sessionHint = 'off';
+    assert.equal(await started(S2), 'quiet', '"off"');
+    w.deck.config.window.sessionHint = 'on';
+    assert.equal(await started(S3), '1', '"on" again');
   });
 });
 

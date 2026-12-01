@@ -1,6 +1,6 @@
 // The settings screen in the page (follow-up F36, issue #164; S2 12.13): opened by the title bar's
 // gear (F39) and by the switcher's `> settings`. F39's short screen: four groups (the fourth,
-// Updates, F38's), ten controls (issue #184's Copy on select; Web addresses in replies; the shell startup file hint) under plain labels, each saved as it is picked, a refusal beside it, `after a restart`; then the
+// Updates, F38's), eleven controls (issue #184's Copy on select; Web addresses in replies; the shell startup file hint; #236's Tell sessions about skydeck doctor) under plain labels, each saved as it is picked, a refusal beside it, `after a restart`; then the
 // closed Advanced, which holds F36's screen of every other setting: the file's path on top, each
 // setting in the server's order under its group, a changeable one in a control that fits it with
 // Save and Default, a shown-only one as text with what it names; a save, a refusal beside the
@@ -256,6 +256,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         'window.copyOnSelect',
         'window.webAddresses',
         'window.envHint',
+        'window.sessionHint',
       ]) {
         assert.ok(!drawn.keys.includes(key), `${key} is on the short screen, not in Advanced`);
       }
@@ -895,7 +896,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
     },
   );
   await t.test(
-    'the short screen (F39): four groups, ten controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint) under plain labels, each showing the file’s value; a hint only under seven (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
+    'the short screen (F39): four groups, eleven controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor) under plain labels, each showing the file’s value; a hint only under eight (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
     async (t) => {
       const l = await launched(t, chromium, {
         config: {
@@ -1025,6 +1026,15 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               hint: ["A bar when one is newer than the window's environment."],
               mark: [],
             },
+            {
+              // Issue #236: on by default (not in the sandbox's file).
+              label: 'Tell sessions about skydeck doctor',
+              labelled: true,
+              control: 'checkbox switch',
+              value: true,
+              hint: ['One line of context when a session starts in the window.'],
+              mark: [],
+            },
           ],
         },
         {
@@ -1152,6 +1162,20 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
         await shortSays(l.page, 'window.envHint', 'Saved.');
+        assert.equal(await sets(), saved + 1, value);
+      }
+
+      // Issue #236, telling sessions about skydeck doctor: on by default; the switch saves
+      // "off", then "on" again.
+      for (const value of ['off', 'on']) {
+        const saved = await sets();
+        await l.page.locator(shortControl('window.sessionHint')).click();
+        const deadline = performance.now() + 20_000;
+        while (windowOf()['sessionHint'] !== value) {
+          assert.ok(performance.now() < deadline, `${value} is not in the file`);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+        await shortSays(l.page, 'window.sessionHint', 'Saved.');
         assert.equal(await sets(), saved + 1, value);
       }
       assert.deepEqual(l.problems, []);

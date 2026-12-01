@@ -8,6 +8,7 @@ import {
   hookCommand,
   hookEntry,
   hookEntryLine,
+  hookLine,
   hookStatus,
   removeHookEntries,
   rewriteReport,
@@ -20,6 +21,17 @@ const H = '/home/dev/.local/share/skydeck/skydeck-hook';
 const E = (event: HookEvent) => hookEntry(H, event);
 
 const FOREIGN_GROUP = { matcher: '', hooks: [{ type: 'command', command: 'other' }] };
+
+/** What install wrote for SessionStart before #236, written out (not taken from the code). */
+const OLDER = `'${H}' SessionStart >/dev/null 2>&1 || true`;
+const NEW_START = `'${H}' SessionStart 2>/dev/null || true`;
+const END = `'${H}' SessionEnd >/dev/null 2>&1 || true`;
+const olderHook = (fields: Record<string, unknown> = {}) => ({
+  type: 'command',
+  command: OLDER,
+  timeout: 5,
+  ...fields,
+});
 const FOREIGN_INPUT = JSON.stringify({ model: 'opus', hooks: { SessionStart: [FOREIGN_GROUP] } });
 
 /** Parses the text of an edit, which must be valid JSON. */
@@ -36,10 +48,14 @@ describe('settings: the constants and the command', () => {
     assert.equal(settingsPath('/c'), '/c/settings.json');
   });
 
-  test('hookCommand quotes the path, names the event and silences the hook', () => {
+  test('hookCommand quotes the path and names the event; SessionStart lets stdout through, SessionEnd drops it', () => {
     assert.equal(
       hookCommand(H, 'SessionStart'),
-      "'/home/dev/.local/share/skydeck/skydeck-hook' SessionStart >/dev/null 2>&1 || true",
+      "'/home/dev/.local/share/skydeck/skydeck-hook' SessionStart 2>/dev/null || true",
+    );
+    assert.equal(
+      hookCommand(H, 'SessionEnd'),
+      "'/home/dev/.local/share/skydeck/skydeck-hook' SessionEnd >/dev/null 2>&1 || true",
     );
   });
 
@@ -55,11 +71,16 @@ describe('settings: the constants and the command', () => {
 });
 
 describe('settings: addHookEntries', () => {
-  test('creates the whole file when there is none', () => {
+  test('creates the whole file when there is none: the new SessionStart, the unchanged SessionEnd', () => {
     const edit = addHookEntries(null, H);
 
     assert.equal(edit.changed, true);
     assert.deepEqual(edit.events, ['SessionStart', 'SessionEnd']);
+    assert.deepEqual(edit.replaced, []);
+    assert.deepEqual((parse(edit.text) as { hooks: unknown }).hooks, {
+      SessionStart: [{ hooks: [{ type: 'command', command: NEW_START, timeout: 5 }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command: END, timeout: 5 }] }],
+    });
     assert.deepEqual(parse(edit.text), {
       hooks: { SessionStart: [E('SessionStart')], SessionEnd: [E('SessionEnd')] },
     });
@@ -137,6 +158,130 @@ describe('settings: addHookEntries', () => {
 
     const parsed = parse(edit.text) as { hooks: Record<string, unknown> };
     assert.deepEqual(Object.keys(parsed.hooks), ['Stop', 'SessionStart', 'SessionEnd']);
+  });
+});
+
+describe('settings: addHookEntries replaces an entry of the older form in place', () => {
+  test('among foreign groups, inside a group with a matcher and other hooks, with a timeout of its own', () => {
+    const other = { type: 'command', command: 'other', timeout: 9 };
+    const text = JSON.stringify({
+      model: 'opus',
+      hooks: {
+        Stop: [FOREIGN_GROUP],
+        SessionStart: [
+          FOREIGN_GROUP,
+          { matcher: 'startup', hooks: [other, olderHook({ timeout: 12 }), other] },
+          FOREIGN_GROUP,
+        ],
+        SessionEnd: [E('SessionEnd')],
+      },
+    });
+
+    const edit = addHookEntries(text, H);
+
+    assert.equal(edit.changed, true);
+    assert.deepEqual(edit.events, []);
+    assert.deepEqual(edit.replaced, [
+      {
+        event: 'SessionStart',
+        before: olderHook({ timeout: 12 }),
+        after: olderHook({ timeout: 12, command: NEW_START }),
+      },
+    ]);
+    assert.deepEqual(parse(edit.text), {
+      model: 'opus',
+      hooks: {
+        Stop: [FOREIGN_GROUP],
+        SessionStart: [
+          FOREIGN_GROUP,
+          {
+            matcher: 'startup',
+            hooks: [other, olderHook({ timeout: 12, command: NEW_START }), other],
+          },
+          FOREIGN_GROUP,
+        ],
+        SessionEnd: [E('SessionEnd')],
+      },
+    });
+    // The keys of the hook keep their order: only the command's value changed.
+    const hooks = (parse(edit.text) as { hooks: { SessionStart: { hooks: object[] }[] } }).hooks;
+    assert.deepEqual(Object.keys(hooks.SessionStart[1]?.hooks[1] ?? {}), [
+      'type',
+      'command',
+      'timeout',
+    ]);
+
+    const again = addHookEntries(edit.text, H);
+
+    assert.equal(again.changed, false);
+    assert.equal(again.text, edit.text);
+    assert.deepEqual(again.replaced, []);
+  });
+
+  test('an older SessionStart beside a missing SessionEnd: the one appended, the other replaced', () => {
+    const text = JSON.stringify({ hooks: { SessionStart: [{ hooks: [olderHook()] }] } });
+
+    const edit = addHookEntries(text, H);
+
+    assert.deepEqual(edit.events, ['SessionEnd']);
+    assert.deepEqual(edit.replaced, [
+      { event: 'SessionStart', before: olderHook(), after: olderHook({ command: NEW_START }) },
+    ]);
+    assert.deepEqual(parse(edit.text), {
+      hooks: { SessionStart: [E('SessionStart')], SessionEnd: [E('SessionEnd')] },
+    });
+  });
+
+  for (const order of ['older first', 'current first']) {
+    test(`an older and a current entry side by side (${order}): unchanged`, () => {
+      const older = { hooks: [olderHook()] };
+      const groups =
+        order === 'older first' ? [older, E('SessionStart')] : [E('SessionStart'), older];
+      const text = JSON.stringify({
+        hooks: { SessionStart: groups, SessionEnd: [E('SessionEnd')] },
+      });
+
+      const edit = addHookEntries(text, H);
+
+      assert.equal(edit.changed, false);
+      assert.equal(edit.text, text);
+      assert.deepEqual(edit.replaced, []);
+    });
+  }
+
+  test('the older form twice: the first replaced, the second kept, then unchanged', () => {
+    const text = JSON.stringify({
+      hooks: {
+        SessionStart: [{ hooks: [olderHook()] }, { hooks: [olderHook()] }],
+        SessionEnd: [E('SessionEnd')],
+      },
+    });
+
+    const edit = addHookEntries(text, H);
+
+    assert.equal(edit.replaced.length, 1);
+    assert.deepEqual(parse(edit.text), {
+      hooks: {
+        SessionStart: [E('SessionStart'), { hooks: [olderHook()] }],
+        SessionEnd: [E('SessionEnd')],
+      },
+    });
+    assert.equal(addHookEntries(edit.text, H).changed, false);
+  });
+
+  test('the older SessionStart command under SessionEnd is not ours: SessionEnd gets its entry beside it', () => {
+    const text = JSON.stringify({
+      hooks: { SessionStart: [E('SessionStart')], SessionEnd: [{ hooks: [olderHook()] }] },
+    });
+
+    const edit = addHookEntries(text, H);
+
+    assert.deepEqual(edit.events, ['SessionEnd']);
+    assert.deepEqual(edit.replaced, []);
+    assert.deepEqual((parse(edit.text) as { hooks: { SessionEnd: unknown[] } }).hooks.SessionEnd, [
+      { hooks: [olderHook()] },
+      E('SessionEnd'),
+    ]);
   });
 });
 
@@ -253,11 +398,46 @@ describe('settings: removeHookEntries', () => {
     assert.equal(edit.text, text);
   });
 
+  test('the older SessionStart form is removed, so is the current one, so are both together', () => {
+    for (const groups of [
+      [{ hooks: [olderHook()] }],
+      [E('SessionStart')],
+      [{ hooks: [olderHook()] }, E('SessionStart')],
+    ]) {
+      const text = JSON.stringify({
+        model: 'opus',
+        hooks: { SessionStart: [FOREIGN_GROUP, ...groups], SessionEnd: [E('SessionEnd')] },
+      });
+
+      const edit = removeHookEntries(text, H);
+
+      assert.deepEqual(edit.events, ['SessionStart', 'SessionEnd'], JSON.stringify(groups));
+      assert.deepEqual(edit.replaced, []);
+      assert.deepEqual(parse(edit.text), {
+        model: 'opus',
+        hooks: { SessionStart: [FOREIGN_GROUP] },
+      });
+    }
+  });
+
   test('install, doctor and uninstall agree on what is ours', () => {
-    // The same command, in the event it names and in the other one, in the shapes people write.
+    // The same command, in the event it names and in the other one, in the shapes people write;
+    // the older SessionStart form, and neighbours of both forms by one character.
     const commands = [
       hookCommand(H, 'SessionStart'),
       hookCommand(H, 'SessionEnd'),
+      OLDER,
+      `'${H}' SessionStart  2>/dev/null || true`,
+      `'${H}' SessionStart 2>/dev/null ||true`,
+      `'${H}' SessionStart 2>/dev/null`,
+      `'${H}' SessionStart >/dev/null || true`,
+      `'${H}' SessionStart 2>/dev/null || true `,
+      `'${H}' SessionStart  >/dev/null 2>&1 || true`,
+      `'${H}' SessionStart >/dev/null 2>&1 ||true`,
+      `'${H}' SessionStart >/dev/null 2>&1`,
+      `${OLDER} `,
+      `'${H}' SessionEnd 2>/dev/null || true`,
+      `'${H}' SessionEnd >/dev/null 2>&1 || true `,
       `'${H}' SessionStart`,
       `"${H}" SessionStart >/dev/null 2>&1 || true`,
       `${hookCommand(H, 'SessionStart')} extra`,
@@ -272,12 +452,14 @@ describe('settings: removeHookEntries', () => {
         });
 
         const installed = !addHookEntries(text, H).events.includes(event);
-        const reported = hookStatus(text, H)[event];
+        const reported = hookStatus(text, H)[event] !== 'missing';
         const removed = removeHookEntries(text, H).changed;
+        const ours =
+          command === hookCommand(H, event) || (event === 'SessionStart' && command === OLDER);
 
         assert.equal(reported, installed, `${event}: ${command}`);
         assert.equal(removed, installed, `${event}: ${command}`);
-        assert.equal(installed, command === hookCommand(H, event), `${event}: ${command}`);
+        assert.equal(installed, ours, `${event}: ${command}`);
       }
     }
   });
@@ -422,36 +604,56 @@ describe('settings: rewriteReport', () => {
 });
 
 describe('settings: hookStatus', () => {
+  const NONE = { SessionStart: 'missing', SessionEnd: 'missing' };
+
   test('no file means neither event is installed', () => {
-    assert.deepEqual(hookStatus(null, H), { SessionStart: false, SessionEnd: false });
+    assert.deepEqual(hookStatus(null, H), NONE);
   });
 
-  test('after an add both are installed', () => {
+  test('after an add both are present', () => {
     assert.deepEqual(hookStatus(addHookEntries(null, H).text, H), {
-      SessionStart: true,
-      SessionEnd: true,
+      SessionStart: 'present',
+      SessionEnd: 'present',
     });
   });
 
   test('foreign entries only mean neither is installed', () => {
-    assert.deepEqual(hookStatus(FOREIGN_INPUT, H), { SessionStart: false, SessionEnd: false });
+    assert.deepEqual(hookStatus(FOREIGN_INPUT, H), NONE);
   });
 
   test('half installed is reported per event', () => {
     const half = JSON.stringify({ hooks: { SessionEnd: [E('SessionEnd')] } });
 
-    assert.deepEqual(hookStatus(half, H), { SessionStart: false, SessionEnd: true });
+    assert.deepEqual(hookStatus(half, H), { SessionStart: 'missing', SessionEnd: 'present' });
+  });
+
+  test('an entry of the older form is told apart: older', () => {
+    const older = JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [olderHook()] }], SessionEnd: [E('SessionEnd')] },
+    });
+
+    assert.deepEqual(hookStatus(older, H), { SessionStart: 'older', SessionEnd: 'present' });
+  });
+
+  test('an older entry beside a current one: present', () => {
+    const both = JSON.stringify({
+      hooks: { SessionStart: [{ hooks: [olderHook()] }, E('SessionStart')] },
+    });
+
+    assert.equal(hookStatus(both, H).SessionStart, 'present');
   });
 
   test('an entry for the other event does not count', () => {
-    const swapped = JSON.stringify({ hooks: { SessionStart: [E('SessionEnd')] } });
+    const swapped = JSON.stringify({
+      hooks: { SessionStart: [E('SessionEnd')], SessionEnd: [{ hooks: [olderHook()] }] },
+    });
 
-    assert.deepEqual(hookStatus(swapped, H), { SessionStart: false, SessionEnd: false });
+    assert.deepEqual(hookStatus(swapped, H), NONE);
   });
 
   test('unreadable or oddly shaped settings mean nothing is installed', () => {
     for (const text of ['bad', '[]', '{"hooks":[]}', '{"hooks":{"SessionStart":{}}}']) {
-      assert.deepEqual(hookStatus(text, H), { SessionStart: false, SessionEnd: false }, text);
+      assert.deepEqual(hookStatus(text, H), NONE, text);
     }
   });
 });
@@ -517,6 +719,25 @@ describe('settings: hookEntryLine, the one line install shows of an entry', () =
   ] as const) {
     test(`${why}: null, so the entry is shown as JSON`, () => {
       assert.equal(hookEntryLine(entry), null);
+    });
+  }
+});
+
+describe('settings: hookLine, the one line install shows of a hook it replaces', () => {
+  test('a hook as install writes it: its command and timeout', () => {
+    assert.deepEqual(hookLine(olderHook({ timeout: 12 })), { command: OLDER, timeout: 12 });
+  });
+
+  for (const [why, hook] of [
+    ['an extra key', olderHook({ async: true })],
+    ['no timeout', { type: 'command', command: OLDER }],
+    ['a type that is not command', olderHook({ type: 'prompt' })],
+    ['a command with a control character', olderHook({ command: `${OLDER}\u009b` })],
+    ['an entry rather than a hook', { hooks: [olderHook()] }],
+    ['null', null],
+  ] as const) {
+    test(`${why}: null`, () => {
+      assert.equal(hookLine(hook), null);
     });
   }
 });

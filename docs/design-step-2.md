@@ -517,8 +517,9 @@ the launcher chooses the cache itself (the caller has no `NODE_COMPILE_CACHE`, o
 it passes `SKYDECK_LAUNCHER_CACHE` with the same value beside it; a `NODE_COMPILE_CACHE` the
 caller set is passed unchanged with no marker of its own, and a marker the caller has is left as
 it is — that is how the `window` command's own cache and marker reach the `serve` it starts. The
-server removes `NODE_COMPILE_CACHE` when it equals the marker, and the marker itself, so a cache
-the user set stays.
+server removes `NODE_COMPILE_CACHE` when it equals the launcher's marker, and that marker itself, so
+a cache the user set stays. It also removes `SKYDECK_WINDOW` (issue #236, 7.4): a server started
+from a shell of the window does not take the window's marker for the user's own, nor hand it on.
 The programs of the terminals inherit it (7.4), so it matters which shell started the server: one
 with a project's `direnv`, virtual environment or `AWS_PROFILE` gives them to every session.
 `server.json`, `GET /status` and `doctor` say where it came from (`environment of skydeck window
@@ -1189,7 +1190,7 @@ The server's environment (5.2), with:
   `SKYDECK_CORE_SOFT` (2; its value goes into the keeper's spec instead), `SKYDECK_ENV_ORIGIN`
   and `SKYDECK_ENV_AT` (5.2: where and when the server's environment was taken). The other
   `SKYDECK_*` variables pass: `SKYDECK_HOME` and `SKYDECK_NODE` are the user's settings, and the
-  hook needs them;
+  hook needs them; `SKYDECK_WINDOW` is set, below, over whatever the server's environment held;
 - removed, as a second line of defence behind 5.1's refusal to start a server inside a Claude Code
   session: the variables Claude Code sets for the programs it runs, so that no program in the
   window looks like another session's child or carries its messaging token. The list lives in
@@ -1205,7 +1206,8 @@ The server's environment (5.2), with:
   `FORCE_HYPERLINK=1` while `window.webAddresses` is `"links"` (16.4, the default) unless the
   server's environment has one (the user's choice, `0` too, wins), and
   `WSL_INTEROP=<runtimeDir>/interop` while that link points at a live socket (6.4; otherwise
-  `WSL_INTEROP` is left as it is). The window's terminal follows OSC 8 links (9.6), but Claude Code
+  `WSL_INTEROP` is left as it is), and from issue #236 `SKYDECK_WINDOW` (below). The window's
+  terminal follows OSC 8 links (9.6), but Claude Code
   cannot tell from the environment: in a terminal it does not know it prints a URL as plain text,
   in the colour of the text around it, and a Markdown link as `text (url)`. `FORCE_HYPERLINK` is
   the switch it reads: with it, a URL is drawn in blue as an OSC 8 link, and a Markdown link shows
@@ -1222,13 +1224,23 @@ The server's environment (5.2), with:
   in the settings applies to the next session started; a running one keeps the environment it was
   started with.
 
+  `SKYDECK_WINDOW` (issue #236) is `1` while `window.sessionHint` is `"on"` (16.4, the default),
+  else `quiet`, read when the window terminal starts a program (a running one keeps the value it
+  got), over whatever the server's environment held. Set and not empty, it says that the window
+  started the program; at `1` the hook gives a session that starts there one constant line of
+  context (design.md 5.1), at `quiet` it says nothing. A program a session runs inherits it, and so
+  does a session started from the session's shell: its environment is the copy all the same. Its
+  name and values are `WINDOW_MARKER`, `WINDOW_MARKER_SPEAKING` and `WINDOW_MARKER_QUIET` of
+  `src/window/env.ts` (with `startedByWindow`); `bin/skydeck-hook` holds the same text.
+
 `TERM_PROGRAM=vscode` is never set: Claude Code would take the terminal for an editor's (section
 21). The program runs directly (`exec`), as in step 1; no shell is started around it.
 
 **A session's shell** (issue #199, 7.10) gets what a terminal's program gets, by the same cleaning
 (`shellEnvironment` and `programEnvironment` of `src/window/env.ts` share it), and nothing that is
 set for Claude Code alone: for any server environment, the only names in a shell's environment
-that the server's lacks are `TERM`, `COLORTERM`, `PWD` (the shell's folder) and `WSL_INTEROP`.
+that the server's lacks are `TERM`, `COLORTERM`, `PWD` (the shell's folder), `WSL_INTEROP` and
+`SKYDECK_WINDOW` (by `window.sessionHint` as it is when the shell opens, as for a program).
 So a shell gets no `FORCE_HYPERLINK` from skydeck, whatever `window.webAddresses` says: the
 commands typed there write links as they would in any terminal. `SHELL` and every other variable
 are the server's.
@@ -5558,7 +5570,10 @@ screen's describe Advanced, which keeps F36's screen whole.
     as the group's whole window, whose list and header text it does not copy, 9.5) and, from issue
     #234, `Shell startup file hint` (`window.envHint`: a switch, on `on`, off `off`; hint `A bar
     when one is newer than the window's environment.`, 5.2: newer than the environment, not than
-    the server, since after Update now the server is younger than its environment).
+    the server, since after Update now the server is younger than its environment) and, from
+    issue #236, `Tell sessions about skydeck doctor` (`window.sessionHint`: a switch, on `on`, off
+    `off`; hint `One line of context when a session starts in the window.`, 7.4: when and how a
+    session is told).
   - **Updates** (follow-up F38): `Check for updates` (`window.updateCheck`: a choice, `Off`,
     `Every 15 minutes`, `Every hour`, `Every day`, the server's order), then the group's extra
     block, the last check and `Check now` (the bullet Updates below).
@@ -5630,11 +5645,12 @@ screen's describe Advanced, which keeps F36's screen whole.
   `firstRunDoneAfterDays`, `prRefreshMinutes`, `restoreBatch`, `restoreMinFreeMb`,
   `restoreStartTimeoutSeconds`, `ticketUrl`, `ticketRefreshMinutes`, `window.keepAlive`,
   `window.links`, `window.updateCheck`, `window.copyOnSelect`, `window.webAddresses`,
-  `window.envHint` (from F39
+  `window.envHint`, `window.sessionHint` (from F39
   `terminal`, `ticketUrl`, `window.keepAlive` and `window.links` are on the short screen instead,
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
-  `window.envHint`, in The window: Advanced holds 14).
+  `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
+  holds 14).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `window.port`,
   `window.edge`, `window.profileDir`.
@@ -5649,7 +5665,8 @@ screen's describe Advanced, which keeps F36's screen whole.
   `window.copyOnSelect` (every page's next list, and with it the next selection, 9.5),
   `window.webAddresses` (the next program a window terminal starts, 7.4; a running one keeps its
   environment), `window.envHint` (a check at once, 5.2: `off` takes a shown bar away from every
-  page, `on` looks again). After the
+  page, `on` looks again), `window.sessionHint` (the next program a window terminal starts and the
+  next session's shell, 7.4; a running one keeps the value it got). After the
   window restarts: `window.keepAlive` — the
   keep-alive is made from it at the server's start (6.1), and one that runs keeps running until the
   window restarts. Used elsewhere: `terminal` and `wezterm.domain` (read by `resume`, `new`,
@@ -6350,6 +6367,7 @@ New keys, all optional:
 | `window.copyOnSelect` | `true` | Issue #184 (the owner's decisions of 2026-11-23: on by default, a switch in Settings). `true`: a selection the user ends with the mouse in the shown terminal is copied to the clipboard at its release, as Ctrl+Shift+C copies it (9.5); `false`: only Ctrl+Shift+C copies. Every list carries the value the server uses, so a change in the settings screen applies at once, to the next selection of every page (12.13). `true` or `false` only; anything else is refused as every key of the file is: `<file>: "window.copyOnSelect" must be true or false`. |
 | `window.webAddresses` | `"links"` | The owner's suggestion of 2026-11-25 on #216 (issue #219): a choice in Settings, links by default. How Claude Code shows a web address in the window's terminals (7.4): `"links"`, a program the window terminal starts gets `FORCE_HYPERLINK=1`, and Claude Code draws a URL in blue as an OSC 8 link and a Markdown link as its text alone; `"text"`, `FORCE_HYPERLINK` is left as the server's environment has it, and Claude Code prints them as plain text. A `FORCE_HYPERLINK` in the server's environment wins either way. Read at each program's start, so a change in the settings screen applies to the next session started; a running one keeps its environment (12.13). `"links"` or `"text"` only: `<file>: "window.webAddresses" must be "links" or "text"`. |
 | `window.envHint` | `"on"` | Issue #234. `"on"`: the window shows a bar when a startup file of the user's login shell was modified after the window's server took its environment, and says how to apply the change (5.2); `"off"`: no bar, and the window makes no check for it (`doctor`'s line, 16.3, does not follow the setting). Read at each check, and a change in the settings screen checks at once: `off` takes a shown bar away, `on` looks again (12.13). `"on"` or `"off"` only: `<file>: "window.envHint" must be "on" or "off"`. |
+| `window.sessionHint` | `"on"` | Issue #236. `"on"`: a program a window terminal starts and a session's shell get `SKYDECK_WINDOW=1`, so that the hook gives a session that starts there one constant line of context: its environment is a copy, and `skydeck doctor` says why a command fails only there (design.md 5.1); `"off"`: they get `SKYDECK_WINDOW=quiet`, and the hook says nothing (7.4). Read when a program or shell is started: one that runs keeps the value it got (12.13). The line reaches a session only through the `SessionStart` command `skydeck install` writes now. `"on"` or `"off"` only: `<file>: "window.sessionHint" must be "on" or "off"`. |
 | `ticketUrl` | `null` | The details ruled by the lead. The address of a ticket, with `{key}` where its key goes (`"https://example.atlassian.net/browse/{key}"`): the group chip of the window's header opens it, and `skydeck show` prints it (12.5). `null`: no link. Accepted only with `{key}` exactly once, at most 2,048 characters, no white space, control character, `"` or backslash, and only when the URL parser, given two different keys in place of `{key}`, reads both as `http` or `https` without a user name or password (`skydeck show` would print it, and Edge's command line would carry it) and with the same host (a host the key went into would differ), and with no `%`, or `%` with one hex digit, right before `{key}` (a key would finish that escape): where the key stands among the address's parts is the parser's to decide, not the text's (`https:///{key}/x` and `https:{key}` are read with the key as the host, `https://{key}.example.net/` with it in the host, `https:///{key}@h/x` with it as the user name: all refused). Anything else is refused as every key of the file is: `<file>: "ticketUrl" must be null or an http or https address with {key} once, after its host`. |
 | `ticketStatus` | `[]` | Follow-up F19; the details ruled by the lead. The programs that read a ticket's status (12.5): a list of at most 8 rules, each exactly `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` is the start of a ticket's address takes it, before GitHub's own reading of an issue's address. `match`: an `http` or `https` address, printable ASCII with no white space, at most 2,048 characters, with no user name or password, that starts with `<scheme>://<host>/` exactly as the URL parser writes them — scheme and host in lower case, a default port left out —, so that `https://tickets.example.com/` never takes `https://tickets.example.com.other.net/…` and a rule whose scheme or host could never match a stored address is refused instead of silently doing nothing (the rest of its path is not checked). `command`: 1 to 16 non-empty strings without control characters; `command[0]` is the program (a name on `PATH` or a path; a relative path is relative to the home directory), and in the other words every `{url}` becomes the address and every `{key}` the ticket's key (12.5; a rule whose command uses `{key}` is not run for an address that gives none); the program is run without a shell. No credential or token belongs in a rule: a program reads its secret from a file its owner keeps. Anything else is refused as every key of the file is, after `<file>: `: `"ticketStatus" must be a list of at most 8 rules`; `"ticketStatus[N]" must be an object with "match" and "command"`; `unknown key "ticketStatus[N].<key>"`; `"ticketStatus[N].match" must be the start of an http or https address, its scheme and host in lower case and followed by "/", at most 2,048 characters`; `"ticketStatus[N].command" must be a list of 1 to 16 non-empty strings without control characters`. Read at the server's start: after a change, `skydeck window --restart`. |
 | `ticketRefreshMinutes` | `10` | Follow-up F19. How long a ticket's status is left before the server reads it again (12.5, 10.1): a whole number of minutes from 1 to 1440, counted from the last attempt; a status whose category is `done` or `closed` is read again after 12 hours instead. Anything else is refused as every key of the file is: `<file>: "ticketRefreshMinutes" must be a whole number from 1 to 1440`. Read at the server's start; from follow-up F36 a change in the window's settings screen applies at once (12.13). |
@@ -7381,6 +7399,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W55 | **Real claude**, the mark unread on throwaway sessions: `e` and the header's `Unread` / `Read`, the bar, the line `marked unread · <age>`, the count and `(n) skydeck`, no notification; the mark stays while the window stays on the session, loses and regains the focus and reloads, goes when the selection comes back to it after 1.5 s and at a typing; a turn that ends meanwhile shows `finished` and notifies; a session that asks and one marked done are refused in the toast; `skydeck window --restart` keeps it; `e` on a US and a Czech layout (manual-checks.md, "Marked unread"). | the mark unread | 10.2, 12.4, 12.5, 12.9, 13 |
 | W56 | **Real claude** and the owner's own login shell, a session's shell on a throwaway session (issue #199): Ctrl+Shift+S in Edge's app window opens it under the terminal and Edge takes nothing of the chord; `echo $0` shows the login form and the profile was read; hidden with a command running and shown again with its output; the bar dragged, the height kept over a reload, a double click back to a third, a window too low for both, made high again with Win+↑ (the keyboard goes back to the session's terminal); a program that asks a hidden question; a `claude` started in it reads as running in another terminal; `r`, `skydeck window --restart` and `skydeck update` keep it with its screen and the same pid; End session ends it and its background and foreground jobs, in bash and in zsh, and what a `nohup` job does is written down (manual-checks.md, "A session's shell"). | #199 | 7.10, 8.2.6, 12.5, 12.6, 12.9, 12.10 |
 | W58 | The owner's own login shell and its real startup files, and a real Update now (issue #234): no bar and no `doctor` line at first; a line appended to the shell's main startup file raises the bar within a minute, with that file's name, the date the environment was taken and the command, and `doctor`'s line after its environment line; closed, a new line and a new session at once bring it back before the minute, and the new session lacks the variable; closed, it stays closed over a reload, in a second window and over Update now, after which `doctor`'s environment line still gives the time the environment was taken; `skydeck window --restart` from a NEW terminal takes it away with no click, and the next session has the variable; the switch in Settings takes it away and brings it back at once. The check copies the startup file aside first and gives it back at the end. | #234 | 5.2, 12.1, 12.13, 16.3, 16.5 |
+| W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's

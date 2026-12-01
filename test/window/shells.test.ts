@@ -93,7 +93,7 @@ function terminal(over: Partial<TerminalInfo> = {}): TerminalInfo {
 function scripted(
   t: Parameters<typeof testPlatform>[0],
   terminals: TerminalInfo[],
-  options: { stopping?: boolean; shells?: ShellInfo[] } = {},
+  options: { stopping?: boolean; shells?: ShellInfo[]; sessionHint?: () => boolean } = {},
 ): { shells: ReturnType<typeof createShells>; spawned: ShellSpec[] } {
   const tp = testPlatform(t);
   const spawned: ShellSpec[] = [];
@@ -109,12 +109,14 @@ function scripted(
       nextOpenedNs: () => 1n,
       onChange: () => () => {},
     },
-    files: {} as ShellsDeps['files'],
+    // Only the socket's name is asked for, by a spawn (which this registry refuses).
+    files: { termSock: (id: string) => `/sockets/${id}` } as unknown as ShellsDeps['files'],
     platform: tp.platform,
     serverEnv: {},
     coreSoft: null,
     interop: () => null,
     refreshInterop: async () => {},
+    sessionHint: options.sessionHint ?? (() => true),
     build: 'test-build',
     log: () => {},
     stopping: () => options.stopping ?? false,
@@ -122,6 +124,19 @@ function scripted(
   };
   return { shells: createShells(deps), spawned };
 }
+
+// Issue #236 (S2 7.4): `window.sessionHint` as it is when the shell opens, never before.
+test("the shell's environment has SKYDECK_WINDOW by the setting as it is when the shell opens", async (t) => {
+  let hint = true;
+  const { shells, spawned } = scripted(t, [terminal()], { sessionHint: () => hint });
+  await shells.open(TERM, { cols: 80, rows: 24 });
+  hint = false;
+  await shells.open(TERM, { cols: 80, rows: 24 });
+  assert.deepEqual(
+    spawned.map((spec) => spec.env['SKYDECK_WINDOW']),
+    ['1', 'quiet'],
+  );
+});
 
 describe('the refusals (S2 7.10): each with its words, and nothing spawned', () => {
   const ended = { code: 0, signal: null, atNs: '1', notStarted: null };
@@ -234,6 +249,7 @@ async function opening(t: Parameters<typeof registrySandbox>[0]): Promise<Openin
       coreSoft: null,
       interop: () => null,
       refreshInterop: async () => {},
+      sessionHint: () => true,
       build: 'test-build',
       log: () => {},
       stopping: () => false,

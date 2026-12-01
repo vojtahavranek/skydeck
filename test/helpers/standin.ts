@@ -37,6 +37,7 @@ export type StandinRecord = RecordBase &
           PWD: string | null;
           WSL_INTEROP: string | null;
           FORCE_HYPERLINK: string | null;
+          SKYDECK_WINDOW: string | null;
         };
         /** The soft "Max core file size" of /proc/self/limits as written there ("0", "unlimited"). */
         coreSoft: string | null;

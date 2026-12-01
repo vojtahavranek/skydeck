@@ -312,6 +312,7 @@ describe('keeper: the process', { concurrency: true }, () => {
       PWD: dir,
       WSL_INTEROP: '/run/WSL/7_interop',
       FORCE_HYPERLINK: '1',
+      SKYDECK_WINDOW: null,
     });
     assert.deepEqual(start.argv.slice(-2), ['--model', 'opus']);
     assert.equal(start.cols, 80);

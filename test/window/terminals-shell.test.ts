@@ -435,6 +435,7 @@ describe('registry: what a shell that is refused or gone leaves behind', () => {
         coreSoft: null,
         interop: () => null,
         refreshInterop: async () => {},
+        sessionHint: () => true,
         build: 'test-build',
         log: () => {},
         stopping: () => false,

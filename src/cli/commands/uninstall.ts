@@ -340,8 +340,9 @@ function undo(ctx: Context, places: Places, recorded: Recorded): void {
 
 /**
  * Design 8: when the file is still exactly what install wrote (its hash) and the recorded backup
- * still exists, the state before install comes back: the backup, or no file at all for `none`. In
- * every other case exactly the entries install wrote are removed (removeHookEntries), and
+ * still exists and holds nothing of skydeck's (holdsNoEntry), the state before install comes back:
+ * the backup, or no file at all for `none`. In every other case exactly the entries install wrote,
+ * now or before, are removed (removeHookEntries), and
  * everything else stays. That goes through parsing and writing the file in skydeck's formatting:
  * when this changes more than the entries, the file as it is now is kept first in a new backup,
  * named like install's, and uninstall says where (ruled by the plan owner). The backups
@@ -360,7 +361,7 @@ function restoreSettings(ctx: Context, files: Files, places: Places, recorded: R
       return;
     }
     const before = recorded.backup === null ? null : readOrFail(files, recorded.backup);
-    if (recorded.backup !== null && before !== null) {
+    if (recorded.backup !== null && before !== null && holdsNoEntry(before, places.hookPath)) {
       attempt(`cannot write ${path}`, () => files.writeText(path, before));
       ctx.io.stdout(`restored ${sanitize(path)} from ${sanitize(recorded.backup)}\n`);
       return;
@@ -394,6 +395,24 @@ function restoreSettings(ctx: Context, files: Files, places: Places, recorded: R
           `the file as it was is kept in ${backup}`,
       ) + '\n',
     );
+  }
+}
+
+/**
+ * Whether a recorded backup may be restored: it holds no hook entry of skydeck's, in either form.
+ * One that holds an entry would put skydeck's entry back (an earlier install recorded such a backup
+ * when it added an entry that was missing beside the other); one that cannot be read as settings
+ * is not what install kept, so somebody changed it. Neither is restored: the entries are removed
+ * from the file as it is instead.
+ */
+function holdsNoEntry(backup: string, hookPath: string): boolean {
+  try {
+    return !removeHookEntries(backup, hookPath).changed;
+  } catch (error) {
+    if (error instanceof SkydeckError) {
+      return false;
+    }
+    throw error;
   }
 }
 

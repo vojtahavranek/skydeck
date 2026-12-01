@@ -10,6 +10,7 @@ import {
   readlinkSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
@@ -22,10 +23,12 @@ import { NS_PER_DAY } from '../../../src/platform/time.ts';
 import type { Files, RunResult } from '../../../src/platform/types.ts';
 import { capture } from '../../helpers/capture.ts';
 import {
+  OLDER_START,
   backupAtT0,
   backups,
   installStdout,
   installedTail,
+  olderInstallation,
   run,
   settingsFile,
   transcript,
@@ -966,5 +969,327 @@ describe('install: python3 that cannot be started (review 2)', () => {
       /^Window\n {2}the window \(skydeck window\) needs python3 3\.9 or newer; the commands do not$/m,
     );
     assert.ok(r.stdout.endsWith(installedTail(d.platform)), r.stdout);
+  });
+});
+
+describe('install: an entry of the older form (#236)', () => {
+  /** The backup the replacing run, an hour after T0, writes. */
+  const laterBackup = (d: TestPlatform): string =>
+    `${settingsFile(d.places)}.skydeck-backup-20261112T100000Z`;
+
+  /** An installation from before #236, and the clock an hour on. Returns the file's text. */
+  async function older(d: TestPlatform, before: string | null): Promise<string> {
+    const text = await olderInstallation(d, before);
+    d.clock.setNs(T0 + 3600n * SEC);
+    return text;
+  }
+
+  /** The two lines of the hook as it is and as it will be, the commands lined up. */
+  function replacedLines(d: TestPlatform): string {
+    const was = OLDER_START(d.places.hookPath);
+    const will = hookCommand(d.places.hookPath, 'SessionStart');
+    const width = Math.max(was.length, will.length);
+    return (
+      `    as it is       ${was.padEnd(width)}  timeout 5 s\n` +
+      `    as it will be  ${will.padEnd(width)}  timeout 5 s\n`
+    );
+  }
+
+  const WHY =
+    '  With the new entry the hook can tell a session that starts in a skydeck window terminal,\n' +
+    '  in one line of context, that skydeck doctor says why a command fails only there.\n';
+
+  const KEPT =
+    '  kept    the SessionStart hook entry as it is: a session in the window is not told about ' +
+    'skydeck doctor (skydeck install asks again)\n';
+
+  /** The file with the entry of `text` replaced: the same text but for the one command. */
+  const withNewCommand = (d: TestPlatform, text: string): string =>
+    text.replace(
+      JSON.stringify(OLDER_START(d.places.hookPath)),
+      JSON.stringify(hookCommand(d.places.hookPath, 'SessionStart')),
+    );
+
+  test('Replace it? and what it shows; y over a file with the recorded hash: replaced in place, the first backup stays recorded', async (t) => {
+    const d = testPlatform(t);
+    const text = await older(d, '{"model":"opus"}');
+
+    const r = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.prompts[0], '> Replace it? [y/N] ');
+    assert.ok(!r.prompts.some((prompt) => prompt.startsWith('> Add them?')), 'no second question');
+    assert.ok(
+      r.stderr.startsWith(
+        'Hooks\n' +
+          `  skydeck replaces its SessionStart hook entry in ${settingsFile(d.places)}\n` +
+          '  (the file is backed up first):\n' +
+          '\n' +
+          replacedLines(d) +
+          '\n' +
+          WHY +
+          '\n' +
+          '> Replace it? [y/N] \n',
+      ),
+      r.stderr,
+    );
+    // Only the command changed, where it was: the file is the old text with the new command.
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), withNewCommand(d, text));
+    assert.deepEqual(backups(d.places), [backupOf(d), laterBackup(d)]);
+    assert.equal(
+      readFileSync(laterBackup(d), 'utf8'),
+      text,
+      'the new backup holds the older entry',
+    );
+    assert.ok(
+      r.stdout.startsWith(
+        `  set     the new command of the SessionStart hook entry in ${settingsFile(d.places)}\n` +
+          `  backup  ${laterBackup(d)}\n`,
+      ),
+      r.stdout,
+    );
+    assert.deepEqual(installStdout(r.stdout).summary, [
+      'Changed',
+      `  hook entries  ${settingsFile(d.places)}`,
+      `  backup        ${laterBackup(d)}`,
+    ]);
+    assert.equal(kv(d, 'settings_backup'), backupOf(d), "the first install's backup");
+    assert.equal(kv(d, 'settings_hash'), sha256(withNewCommand(d, text)));
+
+    const again = await run(d.platform, ['install']);
+
+    assert.equal(again.code, 0, again.stderr);
+    assert.ok(
+      again.stdout.startsWith(
+        `Hooks\n  hook entries already present in ${settingsFile(d.places)}\n`,
+      ),
+      again.stdout,
+    );
+  });
+
+  test('y over a file install created: the record stays "none"', async (t) => {
+    const d = testPlatform(t);
+    const text = await older(d, null);
+
+    const r = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(backups(d.places), [laterBackup(d)]);
+    assert.equal(readFileSync(laterBackup(d), 'utf8'), text);
+    assert.equal(kv(d, 'settings_backup'), 'none');
+    assert.equal(kv(d, 'settings_hash'), sha256(withNewCommand(d, text)));
+  });
+
+  test('y over a file changed since the record: both kv keys go', async (t) => {
+    const d = testPlatform(t);
+    const text = await older(d, '{"model":"opus"}');
+    const changed = text.replace('"opus"', '"sonnet"');
+    writeFileSync(settingsFile(d.places), changed);
+
+    const r = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), withNewCommand(d, changed));
+    assert.equal(readFileSync(laterBackup(d), 'utf8'), changed);
+    assert.equal(kv(d, 'settings_backup'), null);
+    assert.equal(kv(d, 'settings_hash'), null);
+  });
+
+  test('y with no record at all: no key is written', async (t) => {
+    const d = testPlatform(t);
+    await older(d, '{"model":"opus"}');
+    withStore(d.places, (store) => {
+      store.deleteKv('settings_backup');
+      store.deleteKv('settings_hash');
+    });
+
+    const r = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(kv(d, 'settings_backup'), null);
+    assert.equal(kv(d, 'settings_hash'), null);
+  });
+
+  for (const [why, lines] of [
+    ['n', ['n']],
+    ['no input', []],
+  ] as const) {
+    test(`${why}: the file byte for byte, no backup, the kept line, and install goes on with exit 0`, async (t) => {
+      const d = testPlatform(t);
+      const text = await older(d, '{"model":"opus"}');
+      const recorded = [kv(d, 'settings_backup'), kv(d, 'settings_hash')];
+
+      const r = await run(d.platform, ['install'], { lines });
+
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(r.prompts[0], '> Replace it? [y/N] ');
+      assert.equal(readFileSync(settingsFile(d.places), 'utf8'), text);
+      assert.deepEqual(backups(d.places), [backupOf(d)]);
+      assert.ok(r.stdout.startsWith(KEPT), r.stdout);
+      assert.doesNotMatch(r.stderr, /settings not changed/);
+      assert.deepEqual(installStdout(r.stdout).summary, ['nothing was changed']);
+      assert.ok(r.stdout.endsWith(installedTail(d.platform)), r.stdout);
+      assert.deepEqual([kv(d, 'settings_backup'), kv(d, 'settings_hash')], recorded);
+    });
+  }
+
+  test('a missing SessionEnd beside it: one question, Add them?, over both parts', async (t) => {
+    const d = testPlatform(t);
+    // An older installation whose SessionEnd entry the user took out.
+    const installed = JSON.parse(await older(d, '{"model":"opus"}')) as {
+      hooks: Record<string, unknown>;
+    };
+    delete installed.hooks['SessionEnd'];
+    const text = `${JSON.stringify(installed, null, 2)}\n`;
+    writeFileSync(settingsFile(d.places), text);
+    const end = hookCommand(d.places.hookPath, 'SessionEnd');
+
+    const no = await run(d.platform, ['install'], { lines: ['n'] });
+
+    assert.equal(no.code, 1);
+    assert.deepEqual(no.prompts, ['> Add them? [y/N] ']);
+    assert.ok(
+      no.stderr.startsWith(
+        'Hooks\n' +
+          `  skydeck adds these hook entries to ${settingsFile(d.places)}\n` +
+          '  (the file is backed up first):\n' +
+          '\n' +
+          `    SessionEnd  ${end}  timeout 5 s\n` +
+          '\n' +
+          '  and replaces its SessionStart hook entry there:\n' +
+          '\n' +
+          replacedLines(d) +
+          '\n' +
+          WHY +
+          '\n' +
+          '> Add them? [y/N] \n' +
+          'settings not changed\n',
+      ),
+      no.stderr,
+    );
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), text);
+    assert.deepEqual(backups(d.places), [backupOf(d)]);
+
+    const yes = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(yes.code, 0, yes.stderr);
+    assert.deepEqual(JSON.parse(readFileSync(settingsFile(d.places), 'utf8')), {
+      model: 'opus',
+      hooks: ourHooks(d),
+    });
+    assert.ok(
+      yes.stdout.includes(
+        `  added   the hook entries to ${settingsFile(d.places)}\n` +
+          `  set     the new command of the SessionStart hook entry in ${settingsFile(d.places)}\n` +
+          `  backup  ${laterBackup(d)}\n`,
+      ),
+      yes.stdout,
+    );
+    // The hash cannot fit (an entry was taken out since the record): the record goes.
+    assert.equal(kv(d, 'settings_backup'), null);
+    assert.equal(kv(d, 'settings_hash'), null);
+  });
+
+  test('the file changed while Replace it? was open: exit 1, the change kept, nothing written or re-pointed', async (t) => {
+    const d = testPlatform(t);
+    await older(d, '{"model":"opus"}');
+    // A link install would point anew, so that a run that got past the question would show.
+    const elsewhere = join(d.sandbox.root, 'other-checkout', 'bin', 'skydeck');
+    unlinkSync(d.places.binLink);
+    symlinkSync(elsewhere, d.places.binLink);
+    const recorded = [kv(d, 'settings_backup'), kv(d, 'settings_hash')];
+    const captured = capture({ lines: ['y'] });
+    const io = {
+      ...captured.io,
+      readLine: (prompt: string) => {
+        writeFileSync(settingsFile(d.places), '{"model":"sonnet"}');
+        return captured.io.readLine(prompt);
+      },
+    };
+
+    const code = await main(['install'], { io, platform: d.platform });
+
+    assert.equal(code, 1);
+    assert.match(captured.stderr(), /settings\.json changed while the question was open/);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), '{"model":"sonnet"}');
+    assert.deepEqual(backups(d.places), [backupOf(d)]);
+    assert.equal(readlinkSync(d.places.binLink), elsewhere);
+    assert.equal(captured.stdout(), '');
+    assert.deepEqual([kv(d, 'settings_backup'), kv(d, 'settings_hash')], recorded);
+  });
+
+  test('a write that fails after the yes to Replace it?: a plain error, the new backup removed, file and record as before', async (t) => {
+    const d = testPlatform(t);
+    const text = await older(d, '{"model":"opus"}');
+    const recorded = [kv(d, 'settings_backup'), kv(d, 'settings_hash')];
+    const real = d.platform.files;
+    const files: Files = {
+      ...real,
+      writeText(path: string, content: string, mode?: number): void {
+        if (path === settingsFile(d.places)) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        real.writeText(path, content, mode);
+      },
+    };
+
+    const r = await run({ ...d.platform, files }, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 1);
+    assert.equal(r.prompts[0], '> Replace it? [y/N] ');
+    assert.match(r.stderr, /cannot write .*settings\.json \(EACCES\); it was not changed/);
+    assert.doesNotMatch(r.stderr, /internal error/);
+    assert.equal(readFileSync(settingsFile(d.places), 'utf8'), text);
+    assert.deepEqual(backups(d.places), [backupOf(d)], 'the backup of this run is gone');
+    assert.deepEqual([kv(d, 'settings_backup'), kv(d, 'settings_hash')], recorded);
+  });
+
+  test('an older entry in a file in other formatting: the rewrite line after the reason', async (t) => {
+    const d = testPlatform(t);
+    const text = `${JSON.stringify(JSON.parse(await older(d, '{"model":"opus"}')), null, 4)}\n`;
+    writeFileSync(settingsFile(d.places), text);
+
+    const r = await run(d.platform, ['install'], { lines: ['n'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(
+      r.stderr.includes(
+        `${replacedLines(d)}\n${WHY}\n` +
+          "  the rest of the file will be rewritten in skydeck's formatting; " +
+          `the file as it is now is kept in ${laterBackup(d)}\n\n> Replace it? [y/N] \n`,
+      ),
+      r.stderr,
+    );
+  });
+
+  test('an older hook with a key of its own: shown as JSON, as it is and as it will be, the key kept', async (t) => {
+    const d = testPlatform(t);
+    const hook = {
+      type: 'command',
+      command: OLDER_START(d.places.hookPath),
+      timeout: 5,
+      async: true,
+    };
+    const end = hookEntry(d.places.hookPath, 'SessionEnd');
+    writeFileSync(
+      settingsFile(d.places),
+      JSON.stringify({ hooks: { SessionStart: [{ hooks: [hook] }], SessionEnd: [end] } }),
+    );
+
+    const r = await run(d.platform, ['install'], { lines: ['y'] });
+
+    assert.equal(r.code, 0, r.stderr);
+    const after = { ...hook, command: hookCommand(d.places.hookPath, 'SessionStart') };
+    const json = (value: unknown): string =>
+      JSON.stringify(value, null, 2).replaceAll('\n', '\n      ');
+    assert.ok(
+      r.stderr.includes(
+        `    as it is\n      ${json(hook)}\n    as it will be\n      ${json(after)}\n`,
+      ),
+      r.stderr,
+    );
+    assert.deepEqual(JSON.parse(readFileSync(settingsFile(d.places), 'utf8')), {
+      hooks: { SessionStart: [{ hooks: [after] }], SessionEnd: [end] },
+    });
   });
 });

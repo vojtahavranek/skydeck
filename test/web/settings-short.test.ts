@@ -1,6 +1,7 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and ten controls in order (the fourth group,
-// Updates, is F38's; issue #184's Copy on select and the shell startup file hint in The window;
+// (src/window/settings.ts): its four groups and eleven controls in order (the fourth group,
+// Updates, is F38's; issue #184's Copy on select, the shell startup file hint and issue #236's
+// Tell sessions about skydeck doctor in The window;
 // Web addresses in replies in Links), under plain labels; every
 // key it names is a changeable one of the server's table, a choice's words name exactly the values
 // the server takes and a switch's two sides the two it takes (of a key that is true or false, the
@@ -16,7 +17,7 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, ten controls, in this order, under plain labels', () => {
+test('four groups, eleven controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
@@ -29,6 +30,7 @@ test('four groups, ten controls, in this order, under plain labels', () => {
           'Typed commands start sessions in',
           'Copy on select',
           'Shell startup file hint',
+          'Tell sessions about skydeck doctor',
         ],
       ],
       ['Updates', ['Check for updates']],
@@ -48,6 +50,7 @@ test('four groups, ten controls, in this order, under plain labels', () => {
       'terminal',
       'window.copyOnSelect',
       'window.envHint',
+      'window.sessionHint',
       'window.updateCheck',
     ],
   );
@@ -77,6 +80,7 @@ test('no label is a key name, and a hint is one short line', () => {
     // Mode (issue #204): Claude Code's own colours follow it only with its /theme at Auto.
     // Web addresses in replies: a session already running keeps how it was started.
     // Shell startup file hint: which file, and newer than what (the window's environment).
+    // Tell sessions about skydeck doctor: when (a session's start) and how (one line of context).
     [
       'Mode',
       'Colour theme',
@@ -85,6 +89,7 @@ test('no label is a key name, and a hint is one short line', () => {
       'Typed commands start sessions in',
       'Copy on select',
       'Shell startup file hint',
+      'Tell sessions about skydeck doctor',
     ],
   );
 });
@@ -135,6 +140,7 @@ test('every key is a changeable one of the server’s table, named once, its con
       ['terminal', 'choice'],
       ['window.copyOnSelect', 'switch'],
       ['window.envHint', 'switch'],
+      ['window.sessionHint', 'switch'],
       ['window.updateCheck', 'choice'],
     ],
   );
@@ -161,6 +167,10 @@ test('every key is a changeable one of the server’s table, named once, its con
   assert.ok(envHint?.control === 'switch');
   assert.deepEqual([envHint.on, envHint.off], ['on', 'off'], 'on shows the bar');
   assert.equal(envHint.hint, "A bar when one is newer than the window's environment.");
+  const sessionHint = keys.find((entry) => entry.key === 'window.sessionHint');
+  assert.ok(sessionHint?.control === 'switch');
+  assert.deepEqual([sessionHint.on, sessionHint.off], ['on', 'off'], 'on tells the session');
+  assert.equal(sessionHint.hint, 'One line of context when a session starts in the window.');
   const webAddresses = keys.find((entry) => entry.key === 'window.webAddresses');
   assert.ok(webAddresses?.control === 'choice');
   assert.deepEqual(Object.entries(webAddresses.words), [

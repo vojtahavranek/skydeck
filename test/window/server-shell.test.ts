@@ -344,9 +344,11 @@ describe('act shell through the server (issue #199, S2 7.10)', () => {
     const { env: serverEnv } = serverEnvironment(w.d.platform.env);
     assert.deepEqual(
       spec['env'],
-      shellEnvironment(serverEnv, { cwd: w.dir, interop: null }),
+      shellEnvironment(serverEnv, { cwd: w.dir, interop: null, sessionHint: true }),
       "the server's environment, cleaned",
     );
+    // Issue #236: `window.sessionHint` is "on" by default.
+    assert.equal((spec['env'] as Record<string, string>)['SKYDECK_WINDOW'], '1');
     // S2 7.4: FORCE_HYPERLINK is set for Claude Code alone (`window.webAddresses`, "links" here).
     const { FORCE_HYPERLINK: forced, ...shared } = session['env'] as Record<string, string>;
     assert.equal(forced, '1', "the session terminal's program has FORCE_HYPERLINK");
@@ -362,6 +364,21 @@ describe('act shell through the server (issue #199, S2 7.10)', () => {
       await written(w, id, `printf '%s\\n' "$PWD" "$TERM" >"$HOME/env.txt"`, 'env.txt'),
       `${w.dir}\nxterm-256color\n`,
     );
+  });
+
+  test('window.sessionHint (issue #236, S2 7.4): a shell opened after the setting is set "off" gets SKYDECK_WINDOW=quiet; the running session keeps what it got', async (t) => {
+    const w = await inWindow(t);
+    const off = await w.page.act({ kind: 'setting-set', key: 'window.sessionHint', value: 'off' });
+    assert.equal(off.ok, true, JSON.stringify(off));
+
+    const { id } = await opened(w);
+
+    const spec = w.specs.get(id);
+    assert.ok(spec !== undefined, "the shell's keeper spec");
+    assert.equal((spec['env'] as Record<string, string>)['SKYDECK_WINDOW'], 'quiet');
+    const session = w.specs.get(w.term);
+    assert.ok(session !== undefined, "the session terminal's keeper spec");
+    assert.equal((session['env'] as Record<string, string>)['SKYDECK_WINDOW'], '1');
   });
 });
 

@@ -27,6 +27,9 @@ export interface WindowTerminalDeps {
   /** S2 7.4: whether a program is started with FORCE_HYPERLINK=1 (`window.webAddresses` is
    *  "links"), asked at each start, so that a change in the settings applies to the next one. */
   hyperlinks(): boolean;
+  /** Issue #236 (S2 7.4): whether a program gets SKYDECK_WINDOW=1 (`window.sessionHint` is "on")
+   *  or `quiet`, asked at each start, so that a change in the settings applies to the next one. */
+  sessionHint(): boolean;
   build: string;
   /** F44 (S2 11.2, 7.6): called right after `registry.spawn` was called, in the same synchronous
    *  step (the registry lists the terminal, with its slot, before its first await): the server's
@@ -152,6 +155,7 @@ export function windowTerminal(
         cwd: spec.cwd,
         interop: deps.interop(),
         hyperlinks: deps.hyperlinks(),
+        sessionHint: deps.sessionHint(),
       });
       const slot = hold === undefined ? registry.nextSlot() : hold.take(id);
       // Issue #199: the held terminal's shell belongs to this one from now on, read right after

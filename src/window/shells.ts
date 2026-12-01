@@ -97,6 +97,9 @@ export interface ShellsDeps {
   interop(): string | null;
   /** Points the interop link again before a start (S2 6.4). */
   refreshInterop(): Promise<void>;
+  /** Issue #236 (S2 7.4): whether a shell gets SKYDECK_WINDOW=1 (`window.sessionHint` is "on")
+   *  or `quiet`, asked at each start. */
+  sessionHint(): boolean;
   build: string;
   log(line: string): void;
   stopping(): boolean;
@@ -212,7 +215,11 @@ export function createShells(deps: ShellsDeps): Shells {
         cwd: dir,
         file,
         argv,
-        env: shellEnvironment(deps.serverEnv, { cwd: dir, interop: deps.interop() }),
+        env: shellEnvironment(deps.serverEnv, {
+          cwd: dir,
+          interop: deps.interop(),
+          sessionHint: deps.sessionHint(),
+        }),
         startBy: String(clock.nowNs() + START_BY_NS),
         lock: null,
         coreSoft: deps.coreSoft,

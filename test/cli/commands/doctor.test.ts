@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import {
   existsSync,
   mkdirSync,
+  readFileSync,
   readdirSync,
   rmSync,
   symlinkSync,
@@ -19,7 +20,13 @@ import { hookEntry } from '../../../src/claude/settings.ts';
 import { NS_PER_DAY, NS_PER_SECOND } from '../../../src/platform/time.ts';
 import type { Files, Ns, Platform, RunResult } from '../../../src/platform/types.ts';
 import { doctorReport, reportLines } from '../../helpers/doctor.ts';
-import { claudeFolders, run, settingsFile, withStore } from '../../helpers/install.ts';
+import {
+  claudeFolders,
+  olderInstallation,
+  run,
+  settingsFile,
+  withStore,
+} from '../../helpers/install.ts';
 import type { Run } from '../../helpers/install.ts';
 import { S1, SEC, T0, fakeRunner, runResult, testPlatform } from '../../helpers/platform.ts';
 import type { FakeRunner, TestPlatform, TestPlatformOptions } from '../../helpers/platform.ts';
@@ -27,10 +34,14 @@ import { hookInput, spoolName, spoolText } from '../../helpers/spool.ts';
 
 const LIST = 'wezterm cli --no-auto-start list';
 
-/** A machine with Claude Code's folders, one hook event in the spool, and skydeck installed. */
+/**
+ * A machine with Claude Code's folders, one hook event in the spool, and skydeck installed; with
+ * `older`, as an install from before #236 left it (olderInstallation).
+ */
 async function installedMachine(
   t: Parameters<typeof testPlatform>[0],
   options: TestPlatformOptions = {},
+  older = false,
 ): Promise<TestPlatform> {
   const d = testPlatform(t, options);
   claudeFolders(d.places);
@@ -42,6 +53,10 @@ async function installedMachine(
     input: hookInput('SessionStart', S1, { source: 'startup' }),
   };
   writeFileSync(join(d.places.spoolDir, spoolName(fields, 1)), spoolText(fields));
+  if (older) {
+    await olderInstallation(d, null);
+    return d;
+  }
   const r = await run(d.platform, ['install'], { lines: ['y'] });
   assert.equal(r.code, 0, r.stderr);
   return d;
@@ -152,6 +167,74 @@ describe('doctor on a complete installation', () => {
     const r = await doctor(d);
 
     assert.ok(r.lines.includes('info     no events yet'), r.stdout);
+  });
+});
+
+describe('doctor: an entry of the older form (#236)', () => {
+  test('an older SessionStart entry counts as present: no problem, the ok line', async (t) => {
+    const d = await installedMachine(t, {}, true);
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(r.problems, []);
+    assert.ok(
+      r.lines.includes(`ok       hook entries present in ${settingsFile(d.places)}`),
+      r.stdout,
+    );
+  });
+
+  /** doctor's line for an older SessionStart entry, as the guide words it. */
+  const olderLine = (d: TestPlatform): string =>
+    `info     the SessionStart hook entry in ${settingsFile(d.places)} is of an older form: a ` +
+    'session in a window terminal is not told about skydeck doctor; run skydeck install to replace it';
+
+  test('an older SessionStart entry: the ok line, one info line with its words, exit 0, no problems', async (t) => {
+    const d = await installedMachine(t, {}, true);
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.deepEqual(
+      r.lines.filter((line) => line.includes('hook entr')),
+      [`ok       hook entries present in ${settingsFile(d.places)}`, olderLine(d)],
+    );
+    assert.ok(r.stdout.endsWith('\n\nno problems\n'), r.stdout);
+  });
+
+  test('the new form: no such line', async (t) => {
+    const d = await installedMachine(t);
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 0, r.stdout + r.stderr);
+    assert.ok(!r.lines.some((line) => line.includes('older form')), r.stdout);
+  });
+
+  test('the line does not follow window.sessionHint', async (t) => {
+    const d = await installedMachine(t, {}, true);
+    writeFileSync(d.places.configPath, '{"window":{"sessionHint":"off"}}');
+
+    const r = await doctor(d);
+
+    assert.ok(r.lines.includes(olderLine(d)), r.stdout);
+  });
+
+  test('an older SessionStart and no SessionEnd: the info line beside the one problem', async (t) => {
+    const d = await installedMachine(t, {}, true);
+    const settings = JSON.parse(readFileSync(settingsFile(d.places), 'utf8')) as {
+      hooks: Record<string, unknown>;
+    };
+    delete settings.hooks['SessionEnd'];
+    writeFileSync(settingsFile(d.places), JSON.stringify(settings));
+
+    const r = await doctor(d);
+
+    assert.equal(r.code, 1, r.stdout + r.stderr);
+    assert.deepEqual(r.problems, [
+      `problem  no SessionEnd hook entry for ${d.places.hookPath} in ${settingsFile(d.places)}; run skydeck install`,
+    ]);
+    assert.ok(r.lines.includes(olderLine(d)), r.stdout);
   });
 });
 

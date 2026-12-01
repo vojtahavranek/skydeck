@@ -36,8 +36,9 @@ section first.
    question: the global key `leftArrowOpensAgents` set to `false` in Claude Code's global config
    file, nothing else of that file changed (8; follow-up F11, design-step-2.md 7.9). Uninstall
    leaves it: it is the user's setting in Claude Code, and skydeck cannot tell who set it.
-3. **A broken skydeck never disturbs a session.** The hook is silent, fast and always exits 0. It
-   does not depend on Node.js or on the database.
+3. **A broken skydeck never disturbs a session.** The hook always exits 0, is fast and prints
+   nothing, but for one constant line of context at the start of a session in a skydeck window
+   terminal (5.1). It does not depend on Node.js or on the database.
 4. **No conversation content.** skydeck stores no prompt text and no assistant output — not in the
    database, not in logs, not in test fixtures. The one exception is the spool: a prompt passed on
    the command line is part of the recorded launch command and can sit in a private spool file
@@ -107,25 +108,46 @@ step 1: what a running session is doing comes from Claude Code's live-session fi
 The hook is `bin/skydeck-hook`, a POSIX `sh` script. It writes one small file per event into the
 spool directory and exits. Rules (principle 3):
 
-- It prints nothing to stdout or stderr. (Claude Code adds the stdout of some hooks to the
-  conversation, and exit code 2 blocks.) Its own errors go to `hook.log` in the state directory,
-  one line each: a newline inside an error message becomes a space, so every line starts with its
-  time.
+- It prints nothing to stdout or stderr, with one exception. (Claude Code adds the stdout of some
+  hooks to the conversation, and exit code 2 blocks.) At `SessionStart`, when `SKYDECK_WINDOW` is
+  exactly `1` (set by the window's server, design-step-2.md 7.4), after its spool file is written,
+  it prints exactly one line on stdout, the JSON object
+  `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<the sentence>"}}`,
+  whose text is a constant of the script: nothing from the environment, the input or a file goes
+  into it. In every other case, and on any failure, it prints nothing. The sentence is:
+
+  ```text
+  This session runs in a skydeck window terminal. Its environment is a copy taken when the window's server started. If a command works in the user's own terminal but fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`.
+  ```
+
+  Why: when a command works in the user's own terminal and fails in a session of the window, the
+  one who meets the failure is usually the agent in that session, which does not know that the
+  session's environment is a copy or that `skydeck doctor` can say more. The line comes at every
+  `SessionStart` Claude Code sends (a first start, a resume, after `/clear`, after a compaction, a
+  fork): the entry has no matcher. A session in any other terminal is told nothing.
+- Its own errors go to `hook.log` in the state directory, one line each: a newline inside an error
+  message becomes a space, so every line starts with its time. They never reach stdout or stderr.
 - It always exits 0.
 - It uses only `sh`, `date`, `cat`, `base64`, `mkdir` and `mv` (it reads `/proc` with `sh`'s
   own `read`).
 - It does no interpretation. Everything else happens at ingest (5.3).
 
-The settings entry for each event is exactly:
+The settings entries are exactly:
 
 ```json
-{ "hooks": [ { "type": "command",
-               "command": "'<hookPath>' SessionStart >/dev/null 2>&1 || true",
-               "timeout": 5 } ] }
+"SessionStart": [ { "hooks": [ { "type": "command",
+                                 "command": "'<hookPath>' SessionStart 2>/dev/null || true",
+                                 "timeout": 5 } ] } ],
+"SessionEnd":   [ { "hooks": [ { "type": "command",
+                                 "command": "'<hookPath>' SessionEnd >/dev/null 2>&1 || true",
+                                 "timeout": 5 } ] } ]
 ```
 
-with the event name as the argument, where `<hookPath>` is
-`<dataDir>/skydeck-hook`, a symlink that `install` points at the checkout's `bin/skydeck-hook`.
+where `<hookPath>` is `<dataDir>/skydeck-hook`, a symlink that `install` points at the checkout's
+`bin/skydeck-hook`. The `SessionStart` command lets the hook's stdout through (the one line above)
+and drops its stderr; neither command can fail. An entry whose command is
+`'<hookPath>' SessionStart >/dev/null 2>&1 || true` is the older form, written before the hook
+could speak: it is still skydeck's own entry (8), and it drops the line.
 
 ### 5.2 The spool file
 
@@ -1048,29 +1070,43 @@ could not be resumed; see above`).
   number that does not come back as written once it is a double, such as `12345678901234567890`,
   `0.1000000000000000055511151231257827` or `1e999`; `1.50` becoming `1.5` is formatting, not loss;
   the one case where content and not formatting changes) it names the place, as a path such as
-  `env.TOKEN_ID` or `a.b[1]`. Neither refuses; (4) runs ingest, reconcile and the
-  first transcript scan; (5) makes the first-run offer (7.1), once: a later install does not offer
-  it again, whatever the answer was; (6) last, after every step before it has succeeded, offers
-  to turn off Claude Code's ← shortcut (follow-up F11, design-step-2.md 7.9), described below.
-  Running it again changes nothing. Hook entries that belong to
-  something else are never touched. Every install that changes the settings file writes a new
-  backup of it, `<settings file>.skydeck-backup-<YYYYMMDDTHHMMSSZ>` (UTC; `-2`, `-3`, … when that
-  name is taken), readable by the user only; an older backup is never touched or reused, because
-  restoring it could undo what the user changed since. An install that changes nothing writes no
-  backup. Every check that can stop install runs before it creates anything, and the question is
-  asked before anything is created too, so a refusal or a no leaves no directory, database or link
-  behind (apart from the compile cache under `~/.cache/skydeck` that every run of the launcher
-  creates, 10). First of all, before config.json is read, a system without a boot id (5.5; macOS,
-  for now) stops it with one line, exit 1: skydeck works on Linux and on Windows with WSL2 only,
-  and nothing was changed; a boot id that cannot be read for another reason stops it naming the
-  cause (follow-up F23; decided by the boot id, not by the system's name). Then: a link is created
-  or re-pointed only where there is nothing or a symbolic link;
-  a settings file that cannot be read or is not JSON stops it; so does a settings path that is a symbolic link
-  to nothing (install names the link and its target and never replaces it with a file), and a
-  missing Claude Code directory (never created for it). After the yes, install reads the settings
-  file again, also right before writing it: if it is no longer what was shown (the user or another
-  session saved it while the question was open), install stops and writes nothing. A write that
-  fails is an error naming the file, and leaves no backup of its own behind.
+  `env.TOKEN_ID` or `a.b[1]`. Neither refuses. An entry of skydeck's whose command is the older form
+  (5.1, what install wrote before the start hook could print its line of context) is replaced in
+  place: only its `command` changes, where it is (its group, its place, a timeout the user set all
+  stay; of two such entries the first); one beside an entry of the current form is left as it is.
+  When only such an entry is to change, install shows it as it is and as it will be, says why, and
+  asks `Replace it? [y/N]`; a no, or no answer, keeps the file as it is, says in one `kept` line
+  that a session in the window is then not told about `skydeck doctor`, and install goes on and
+  succeeds. When an entry is missing as well, the one question is `Add them? [y/N]` over everything
+  shown, and its no ends the install. What is recorded after the write: a fresh install (the file
+  held no entry of skydeck's, or there was none) records its new backup (or `none`) and the hash;
+  any other write keeps the recorded backup and records the new hash when the file it read still had
+  the recorded hash, and otherwise deletes both, so that uninstall removes the entries from the file
+  as it is; (4) runs ingest, reconcile and the first transcript scan; (5) makes the first-run offer
+  (7.1), once: a later install does not offer it again, whatever the answer was; (6) last, after
+  every step before it has succeeded, offers to turn off Claude Code's ← shortcut (follow-up F11,
+  design-step-2.md 7.9), described below. Running it again changes nothing (an entry of the older
+  form is asked about each time, until a yes replaces it). Hook entries that belong to something
+  else are never touched. Every install that changes the settings file writes a new backup of it,
+  `<settings file>.skydeck-backup-<YYYYMMDDTHHMMSSZ>` (UTC; `-2`, `-3`, … when that name is taken),
+  readable by the user only; an older backup is never touched or reused, because restoring it could
+  undo what the user changed since, but the recorded backup stays the recorded one when install
+  changes a file that still has the recorded hash, since then nothing changed but skydeck's own
+  entries. An install that changes nothing writes no backup. Every check that can stop install runs
+  before it creates anything, and the question is asked before anything is created too, so a refusal
+  or a no to `Add them?` leaves no directory, database or link behind (apart from the compile cache
+  under `~/.cache/skydeck` that every run of the launcher creates, 10). First of all, before
+  config.json is read, a system without a boot id (5.5; macOS, for now) stops it with one line, exit
+  1: skydeck works on Linux and on Windows with WSL2 only, and nothing was changed; a boot id that
+  cannot be read for another reason stops it naming the cause (follow-up F23; decided by the boot
+  id, not by the system's name). Then: a link is created or re-pointed only where there is nothing
+  or a symbolic link; a settings file that cannot be read or is not JSON stops it; so does a
+  settings path that is a symbolic link to nothing (install names the link and its target and never
+  replaces it with a file), and a missing Claude Code directory (never created for it). After the
+  yes, install reads the settings file again, also right before writing it: if it is no longer what
+  was shown (the user or another session saved it while the question was open), install stops and
+  writes nothing. A write that fails is an error naming the file, and leaves no backup of its own
+  behind.
 
   What install prints comes in sections, in the order of its steps: Hooks (3), Old sessions (5,
   only when its question is asked), Window (only for the python3 line, design-step-2.md 16.1),
@@ -1085,7 +1121,8 @@ could not be resumed; see above`).
   standard input that is not a terminal) install ends the line, so that what follows starts on a
   line of its own. Under a question, results are short lines, a word lined up with the other
   results of that question and the rest: `linked <path> -> <target>` for each link made or
-  pointed anew, `added`, `backup`, `marked`, `turned off`, `note`. Before `skydeck is installed`,
+  pointed anew, `added`, `set` (the new command of an entry of the older form), `kept` (the no to
+  `Replace it?`), `backup`, `marked`, `turned off`, `note`. Before `skydeck is installed`,
   `Changed` lists every file this run changed — the database when this run created it (every run
   writes to it, which does not count), each link made or pointed anew, the settings file, the
   global config file — each followed by its backup when it had one; a run that changed none of
@@ -1129,9 +1166,11 @@ could not be resumed; see above`).
   on it. Claude Code reads the file at session start; sessions started later have the shortcut off,
   a running one keeps it, and may write its older copy back (not documented either way).
 - **`skydeck uninstall`**: restores the recorded backup only when the settings file still has the
-  recorded hash and that backup still exists (when there was no file before install, it removes
-  the file); in every other case it removes exactly the entries install wrote, that is the hook
-  objects whose whole command is what install writes for the event they sit under (a hook that
+  recorded hash, that backup still exists and it holds no hook entry of skydeck's in either form
+  (a backup that holds one, or that cannot be read as settings, is never restored; when there was
+  no file before install, it removes the file); in every other case it removes exactly the entries
+  install wrote, that is the hook objects whose whole command is what install writes, now or
+  before (5.1), for the event they sit under (a hook that
   merely names `<hookPath>`, or an entry of an install with another hook path, is not skydeck's and
   stays; install, doctor and uninstall use this one test). That path rewrites the file in
   skydeck's formatting too: when this changes more than the removed entries, it first keeps the
@@ -1160,18 +1199,20 @@ could not be resumed; see above`).
   every place would then be relative to the working directory): it names the variable and does not
   purge the installation it would find. A relative directory is never purged. A plain `uninstall`
   is not affected.
-- **`skydeck doctor`** reports and exits 1 on any problem: hook entries present and `<hookPath>`
-  resolvable; Node.js version; database writable; spool size, and the files in `spool/bad/` with
-  their ages (they are removed after seven days); age of the last event; the last lines of
-  `hook.log`; scripted runs dropped; what the last refresh skipped (a spool file, a process, a
-  transcript folder or file that could not be read); whether `<claudeHome>/sessions` and every
-  folder and file under `<claudeHome>/projects` can be read (5.6; a folder that is a file or a
-  symbolic link to nothing is a problem); Claude Code's ← shortcut, read as install reads it
-  (`ok` when off, `info` when on or unknown, never a problem: it is the user's choice); `gh`
-  present and logged in; the terminal adapter. It does not refresh and creates nothing (but the
-  copy of an older database its open migrates, 9.2, whose line it says on stderr). A check that fails unexpectedly is one problem line, not the end
-  of the report; so is a configuration file that cannot be read or a database that is missing or
-  cannot be opened, and the checks that do not need it still run.
+- **`skydeck doctor`** reports and exits 1 on any problem: hook entries present, in either form
+  (5.1), with one `info` line, never a problem and whatever `window.sessionHint` says, for a
+  `SessionStart` entry of the older form that names `skydeck install`, and `<hookPath>` resolvable;
+  Node.js version; database writable; spool size, and the files in `spool/bad/` with their ages
+  (they are removed after seven days); age of the last event; the last lines of `hook.log`; scripted
+  runs dropped; what the last refresh skipped (a spool file, a process, a transcript folder or file
+  that could not be read); whether `<claudeHome>/sessions` and every folder and file under
+  `<claudeHome>/projects` can be read (5.6; a folder that is a file or a symbolic link to nothing is
+  a problem); Claude Code's ← shortcut, read as install reads it (`ok` when off, `info` when on or
+  unknown, never a problem: it is the user's choice); `gh` present and logged in; the terminal
+  adapter. It does not refresh and creates nothing (but the copy of an older database its open
+  migrates, 9.2, whose line it says on stderr). A check that fails unexpectedly is one problem line,
+  not the end of the report; so is a configuration file that cannot be read or a database that is
+  missing or cannot be opened, and the checks that do not need it still run.
 
   Each line is `ok`, `info` or `problem` padded to 9 characters, then the text, at the start of
   its line, on stdout. The lines stand in groups, in this order, each under a heading line with a
@@ -1456,7 +1497,11 @@ module takes those as parameters, so tests pass fakes.
   and they contain no conversation text (principle 4).
 - What must be covered:
   - **Hook:** the spool file it writes; silent and exit 0 with an unwritable state directory, an
-    unreadable `/proc`, and no `CLAUDE_PID`; ten hooks at once produce ten files.
+    unreadable `/proc`, and no `CLAUDE_PID`; ten hooks at once produce ten files. The one line of
+    5.1 (issue #236): exactly that line at `SessionStart` with `SKYDECK_WINDOW` `1`, under dash and
+    bash as `sh`; nothing with no marker, `quiet` or any other value, at `SessionEnd`, with another
+    or no event, and on every failure; hostile values never change it; functions from the
+    environment give the line or nothing; a reader that is gone gives exit 0 and an empty stderr.
   - **Ingest:** each event and detail; a file read twice; a bad file; scripted runs dropped;
     links for clear, switch and fork, and the copy link of `--fork-session --resume` (F33); path
     flags made absolute.
@@ -1472,8 +1517,10 @@ module takes those as parameters, so tests pass fakes.
     and the memory stop with a fake terminal; the default set and `--all`; the preselection.
   - **Pull requests:** key normalisation, attach/detach rules, cache rules, an unreadable pull
     request, a `gh` timeout — with a fake `gh`.
-  - **Settings:** install twice changes once; uninstall with and without the recorded hash;
-    foreign hook entries survive.
+  - **Settings:** install twice changes once; an entry of the older form is replaced in place
+    after `Replace it?`, and a no goes on; what is recorded after each kind of write; uninstall
+    with and without the recorded hash, of either form, and never from a backup that holds an
+    entry of skydeck's; foreign hook entries survive.
   - **Commands:** exit codes; `ls --json` against a recorded day of events (end to end).
 - Continuous integration runs type checking, all tests and `shellcheck` on every pull request.
 
@@ -1521,6 +1568,7 @@ inspecting local files, unless marked otherwise.
 | Hook inputs carry `session_id`, `transcript_path`, `cwd`, `hook_event_name`. `SessionStart` adds `source` (`startup`, `resume`, `clear`; `compact` and `fork` per documentation) and, when a name is set, `session_title`. `SessionEnd` adds `reason` (`clear`, `resume`, `prompt_input_exit`; `other` on SIGTERM; `logout` per documentation). | observed / documentation |
 | Inside a hook, `$PPID` is a shell; `$CLAUDE_PID` is the `claude` process; `$CLAUDE_CODE_SESSION_ID` equals the input's `session_id`; `/proc/<pid>/cmdline` is the exact launch command and does not change on an in-session `/resume`. | observed |
 | Hook stdout can enter the conversation; exit code 2 blocks; `SessionEnd` hooks share a budget of about 1.5 s. | documentation |
+| A `SessionStart` hook whose stdout is one JSON object `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":…}}` and nothing else (white space aside) adds that text to the session's context. `SessionStart` fires with the sources `startup`, `resume`, `clear`, `compact` and `fork`, and an entry without a matcher matches all. A hook inherits Claude Code's environment. | documentation (hooks reference, 2026-12-01), to be confirmed by W59 |
 | `/clear` and in-session `/resume` produce an `end`/`start` pair in the same process about 0.2 s apart; compaction keeps the session id. | observed |
 | `claude --resume <id>` keeps the session id and appends to the same transcript. | observed |
 | A session name survives `/clear`, is shown in the terminal title (`✳ <name>`), and is not unique. | observed |

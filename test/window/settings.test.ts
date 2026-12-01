@@ -50,6 +50,7 @@ const CHANGEABLE = [
   'window.copyOnSelect',
   'window.webAddresses',
   'window.envHint',
+  'window.sessionHint',
 ];
 const SHOWN_ONLY = [
   'claudeCommand',
@@ -73,6 +74,7 @@ const AT_ONCE = [
   'window.copyOnSelect',
   'window.webAddresses',
   'window.envHint',
+  'window.sessionHint',
 ];
 
 /** Every key of a Config as config.json names it: `<key>`, or `<object>.<key>` one level down. */
@@ -252,6 +254,10 @@ describe('the table (G1): one row for every key of Config', () => {
     // (after Update now the server is younger than its environment).
     assert.match(SETTINGS['window.envHint'].meaning, /took its environment/);
     assert.doesNotMatch(SETTINGS['window.envHint'].meaning, /\bstart(ed)?\b/);
+    assert.deepEqual(SETTINGS['window.sessionHint'].choices, ['on', 'off']);
+    assert.equal(SETTINGS['window.sessionHint'].group, 'The window');
+    assert.equal(SETTINGS['window.sessionHint'].applies, 'now');
+    assert.match(SETTINGS['window.sessionHint'].meaning, /skydeck doctor/);
     assert.deepEqual(
       Object.keys(SETTINGS).filter((key) => SETTINGS[key as SettingKey].control === 'switch'),
       ['window.copyOnSelect'],
@@ -371,6 +377,8 @@ describe('what a page may send (G2): every refusal changes nothing', () => {
       ['window.webAddresses', false, '"window.webAddresses" must be "links" or "text"'],
       ['window.envHint', 'yes', '"window.envHint" must be "on" or "off"'],
       ['window.envHint', true, '"window.envHint" must be "on" or "off"'],
+      ['window.sessionHint', 'yes', '"window.sessionHint" must be "on" or "off"'],
+      ['window.sessionHint', true, '"window.sessionHint" must be "on" or "off"'],
       ['prRefreshMinutes', true, '"prRefreshMinutes" must be a positive integer'],
       ['groupPattern', false, '"groupPattern" must be a string'],
       [
@@ -817,6 +825,7 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.copyOnSelect': false,
       'window.webAddresses': 'text',
       'window.envHint': 'off',
+      'window.sessionHint': 'off',
     };
     assert.deepEqual(Object.keys(values), AT_ONCE);
     for (const [key, value] of Object.entries(values)) {
@@ -875,6 +884,21 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(setting(w.settings.payload(), 'window.envHint').pending, false);
     assert.equal(w.settings.reset('window.envHint').ok, true);
     assert.equal(w.d.deck.config.window.envHint, 'on');
+  });
+
+  test('window.sessionHint: "on" by default; "off" is written to the file and is in the running configuration at once, and back', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    const shown = setting(w.settings.payload(), 'window.sessionHint');
+    assert.deepEqual(
+      [shown.value, shown.inFile, shown.control, shown.choices],
+      ['on', false, 'choice', ['on', 'off']],
+    );
+    assert.equal(w.settings.set('window.sessionHint', 'off').ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { sessionHint: 'off' } });
+    assert.equal(w.d.deck.config.window.sessionHint, 'off');
+    assert.equal(setting(w.settings.payload(), 'window.sessionHint').pending, false);
+    assert.equal(w.settings.reset('window.sessionHint').ok, true);
+    assert.equal(w.d.deck.config.window.sessionHint, 'on');
   });
 
   test('window.updateCheck: the four values, "hourly" by default; each is saved to the file and applies at once', (t) => {

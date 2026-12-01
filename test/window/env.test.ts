@@ -7,7 +7,11 @@ import {
   programEnvironment,
   serverEnvironment,
   shellEnvironment,
+  startedByWindow,
   updaterEnvironment,
+  WINDOW_MARKER,
+  WINDOW_MARKER_QUIET,
+  WINDOW_MARKER_SPEAKING,
 } from '../../src/window/env.ts';
 
 const CWD = '/home/me/projects/app';
@@ -38,13 +42,16 @@ test('serverEnvironment keeps a variable whatever its name, __proto__ included',
     ['A', 'b'],
   ]);
   assert.deepEqual(
-    Object.entries(programEnvironment(env, { cwd: CWD, interop: null, hyperlinks: true })),
+    Object.entries(
+      programEnvironment(env, { cwd: CWD, interop: null, hyperlinks: true, sessionHint: true }),
+    ),
     [
       ['__proto__', 'x'],
       ['A', 'b'],
       ['TERM', 'xterm-256color'],
       ['COLORTERM', 'truecolor'],
       ['PWD', CWD],
+      ['SKYDECK_WINDOW', '1'],
       ['FORCE_HYPERLINK', '1'],
     ],
   );
@@ -203,6 +210,7 @@ test('serverEnvironment does not change its argument', () => {
     SKYDECK_CORE_SOFT: '0',
     SKYDECK_ENV_ORIGIN: '/d',
     SKYDECK_ENV_AT: '1',
+    SKYDECK_WINDOW: '1',
   });
   serverEnvironment(input);
   assert.deepEqual(input, {
@@ -211,7 +219,33 @@ test('serverEnvironment does not change its argument', () => {
     SKYDECK_CORE_SOFT: '0',
     SKYDECK_ENV_ORIGIN: '/d',
     SKYDECK_ENV_AT: '1',
+    SKYDECK_WINDOW: '1',
   });
+});
+
+// Issue #236: a server started from a shell of the window does not hand the marker on as the
+// user's own.
+test('serverEnvironment removes SKYDECK_WINDOW, whatever its value', () => {
+  for (const value of ['1', 'quiet', 'x', '']) {
+    const result = serverEnvironment({ HOME: '/h', SKYDECK_WINDOW: value });
+    assert.deepEqual(result.env, { HOME: '/h' }, JSON.stringify(value));
+  }
+});
+
+test('the marker: SKYDECK_WINDOW, 1 to speak, quiet to say nothing', () => {
+  assert.equal(WINDOW_MARKER, 'SKYDECK_WINDOW');
+  assert.equal(WINDOW_MARKER_SPEAKING, '1');
+  assert.equal(WINDOW_MARKER_QUIET, 'quiet');
+});
+
+test('startedByWindow: the marker set and not empty', () => {
+  assert.equal(startedByWindow({}), false);
+  assert.equal(startedByWindow({ SKYDECK_WINDOW: undefined }), false);
+  assert.equal(startedByWindow({ SKYDECK_WINDOW: '' }), false);
+  assert.equal(startedByWindow({ HOME: '/h' }), false);
+  for (const value of ['1', 'quiet', 'x']) {
+    assert.equal(startedByWindow({ SKYDECK_WINDOW: value }), true, value);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -259,8 +293,9 @@ function program(
   serverEnv: Record<string, string>,
   interop: string | null = null,
   hyperlinks = true,
+  sessionHint = true,
 ): Record<string, string> {
-  return programEnvironment(serverEnv, { cwd: CWD, interop, hyperlinks });
+  return programEnvironment(serverEnv, { cwd: CWD, interop, hyperlinks, sessionHint });
 }
 
 test('programEnvironment removes every terminal and multiplexer variable of S2 7.4', () => {
@@ -291,6 +326,7 @@ test("programEnvironment passes the SKYDECK_* variables the hook needs: only sky
     COLORTERM: 'truecolor',
     FORCE_HYPERLINK: '1',
     PWD: CWD,
+    SKYDECK_WINDOW: '1',
   });
 });
 
@@ -382,6 +418,7 @@ test('programEnvironment sets TERM, COLORTERM, FORCE_HYPERLINK and PWD when the 
     COLORTERM: 'truecolor',
     FORCE_HYPERLINK: '1',
     PWD: CWD,
+    SKYDECK_WINDOW: '1',
   });
 });
 
@@ -397,6 +434,7 @@ test('programEnvironment without hyperlinks (window.webAddresses "text") leaves 
     TERM: 'xterm-256color',
     COLORTERM: 'truecolor',
     PWD: CWD,
+    SKYDECK_WINDOW: '1',
   });
   assert.equal(program({ FORCE_HYPERLINK: '0' }, null, false).FORCE_HYPERLINK, '0');
   assert.equal(program({ FORCE_HYPERLINK: '1' }, null, false).FORCE_HYPERLINK, '1');
@@ -429,6 +467,7 @@ test('programEnvironment passes every other variable unchanged', () => {
     COLORTERM: 'truecolor',
     FORCE_HYPERLINK: '1',
     PWD: CWD,
+    SKYDECK_WINDOW: '1',
   });
 });
 
@@ -461,7 +500,24 @@ test("programEnvironment over serverEnvironment gives a program none of the laun
     FORCE_HYPERLINK: '1',
     PWD: CWD,
     WSL_INTEROP: LINK,
+    SKYDECK_WINDOW: '1',
   });
+});
+
+/** The server values of the marker the tests below try: none, empty, either value, another. */
+const SERVER_MARKERS: (string | undefined)[] = [undefined, '', '1', 'quiet', 'x'];
+
+test('programEnvironment sets SKYDECK_WINDOW to 1 with sessionHint, to quiet without, over any value the server environment held', () => {
+  for (const held of SERVER_MARKERS) {
+    const raw: Record<string, string> =
+      held === undefined ? { HOME: '/h' } : { HOME: '/h', SKYDECK_WINDOW: held };
+    // Through serverEnvironment, and also an environment that did not pass through it.
+    for (const server of [serverEnvironment(raw).env, raw]) {
+      assert.equal(program(server, null, true, true)['SKYDECK_WINDOW'], '1', String(held));
+      assert.equal(program(server, null, true, false)['SKYDECK_WINDOW'], 'quiet', String(held));
+      assert.equal(program(server, LINK, false, false)['SKYDECK_WINDOW'], 'quiet', String(held));
+    }
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -490,7 +546,7 @@ function everyVariable(): Record<string, string> {
 }
 
 test("shellEnvironment: TERM, COLORTERM, PWD the folder, WSL_INTEROP the link; none of Claude Code's children's, the terminal's or the launcher's", () => {
-  const shell = shellEnvironment(everyVariable(), { cwd: CWD, interop: LINK });
+  const shell = shellEnvironment(everyVariable(), { cwd: CWD, interop: LINK, sessionHint: true });
 
   assert.equal(shell['TERM'], 'xterm-256color');
   assert.equal(shell['COLORTERM'], 'truecolor');
@@ -508,11 +564,11 @@ test("shellEnvironment: TERM, COLORTERM, PWD the folder, WSL_INTEROP the link; n
   assert.equal(shell['SHELL'], '/bin/zsh', "SHELL is the server's");
 });
 
-test("shellEnvironment: a name the server's environment lacks is only one of TERM, COLORTERM, PWD, WSL_INTEROP; the server's values pass", () => {
-  const added = new Set(['TERM', 'COLORTERM', 'PWD', 'WSL_INTEROP']);
+test("shellEnvironment: a name the server's environment lacks is only one of TERM, COLORTERM, PWD, WSL_INTEROP, SKYDECK_WINDOW; the server's values pass", () => {
+  const added = new Set(['TERM', 'COLORTERM', 'PWD', 'WSL_INTEROP', 'SKYDECK_WINDOW']);
   for (const server of [everyVariable(), { HOME: '/h' }, {}, { PATH: '/p', CLAUDECODE: '1' }]) {
     for (const interop of [LINK, null]) {
-      const shell = shellEnvironment(server, { cwd: CWD, interop });
+      const shell = shellEnvironment(server, { cwd: CWD, interop, sessionHint: true });
       for (const name of Object.keys(shell)) {
         assert.ok(Object.hasOwn(server, name) || added.has(name), `${name} came from nowhere`);
         if (!added.has(name)) assert.equal(shell[name], server[name as keyof typeof server], name);
@@ -520,7 +576,24 @@ test("shellEnvironment: a name the server's environment lacks is only one of TER
     }
   }
   assert.equal(
-    shellEnvironment({ LANG: 'C', HOME: '/h' }, { cwd: CWD, interop: null })['LANG'],
+    shellEnvironment({ LANG: 'C', HOME: '/h' }, { cwd: CWD, interop: null, sessionHint: true })[
+      'LANG'
+    ],
     'C',
   );
+});
+
+test('shellEnvironment sets SKYDECK_WINDOW to 1 with sessionHint, to quiet without, over any value the server environment held', () => {
+  for (const held of SERVER_MARKERS) {
+    const raw: Record<string, string> =
+      held === undefined ? { HOME: '/h' } : { HOME: '/h', SKYDECK_WINDOW: held };
+    for (const server of [serverEnvironment(raw).env, raw]) {
+      for (const interop of [LINK, null]) {
+        const on = shellEnvironment(server, { cwd: CWD, interop, sessionHint: true });
+        const off = shellEnvironment(server, { cwd: CWD, interop, sessionHint: false });
+        assert.equal(on['SKYDECK_WINDOW'], '1', String(held));
+        assert.equal(off['SKYDECK_WINDOW'], 'quiet', String(held));
+      }
+    }
+  }
 });

@@ -298,6 +298,30 @@ describe('AT ONCE: the running server uses the new value from its next use (G4)'
     assert.equal(await startOf(S2), '1', '"links" again, without a restart');
   });
 
+  test('window.sessionHint (issue #236, S2 7.4): the next session started gets SKYDECK_WINDOW=1 while the value is "on" and quiet while it is "off"', async (t) => {
+    const d = serverSandbox(t);
+    const { a } = await twoPages(t, d);
+    d.resumable(S2);
+    const startOf = async (sessionId: string): Promise<string | null> => {
+      const result = await a.act({ kind: 'resume', sessionId, cols: 80, rows: 24 });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const start = await waitForRecord(
+        d.record,
+        (record): record is Extract<StandinRecord, { ev: 'start' }> =>
+          record.ev === 'start' && record.argv.includes(sessionId),
+        WAIT_MS,
+      );
+      return start.env.SKYDECK_WINDOW;
+    };
+    const off = await a.act({ kind: 'setting-set', key: 'window.sessionHint', value: 'off' });
+    assert.equal(off.ok, true, JSON.stringify(off));
+    assert.equal((configOf(d)['window'] as Record<string, unknown>)['sessionHint'], 'off');
+    assert.equal(await startOf(S1), 'quiet', '"off": in the window, and quiet');
+    const on = await a.act({ kind: 'setting-default', key: 'window.sessionHint' });
+    assert.equal(on.ok, true, JSON.stringify(on));
+    assert.equal(await startOf(S2), '1', '"on" again, without a restart');
+  });
+
   test('window.links: the next link goes where the new value says', async (t) => {
     const d = serverSandbox(t, { window: { links: 'edge' } });
     const rundll32: (readonly string[])[] = [];

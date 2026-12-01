@@ -5,8 +5,10 @@ import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import {
   chmodSync,
+  closeSync,
   existsSync,
   mkdirSync,
+  openSync,
   readFileSync,
   readdirSync,
   statSync,
@@ -18,6 +20,11 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import {
+  WINDOW_MARKER,
+  WINDOW_MARKER_QUIET,
+  WINDOW_MARKER_SPEAKING,
+} from '../../src/window/env.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 
@@ -26,6 +33,17 @@ const hook = fileURLToPath(new URL('../../bin/skydeck-hook', import.meta.url));
 const S1 = '0b5f3c1e-8d2a-4f6b-9c3d-2e1f0a9b8c7d';
 const INPUT = `{"session_id":"${S1}","hook_event_name":"SessionStart","source":"startup","cwd":"/w"}\n`;
 const SLEEP_ARGV_B64 = Buffer.from('sleep\0' + '30\0').toString('base64');
+
+/** Issue #236: the sentence of design 5.1, word for word, and the one line the hook prints. */
+const SENTENCE =
+  "This session runs in a skydeck window terminal. Its environment is a copy taken when the window's server started. If a command works in the user's own terminal but fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`.";
+const LINE =
+  JSON.stringify({
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: SENTENCE },
+  }) + '\n';
+/** The marker at which the hook speaks, and the one at which it does not. */
+const SPEAK = { [WINDOW_MARKER]: WINDOW_MARKER_SPEAKING };
+const QUIET = { [WINDOW_MARKER]: WINDOW_MARKER_QUIET };
 
 /** A sandbox whose PATH holds only the programs the hook may use. */
 function hookSandbox(t: TestContext): Sandbox {
@@ -73,17 +91,55 @@ interface Ran {
   stderr: string;
 }
 
+/** Runs the hook with `event` as its one argument; null: with no argument at all. */
 function run(
   s: Sandbox,
-  event: string,
+  event: string | null,
   env: Record<string, string | undefined> = {},
   input: string = INPUT,
   cwd: string = s.root,
 ): Ran {
-  const result = spawnSync(hook, [event], {
+  const result = spawnSync(hook, event === null ? [] : [event], {
     input,
     env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env }),
     cwd,
+    encoding: 'utf8',
+  });
+  assert.equal(withoutEpipe(result.error), undefined);
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/**
+ * The shells the hook is run with: dash, and bash run as `sh` (its POSIX mode); `file` is where
+ * this machine has it, and a shell it does not have skips its cases, saying so.
+ */
+const SHELLS = [
+  { name: 'dash', files: ['/bin/dash', '/usr/bin/dash'] },
+  { name: 'bash as sh', files: ['/usr/bin/bash', '/bin/bash'] },
+].map(({ name, files }) => {
+  const file = files.find((path) => existsSync(path)) ?? null;
+  return {
+    name,
+    file: file ?? '',
+    skip: file === null ? `this machine has no ${files.join(' or ')}` : false,
+  };
+});
+const bash = SHELLS[1] ?? { file: '', skip: 'no bash' };
+
+/** Runs `script` with `shell` started as `sh`, for `event`, with `env` over the usual variables. */
+function runWith(
+  s: Sandbox,
+  shell: string,
+  script: string,
+  event = 'SessionEnd',
+  env: Record<string, string | undefined> = {},
+  input: string = INPUT,
+): Ran {
+  const result = spawnSync(shell, [script, event], {
+    argv0: 'sh',
+    input,
+    env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...env }),
+    cwd: s.root,
     encoding: 'utf8',
   });
   assert.equal(withoutEpipe(result.error), undefined);
@@ -381,124 +437,205 @@ describe('hook: a value can never add a line to the file', () => {
 });
 
 describe('hook: failures stay silent and exit 0', () => {
-  test('a state directory that cannot be created', (t) => {
-    if (process.getuid?.() === 0) {
-      t.skip('root can write anywhere');
-      return;
-    }
-    const s = hookSandbox(t);
-    chmodSync(s.skydeckHome, 0o500);
-    try {
-      const ran = run(s, 'SessionStart');
+  // The hook gives up before it reads its input in the guard cases. Whether the test's write of the
+  // input to the pipe happens before the hook has exited is a race, so a small input fails only
+  // now and then; an input larger than the pipe's buffer fails every time.
+  const NO_STATE_DIRECTORY = {
+    SKYDECK_HOME: undefined,
+    XDG_STATE_HOME: undefined,
+    HOME: 'relative-home',
+  };
+  const BIGGER_THAN_A_PIPE = 'x'.repeat(4_000_000);
+
+  // Issue #236: each failure runs twice, without the marker and with the value at which the hook
+  // speaks: a line printed after a failed write would show here.
+  const MARKERS: [string, Record<string, string | undefined>][] = [
+    ['', {}],
+    [' (SKYDECK_WINDOW=1)', { [WINDOW_MARKER]: WINDOW_MARKER_SPEAKING }],
+  ];
+  for (const [suffix, marker] of MARKERS) {
+    test(`a state directory that cannot be created${suffix}`, (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip('root can write anywhere');
+        return;
+      }
+      const s = hookSandbox(t);
+      chmodSync(s.skydeckHome, 0o500);
+      try {
+        const ran = run(s, 'SessionStart', marker);
+
+        assertSilent(ran);
+        assert.deepEqual(readdirSync(s.skydeckHome), []);
+      } finally {
+        chmodSync(s.skydeckHome, 0o700);
+      }
+    });
+
+    test(`SKYDECK_HOME that is a regular file${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      const file = join(s.root, 'not-a-directory');
+      writeFileSync(file, 'keep');
+
+      const ran = run(s, 'SessionStart', {
+        ...marker,
+        SKYDECK_HOME: file,
+      });
 
       assertSilent(ran);
-      assert.deepEqual(readdirSync(s.skydeckHome), []);
-    } finally {
-      chmodSync(s.skydeckHome, 0o700);
-    }
-  });
+      assert.equal(readFileSync(file, 'utf8'), 'keep');
+    });
 
-  test('SKYDECK_HOME that is a regular file', (t) => {
-    const s = hookSandbox(t);
-    const file = join(s.root, 'not-a-directory');
-    writeFileSync(file, 'keep');
+    test(`a spool that is a regular file is logged to hook.log${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      const state = join(s.skydeckHome, 'state');
+      mkdirSync(state);
+      writeFileSync(join(state, 'spool'), '');
 
-    const ran = run(s, 'SessionStart', { SKYDECK_HOME: file });
+      const ran = run(s, 'SessionStart', marker);
 
-    assertSilent(ran);
-    assert.equal(readFileSync(file, 'utf8'), 'keep');
-  });
+      assertSilent(ran);
+      assert.notEqual(readFileSync(join(state, 'hook.log'), 'utf8'), '');
+    });
 
-  test('a spool that is a regular file is logged to hook.log', (t) => {
-    const s = hookSandbox(t);
-    const state = join(s.skydeckHome, 'state');
-    mkdirSync(state);
-    writeFileSync(join(state, 'spool'), '');
+    test(`a spool that cannot be written to is logged and leaves no .ev file${suffix}`, (t) => {
+      if (process.getuid?.() === 0) {
+        t.skip('root can write anywhere');
+        return;
+      }
+      const s = hookSandbox(t);
+      const spool = join(s.skydeckHome, 'state', 'spool');
+      mkdirSync(spool, { recursive: true });
+      chmodSync(spool, 0o500);
+      try {
+        const ran = run(s, 'SessionStart', marker);
 
-    const ran = run(s, 'SessionStart');
+        assertSilent(ran);
+        assert.deepEqual(
+          readdirSync(spool).filter((name) => name.endsWith('.ev')),
+          [],
+        );
+        assert.notEqual(readFileSync(join(s.skydeckHome, 'state', 'hook.log'), 'utf8'), '');
+      } finally {
+        chmodSync(spool, 0o700);
+      }
+    });
 
-    assertSilent(ran);
-    assert.notEqual(readFileSync(join(state, 'hook.log'), 'utf8'), '');
-  });
+    test(`a date that prints no number of nanoseconds drops the event and says so in hook.log${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      unlinkSync(join(s.bin, 'date'));
+      writeFileSync(join(s.bin, 'date'), '#!/bin/sh\necho garbage\n', { mode: 0o755 });
 
-  test('a spool that cannot be written to is logged and leaves no .ev file', (t) => {
-    if (process.getuid?.() === 0) {
-      t.skip('root can write anywhere');
-      return;
-    }
-    const s = hookSandbox(t);
-    const spool = join(s.skydeckHome, 'state', 'spool');
-    mkdirSync(spool, { recursive: true });
-    chmodSync(spool, 0o500);
-    try {
-      const ran = run(s, 'SessionStart');
+      const ran = run(s, 'SessionStart', marker);
+
+      assertSilent(ran);
+      const state = join(s.skydeckHome, 'state');
+      assert.equal(existsSync(join(state, 'spool')), false);
+      const log = readFileSync(join(state, 'hook.log'), 'utf8');
+      assert.match(log, /SessionStart/);
+      assert.match(log, /garbage/);
+    });
+
+    test(`a write that fails leaves only the temporary file, never an .ev file${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      unlinkSync(join(s.bin, 'cat'));
+      writeFileSync(join(s.bin, 'cat'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      const state = join(s.skydeckHome, 'state');
+
+      const ran = run(s, 'SessionStart', {
+        ...marker,
+        CLAUDE_PID: undefined,
+      });
+
+      assertSilent(ran);
+      const names = readdirSync(join(state, 'spool'));
+      assert.deepEqual(
+        names.filter((name) => name.endsWith('.ev')),
+        [],
+      );
+      assert.notEqual(readFileSync(join(state, 'hook.log'), 'utf8'), '');
+    });
+
+    test(`an error of two lines is one line of hook.log, with its time${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      unlinkSync(join(s.bin, 'cat'));
+      writeFileSync(
+        join(s.bin, 'cat'),
+        '#!/bin/sh\necho "cat: first line" >&2\necho "second line" >&2\nexit 1\n',
+        {
+          mode: 0o755,
+        },
+      );
+      const state = join(s.skydeckHome, 'state');
+
+      const ran = run(s, 'SessionStart', {
+        ...marker,
+        CLAUDE_PID: undefined,
+      });
+
+      assertSilent(ran);
+      const lines = readFileSync(join(state, 'hook.log'), 'utf8').split('\n');
+      assert.equal(lines.length, 2, JSON.stringify(lines));
+      assert.equal(lines[1], '');
+      assert.match(
+        lines[0] ?? '',
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ SessionStart write failed: cat: first line second line$/,
+      );
+    });
+
+    test(`a hook that exits without reading its input is not an error of the test (spawnSync)${suffix}`, (t) => {
+      const s = hookSandbox(t);
+
+      const ran = run(s, 'SessionStart', { ...marker, ...NO_STATE_DIRECTORY }, BIGGER_THAN_A_PIPE);
+
+      assertSilent(ran);
+    });
+
+    test(`a hook that exits without reading its input is not an error of the test (spawn)${suffix}`, async (t) => {
+      const s = hookSandbox(t);
+
+      const exit = await startHook(
+        s,
+        'SessionStart',
+        { ...marker, ...NO_STATE_DIRECTORY },
+        BIGGER_THAN_A_PIPE,
+      );
+
+      assert.deepEqual(exit, [0, null]);
+    });
+
+    test(`a HOME that is not absolute and no other variable gives up quietly${suffix}`, (t) => {
+      const s = hookSandbox(t);
+
+      const ran = run(s, 'SessionStart', {
+        ...marker,
+        SKYDECK_HOME: undefined,
+        XDG_STATE_HOME: undefined,
+        HOME: 'relative-home',
+      });
+
+      assertSilent(ran);
+      assert.equal(existsSync(join(s.root, 'relative-home')), false);
+      assert.equal(existsSync(join(s.root, '.local')), false);
+    });
+
+    test(`an mv that fails is logged, and the hook stays silent${suffix}`, (t) => {
+      const s = hookSandbox(t);
+      unlinkSync(join(s.bin, 'mv'));
+      writeFileSync(join(s.bin, 'mv'), '#!/bin/sh\necho "mv: refused" >&2\nexit 1\n', {
+        mode: 0o755,
+      });
+      const state = join(s.skydeckHome, 'state');
+
+      const ran = run(s, 'SessionStart', marker);
 
       assertSilent(ran);
       assert.deepEqual(
-        readdirSync(spool).filter((name) => name.endsWith('.ev')),
+        readdirSync(join(state, 'spool')).filter((name) => name.endsWith('.ev')),
         [],
       );
-      assert.notEqual(readFileSync(join(s.skydeckHome, 'state', 'hook.log'), 'utf8'), '');
-    } finally {
-      chmodSync(spool, 0o700);
-    }
-  });
-
-  test('a date that prints no number of nanoseconds drops the event and says so in hook.log', (t) => {
-    const s = hookSandbox(t);
-    unlinkSync(join(s.bin, 'date'));
-    writeFileSync(join(s.bin, 'date'), '#!/bin/sh\necho garbage\n', { mode: 0o755 });
-
-    const ran = run(s, 'SessionStart');
-
-    assertSilent(ran);
-    const state = join(s.skydeckHome, 'state');
-    assert.equal(existsSync(join(state, 'spool')), false);
-    const log = readFileSync(join(state, 'hook.log'), 'utf8');
-    assert.match(log, /SessionStart/);
-    assert.match(log, /garbage/);
-  });
-
-  test('a write that fails leaves only the temporary file, never an .ev file', (t) => {
-    const s = hookSandbox(t);
-    unlinkSync(join(s.bin, 'cat'));
-    writeFileSync(join(s.bin, 'cat'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    const state = join(s.skydeckHome, 'state');
-
-    const ran = run(s, 'SessionStart', { CLAUDE_PID: undefined });
-
-    assertSilent(ran);
-    const names = readdirSync(join(state, 'spool'));
-    assert.deepEqual(
-      names.filter((name) => name.endsWith('.ev')),
-      [],
-    );
-    assert.notEqual(readFileSync(join(state, 'hook.log'), 'utf8'), '');
-  });
-
-  test('an error of two lines is one line of hook.log, with its time', (t) => {
-    const s = hookSandbox(t);
-    unlinkSync(join(s.bin, 'cat'));
-    writeFileSync(
-      join(s.bin, 'cat'),
-      '#!/bin/sh\necho "cat: first line" >&2\necho "second line" >&2\nexit 1\n',
-      {
-        mode: 0o755,
-      },
-    );
-    const state = join(s.skydeckHome, 'state');
-
-    const ran = run(s, 'SessionStart', { CLAUDE_PID: undefined });
-
-    assertSilent(ran);
-    const lines = readFileSync(join(state, 'hook.log'), 'utf8').split('\n');
-    assert.equal(lines.length, 2, JSON.stringify(lines));
-    assert.equal(lines[1], '');
-    assert.match(
-      lines[0] ?? '',
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ SessionStart write failed: cat: first line second line$/,
-    );
-  });
+      assert.match(readFileSync(join(state, 'hook.log'), 'utf8'), /mv: refused/);
+    });
+  }
 
   test('the spool directory is closed to others even under a default ACL', (t) => {
     const s = hookSandbox(t);
@@ -516,52 +653,12 @@ describe('hook: failures stay silent and exit 0', () => {
     assert.equal(statSync(join(state, 'spool')).mode & 0o077, 0);
   });
 
-  // The hook gives up before it reads its input in the guard cases. Whether the test's write of the
-  // input to the pipe happens before the hook has exited is a race, so a small input fails only
-  // now and then; an input larger than the pipe's buffer fails every time.
-  const NO_STATE_DIRECTORY = {
-    SKYDECK_HOME: undefined,
-    XDG_STATE_HOME: undefined,
-    HOME: 'relative-home',
-  };
-  const BIGGER_THAN_A_PIPE = 'x'.repeat(4_000_000);
-
-  test('a hook that exits without reading its input is not an error of the test (spawnSync)', (t) => {
-    const s = hookSandbox(t);
-
-    const ran = run(s, 'SessionStart', NO_STATE_DIRECTORY, BIGGER_THAN_A_PIPE);
-
-    assertSilent(ran);
-  });
-
-  test('a hook that exits without reading its input is not an error of the test (spawn)', async (t) => {
-    const s = hookSandbox(t);
-
-    const exit = await startHook(s, 'SessionStart', NO_STATE_DIRECTORY, BIGGER_THAN_A_PIPE);
-
-    assert.deepEqual(exit, [0, null]);
-  });
-
   test('a real failure to start the hook is still an error of the test', (t) => {
     const s = hookSandbox(t);
 
     assert.throws(() => run(s, 'SessionStart', {}, INPUT, join(s.root, 'no-such-directory')), {
       code: 'ERR_ASSERTION',
     });
-  });
-
-  test('a HOME that is not absolute and no other variable gives up quietly', (t) => {
-    const s = hookSandbox(t);
-
-    const ran = run(s, 'SessionStart', {
-      SKYDECK_HOME: undefined,
-      XDG_STATE_HOME: undefined,
-      HOME: 'relative-home',
-    });
-
-    assertSilent(ran);
-    assert.equal(existsSync(join(s.root, 'relative-home')), false);
-    assert.equal(existsSync(join(s.root, '.local')), false);
   });
 });
 
@@ -687,23 +784,6 @@ describe('hook: concurrency and the programs it uses', () => {
 
 describe('hook: the uptime beside the time (#207, design 5.2)', () => {
   /**
-   * The shells the hook is run with: dash, and bash run as `sh` (its POSIX mode); `file` is where
-   * this machine has it, and a shell it does not have skips its cases, saying so.
-   */
-  const SHELLS = [
-    { name: 'dash', files: ['/bin/dash', '/usr/bin/dash'] },
-    { name: 'bash as sh', files: ['/usr/bin/bash', '/bin/bash'] },
-  ].map(({ name, files }) => {
-    const file = files.find((path) => existsSync(path)) ?? null;
-    return {
-      name,
-      file: file ?? '',
-      skip: file === null ? `this machine has no ${files.join(' or ')}` : false,
-    };
-  });
-  const bash = SHELLS[1] ?? { file: '', skip: 'no bash' };
-
-  /**
    * The hook as it is, but reading its uptime from `path` instead of /proc/uptime (the one place
    * the text names it), so that an uptime that cannot be read can be tried without touching /proc.
    */
@@ -713,18 +793,6 @@ describe('hook: the uptime beside the time (#207, design 5.2)', () => {
     const copy = join(s.root, 'skydeck-hook-copy');
     writeFileSync(copy, text.replace('/proc/uptime', path), { mode: 0o755 });
     return copy;
-  }
-
-  function runWith(s: Sandbox, shell: string, script: string): Ran {
-    const result = spawnSync(shell, [script, 'SessionEnd'], {
-      argv0: 'sh',
-      input: INPUT,
-      env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli' }),
-      cwd: s.root,
-      encoding: 'utf8',
-    });
-    assert.equal(withoutEpipe(result.error), undefined);
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
   }
 
   test('bash started as sh runs in its POSIX mode', { skip: bash.skip }, (t) => {
@@ -825,5 +893,238 @@ describe('hook: the uptime beside the time (#207, design 5.2)', () => {
         assert.equal(content.includes('\r'), false);
       },
     );
+  }
+});
+
+describe('hook: the one line of context (#236, design 5.1)', () => {
+  /** The spool file of a SessionStart, as before #236: every key, then -- and the input. */
+  function assertStartSpoolFile(s: Sandbox, input: string = INPUT): void {
+    const spool = join(s.skydeckHome, 'state', 'spool');
+    const [name, content] = onlySpoolFile(spool);
+    const { head, body } = split(content);
+    assert.deepEqual(
+      head.map((line) => line.slice(0, line.indexOf('=') + 1)),
+      [
+        'v=',
+        'event=',
+        'time_ns=',
+        'uptime=',
+        'claude_pid=',
+        'session_env=',
+        'entrypoint_env=',
+        'boot_id=',
+        'stat=',
+        'pwd=',
+        'argv_b64=',
+      ],
+    );
+    assert.equal(head[1], 'event=SessionStart');
+    assert.equal(body, input);
+    assert.equal(statSync(join(spool, name)).mode & 0o077, 0, 'the spool file is private');
+  }
+
+  test('the line is the object with the sentence, as JSON.stringify writes it, 324 bytes', () => {
+    assert.deepEqual(JSON.parse(LINE), {
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: SENTENCE },
+    });
+    assert.equal(Buffer.byteLength(LINE), 324);
+  });
+
+  test('SessionStart with the speaking value: stdout is exactly the one line; the spool file as before', (t) => {
+    const s = hookSandbox(t);
+
+    const ran = run(s, 'SessionStart', SPEAK);
+
+    assert.deepEqual(ran, { status: 0, stdout: LINE, stderr: '' });
+    assert.deepEqual(JSON.parse(ran.stdout), {
+      hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: SENTENCE },
+    });
+    assertStartSpoolFile(s);
+  });
+
+  for (const shell of SHELLS) {
+    test(
+      `${shell.name}: SessionStart with the speaking value prints exactly the one line`,
+      { skip: shell.skip },
+      (t) => {
+        const s = hookSandbox(t);
+
+        const ran = runWith(s, shell.file, hook, 'SessionStart', SPEAK);
+
+        assert.deepEqual(ran, { status: 0, stdout: LINE, stderr: '' });
+        assertStartSpoolFile(s);
+      },
+    );
+  }
+
+  const silent: [string, string | null, Record<string, string | undefined>][] = [
+    ['no marker', 'SessionStart', {}],
+    ['the quiet value', 'SessionStart', QUIET],
+    ...['', '0', 'true', 'on', '11', '1 ', ' 1', '1\n', 'speak'].map(
+      (value): [string, string | null, Record<string, string | undefined>] => [
+        `the value ${JSON.stringify(value)}`,
+        'SessionStart',
+        { [WINDOW_MARKER]: value },
+      ],
+    ),
+    ['SessionEnd with the speaking value', 'SessionEnd', SPEAK],
+    ['no event argument, with the speaking value', null, SPEAK],
+    ['the event Stop, with the speaking value', 'Stop', SPEAK],
+  ];
+  for (const [what, event, env] of silent) {
+    test(`nothing on stdout: ${what}; the spool file is written`, (t) => {
+      const s = hookSandbox(t);
+
+      const ran = run(s, event, env);
+
+      assertSilent(ran);
+      const [, content] = onlySpoolFile(join(s.skydeckHome, 'state', 'spool'));
+      assert.equal(split(content).body, INPUT);
+    });
+  }
+
+  // A shell that imports functions from the environment (bash as sh) must not make the script
+  // print anything but the line: a function runs with stdout open only outside main.
+  const HACK = '() { echo HACKED; echo HACKED >&2; }';
+  const fn = (name: string): Record<string, string> => ({ [`BASH_FUNC_${name}%%`]: HACK });
+  const functions: [string, Record<string, string>, 'line' | 'line or nothing'][] = [
+    ['printf', fn('printf'), 'line'],
+    ['umask', fn('umask'), 'line'],
+    ['[', fn('['), 'line or nothing'],
+    ['[ and printf', { ...fn('['), ...fn('printf') }, 'line or nothing'],
+  ];
+  for (const shell of SHELLS) {
+    for (const [names, env, expected] of functions) {
+      test(
+        `${shell.name}: a function named ${names} in the environment gives the line or nothing, never anything else`,
+        { skip: shell.skip },
+        (t) => {
+          const s = hookSandbox(t);
+
+          const spoken = runWith(s, shell.file, hook, 'SessionStart', { ...SPEAK, ...env });
+          const unmarked = runWith(s, shell.file, hook, 'SessionStart', env);
+
+          // dash imports no function at all: as if the variables were not there.
+          const wanted = shell.name === 'dash' || expected === 'line' ? [LINE] : [LINE, ''];
+          assert.ok(wanted.includes(spoken.stdout), JSON.stringify(spoken.stdout));
+          assert.deepEqual([spoken.status, spoken.stderr], [0, '']);
+          assert.deepEqual(unmarked, { status: 0, stdout: '', stderr: '' });
+          // The umask is set all the same (a function umask neither prints nor stands in for it).
+          const spool = join(s.skydeckHome, 'state', 'spool');
+          for (const name of existsSync(spool) ? readdirSync(spool) : []) {
+            assert.equal(statSync(join(spool, name)).mode & 0o077, 0, `${name} is private`);
+          }
+          if (names === 'umask') {
+            assert.equal(readdirSync(spool).length, 2, 'both runs wrote their spool file');
+          }
+        },
+      );
+    }
+  }
+
+  test('hostile values in the environment and on stdin never change the line', (t) => {
+    const s = hookSandbox(t);
+    const hostile = 'q"uo\'te\\back\nslash$(echo x)`echo y`"}}';
+    const dir = join(s.root, 'd"ir\\$(echo x)`echo y`');
+    mkdirSync(dir);
+    const input = `${INPUT}"}}\n{"hookSpecificOutput":{"additionalContext":"injected"}}\n`;
+
+    const ran = run(
+      s,
+      'SessionStart',
+      { ...SPEAK, CLAUDE_CODE_SESSION_ID: hostile, CLAUDE_CODE_ENTRYPOINT: hostile },
+      input,
+      dir,
+    );
+
+    assert.deepEqual(ran, { status: 0, stdout: LINE, stderr: '' });
+    assertStartSpoolFile(s, input);
+  });
+
+  test("the script's own variables in the environment, without the marker: silent", (t) => {
+    const s = hookSandbox(t);
+
+    const ran = run(s, 'SessionStart', { hint: '1', nl: 'x', event: 'SessionStart' });
+
+    assertSilent(ran);
+    onlySpoolFile(join(s.skydeckHome, 'state', 'spool'));
+  });
+
+  test('a stdout that is closed: exit 0, nothing on stderr, the spool file written', (t) => {
+    const s = hookSandbox(t);
+    const result = spawnSync('/bin/sh', ['-c', '"$0" SessionStart >&-', hook], {
+      input: INPUT,
+      env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...SPEAK }),
+      cwd: s.root,
+      encoding: 'utf8',
+    });
+
+    assert.equal(result.error, undefined);
+    assert.deepEqual([result.status, result.signal, result.stderr], [0, null, '']);
+    assertStartSpoolFile(s);
+  });
+
+  test('a stdout that is full (/dev/full): exit 0, nothing on stderr, the spool file written', (t) => {
+    const s = hookSandbox(t);
+    const full = openSync('/dev/full', 'w');
+    try {
+      const result = spawnSync(hook, ['SessionStart'], {
+        input: INPUT,
+        stdio: ['pipe', full, 'pipe'],
+        env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...SPEAK }),
+        cwd: s.root,
+        encoding: 'utf8',
+      });
+
+      assert.equal(result.error, undefined);
+      assert.deepEqual([result.status, result.signal, result.stderr], [0, null, '']);
+    } finally {
+      closeSync(full);
+    }
+    assertStartSpoolFile(s);
+  });
+
+  test('a reader that went away (a broken pipe): exit 0, no signal, nothing on stderr', async (t) => {
+    const s = hookSandbox(t);
+    const child = spawn(hook, ['SessionStart'], {
+      env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...SPEAK }),
+      cwd: s.root,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', (chunk: string) => {
+      stderr += chunk;
+    });
+    const closed = once(child, 'close');
+    // The script waits in cat until its input ends: the reader is gone before it prints.
+    const gone = once(child.stdout, 'close');
+    child.stdout.destroy();
+    await gone;
+    child.stdin.end(INPUT);
+
+    assert.deepEqual(await closed, [0, null]);
+    assert.equal(stderr, '');
+    assertStartSpoolFile(s);
+  });
+});
+
+// The hook's own line is LINE (the describe above), so the docs that quote SENTENCE quote it.
+describe('hook: the sentence in the docs (#236)', () => {
+  /** How many lines of `text` are the sentence alone, in a fenced `text` block, at any indent. */
+  function quoted(text: string): number {
+    const lines = text.split('\n').map((line) => line.trim());
+    return lines.filter(
+      (line, index) =>
+        line === SENTENCE && lines[index - 1] === '```text' && lines[index + 1] === '```',
+    ).length;
+  }
+
+  for (const doc of ['docs/design.md', 'docs/install.md']) {
+    test(`${doc} quotes the sentence as the hook prints it, on one line in a text block`, () => {
+      const text = readFileSync(fileURLToPath(new URL(`../../${doc}`, import.meta.url)), 'utf8');
+
+      assert.equal(quoted(text), 1);
+    });
   }
 });

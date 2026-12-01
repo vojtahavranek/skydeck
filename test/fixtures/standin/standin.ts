@@ -641,6 +641,7 @@ async function main(): Promise<void> {
       PWD: process.env['PWD'] ?? null,
       WSL_INTEROP: process.env['WSL_INTEROP'] ?? null,
       FORCE_HYPERLINK: process.env['FORCE_HYPERLINK'] ?? null,
+      SKYDECK_WINDOW: process.env['SKYDECK_WINDOW'] ?? null,
     },
     coreSoft: coreSoft(),
     ...size(),

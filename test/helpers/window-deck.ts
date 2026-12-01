@@ -106,6 +106,7 @@ export async function windowDeck(
         coreSoft: server.coreSoft,
         interop: () => null,
         hyperlinks: () => opened.config.window.webAddresses === 'links',
+        sessionHint: () => opened.config.window.sessionHint === 'on',
         build: 'test-build',
         ...more.over,
       },

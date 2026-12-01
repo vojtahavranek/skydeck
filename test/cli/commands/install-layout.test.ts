@@ -69,8 +69,8 @@ describe('install: the whole output, in the order a terminal shows it', () => {
     const settings = settingsFile(d.places);
     const global = d.places.claudeGlobalConfig;
     const bin = join(d.platform.appRoot, 'bin');
-    const start = hookCommand(d.places.hookPath, 'SessionStart');
-    const end = hookCommand(d.places.hookPath, 'SessionEnd').padEnd(start.length);
+    const end = hookCommand(d.places.hookPath, 'SessionEnd');
+    const start = hookCommand(d.places.hookPath, 'SessionStart').padEnd(end.length);
 
     // Standard input that is not a terminal: no answer is echoed, so each question's line is closed.
     const r = await inOrder(withPython(d), { lines: ['y', 'y', 'y'] });
