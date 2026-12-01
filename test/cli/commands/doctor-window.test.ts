@@ -2039,11 +2039,13 @@ describe('doctor inside the window: a fresh shell (#235)', () => {
     );
   });
 
-  test('one that never ends: the "did not finish within 10 s" line, the sleep it waited on gone, no comparison, doctor ends in time', async (t) => {
+  test('one that prints its environment and then never ends: the "did not finish within 10 s" line, the sleep it waited on gone, no comparison, doctor ends in time', async (t) => {
     const { m, shell } = insideWindow(t);
     const pidFile = join(m.s.root, 'sleep.pid');
+    // The dump is printed before the hang: a shell stopped at its limit is not compared anyway.
     const hanging = loginShellStandin(m.s, 'zsh', {
-      before: `sleep 60 & echo $! > '${pidFile}'; export FROM_STARTUP=1; wait`,
+      before: `sleep 60 & echo $! > '${pidFile}'; export FROM_STARTUP=1`,
+      after: 'wait',
     });
     assert.notEqual(hanging.path, shell.path);
     await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m) });
@@ -2072,19 +2074,25 @@ describe('doctor inside the window: a fresh shell (#235)', () => {
     await untilGone(pid, start);
   });
 
-  test('one that fails (exit 3) and one that prints nothing: their lines, no comparison', async (t) => {
-    const cases: [string, string][] = [
+  test('one that fails (exit 3, before or after printing), one a signal ends, and one that prints nothing: their lines, no comparison', async (t) => {
+    const halfway = 'so the environment was not compared: a shell startup file may stop halfway;';
+    const cases: [{ before: string; after?: string }, string][] = [
+      [{ before: 'export FROM_STARTUP=1; exit 3' }, `ended with a failure (exit 3), ${halfway}`],
       [
-        'export FROM_STARTUP=1; exit 3',
-        'ended with a failure (exit 3), so the environment was not compared: a shell startup file may stop halfway;',
+        { before: 'export FROM_STARTUP=1', after: 'exit 3' },
+        `ended with a failure (exit 3), ${halfway}`,
       ],
       [
-        'export FROM_STARTUP=1; exit 0',
+        { before: 'export FROM_STARTUP=1; kill -9 $$' },
+        `ended with a failure (ended by a signal), ${halfway}`,
+      ],
+      [
+        { before: 'export FROM_STARTUP=1; exit 0' },
         'printed no environment, so the environment was not compared: a shell startup file may stop halfway or hand over to another shell;',
       ],
     ];
-    for (const [before, words] of cases) {
-      const { m, shell } = insideWindow(t, { before });
+    for (const [script, words] of cases) {
+      const { m, shell } = insideWindow(t, script);
       await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m) });
 
       const r = await doctor(m, { loginShell: shell.path });
@@ -2096,6 +2104,26 @@ describe('doctor inside the window: a fresh shell (#235)', () => {
       noLine(r, DIFFERENCE);
       assert.equal(r.problems.filter((line) => /environment|login shell/.test(line)).length, 0);
     }
+  });
+
+  test('a shell that is no file, and one without the execute bit: "could not be started", with the code', async (t) => {
+    const missing = insideWindow(t);
+    await startFakeServe(t, missing.m, { FAKE_SERVE_ENV_DIGEST: copyOf(missing.m) });
+    const gone = join(missing.m.s.root, 'login-shells', 'fish');
+    assert.equal(
+      afterServer(await doctor(missing.m, { loginShell: gone })),
+      `info     a fresh login shell (${gone}) could not be started (not found), so the environment was not compared: a shell startup file may stop halfway; ${COMPARE_A_TERMINAL}`,
+    );
+
+    const locked = insideWindow(t);
+    chmodSync(locked.shell.path, 0o644);
+    await startFakeServe(t, locked.m, { FAKE_SERVE_ENV_DIGEST: copyOf(locked.m) });
+    const r = await doctor(locked.m, { loginShell: locked.shell.path });
+    assert.equal(
+      afterServer(r),
+      `info     a fresh login shell (${locked.shell.path}) could not be started (EACCES), so the environment was not compared: a shell startup file may stop halfway; ${COMPARE_A_TERMINAL}`,
+    );
+    assert.deepEqual(locked.shell.starts(), []);
   });
 
   test('the marker AND CLAUDECODE: the fresh shell is started and its line is the comparison’s; no "from inside Claude Code" line', async (t) => {

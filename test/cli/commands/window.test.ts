@@ -1050,7 +1050,7 @@ function envAsked(r: Result): Request[] {
   return r.requests.filter((q) => q.method === 'POST' && q.path === '/env-digest');
 }
 
-/** No run of the commands, through their runner, started the account's login shell (B7). */
+/** No run of the commands, through their runner, started the account's login shell. */
 function noShellStarted(h: Harness): void {
   const shell = h.d.platform.loginShell;
   assert.ok(shell !== null, 'the sandbox names a login shell');

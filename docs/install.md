@@ -866,7 +866,8 @@ Where you run it decides what is compared:
   its startup files, for at most 10 seconds, from a small environment of its own (`HOME`, `USER`,
   `LOGNAME`, `SHELL`, `TERM`, the system's `PATH`, your language settings), with no input and
   its error output dropped; the line then starts `a fresh shell has …` and says to open a new
-  terminal and run `skydeck window --restart`. A shell that does not finish in time (it is
+  terminal and run `skydeck window --restart`. Its startup files do once more what they do in
+  every new terminal, so run it once, not in a loop. A shell that does not finish in time (it is
   stopped, with what it started), ends with a failure or prints nothing gives one line that says
   so instead (`a fresh login shell (/bin/bash) did not finish within 10 s and was stopped, so the
   environment was not compared: a shell startup file may stop halfway; …`), and another shell is
@@ -896,6 +897,10 @@ Limits:
   `printed no environment`, and the line says that a startup file may hand over to another shell;
 - a variable whose name is not a plain name (an exported bash function, a name with a dot) is not
   seen in the fresh shell;
+- a variable a startup file builds from what the terminal already gave it
+  (`export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/share}:/more"`, as some do for `XDG_DATA_DIRS` or
+  `MANPATH`) comes out otherwise in the fresh shell, which starts without the terminal's value:
+  `doctor` inside the window names it every time, and a restart does not change that;
 - in a Claude Code session outside the window nothing is compared (above);
 - a Claude Code session of the window started before this update gets that same line; a shell of
   the window opened before it compares as a terminal (it read your startup files over the copy, so

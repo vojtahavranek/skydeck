@@ -3,7 +3,7 @@
 // (loginShellStandin: a `#!/bin/sh` script in the test's sandbox named bash, zsh or fish, which
 // reads no profile), on a real test platform. Never a real shell, never a real startup file.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -171,6 +171,20 @@ describe('the fresh shell: the run (the stand-in only)', () => {
     assert.equal(start.sessionLeader, true);
     assert.deepEqual(start.env, baseEnvironment(on));
     assert.equal(start.env['HOME'], sandbox.home);
+    assert.equal(start.cwd, realpathSync(sandbox.home), 'started in the home');
+  });
+
+  test('it runs in the platform’s home folder, not where the runner would start it', async (t) => {
+    const { platform, sandbox } = realTestPlatform(t);
+    const home = join(sandbox.root, 'another-home');
+    mkdirSync(home);
+    const standin = loginShellStandin(sandbox, 'bash');
+
+    await freshShellEnvironment({ ...platform, homeDir: home, loginShell: standin.path }, 5000);
+
+    const [start] = standin.starts();
+    assert.equal(start?.cwd, realpathSync(home));
+    assert.equal(start?.env['HOME'], home);
   });
 
   test('the markers are fresh at every run', async (t) => {
@@ -179,9 +193,73 @@ describe('the fresh shell: the run (the stand-in only)', () => {
     const on = { ...platform, loginShell: standin.path };
     await freshShellEnvironment(on, 5000);
     await freshShellEnvironment(on, 5000);
-    const [one, two] = standin.starts().map((start) => start.args[3]);
-    assert.ok(one !== undefined && two !== undefined);
-    assert.notEqual(one, two);
+    const markers = standin
+      .starts()
+      .map((start) => [...(start.args[3] ?? '').matchAll(/[0-9a-f]{32}/g)].map((m) => m[0]));
+    assert.equal(markers.length, 2);
+    const [one, two] = markers;
+    assert.equal(one?.length, 2);
+    assert.equal(two?.length, 2);
+    assert.notEqual(one?.[0], two?.[0], 'the begin marker differs between runs');
+    assert.notEqual(one?.[1], two?.[1], 'the end marker differs between runs');
+  });
+
+  test('a shell that printed its environment and then fails, or then hangs past the limit: not used', async (t) => {
+    const { platform, sandbox } = realTestPlatform(t);
+    const failing = loginShellStandin(sandbox, 'bash', {
+      before: 'export FROM_STARTUP=1',
+      after: 'exit 3',
+    });
+    assert.deepEqual(await freshShellEnvironment({ ...platform, loginShell: failing.path }, 5000), {
+      kind: 'failed',
+      shell: failing.path,
+      why: 'exited',
+      detail: '3',
+    });
+    const hanging = loginShellStandin(sandbox, 'zsh', {
+      before: 'export FROM_STARTUP=1',
+      after: 'sleep 30',
+    });
+    assert.deepEqual(await freshShellEnvironment({ ...platform, loginShell: hanging.path }, 400), {
+      kind: 'failed',
+      shell: hanging.path,
+      why: 'timed-out',
+      detail: null,
+    });
+  });
+
+  test('the output cap: megabytes before the markers leave no dump; megabytes after the end still compare', async (t) => {
+    const { platform, sandbox } = realTestPlatform(t);
+    // 6 MiB of text, more than the 4 MiB of stdout kept.
+    const lots = "head -c 6291456 /dev/zero | tr '\\0' x";
+    const before = loginShellStandin(sandbox, 'bash', { before: `${lots}; export FROM_STARTUP=1` });
+    assert.deepEqual(await freshShellEnvironment({ ...platform, loginShell: before.path }, 5000), {
+      kind: 'failed',
+      shell: before.path,
+      why: 'no-environment',
+      detail: null,
+    });
+    const after = loginShellStandin(sandbox, 'zsh', {
+      before: 'export FROM_STARTUP=1',
+      after: lots,
+    });
+    assert.deepEqual(
+      compared(await freshShellEnvironment({ ...platform, loginShell: after.path }, 5000)),
+      { FROM_STARTUP: '1' },
+    );
+  });
+
+  test('a shell that cannot be executed: not-started with the error’s code, never its message', async (t) => {
+    const { platform, sandbox } = realTestPlatform(t);
+    const standin = loginShellStandin(sandbox, 'bash');
+    chmodSync(standin.path, 0o644);
+    assert.deepEqual(await freshShellEnvironment({ ...platform, loginShell: standin.path }, 5000), {
+      kind: 'failed',
+      shell: standin.path,
+      why: 'not-started',
+      detail: 'EACCES',
+    });
+    assert.deepEqual(standin.starts(), []);
   });
 
   test('a startup that exports: the variable is in the result, HOME and the base PATH’s entries are not', async (t) => {

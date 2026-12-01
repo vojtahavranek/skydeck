@@ -55,6 +55,8 @@ export interface LoginShellStart {
   /** What its descriptors 0 and 2 were (`/dev/null`, `pipe:[…]`). */
   stdin: string;
   stderr: string;
+  /** The folder it was started in. */
+  cwd: string;
   /** Its environment as it was started (`/proc/<pid>/environ`). */
   env: Record<string, string>;
   /** Whether it led its own session (setsid). */
@@ -71,7 +73,7 @@ export interface LoginShellStandin {
 /**
  * Issue #235: writes `<s.root>/login-shells/<name>` (mode 755), a `#!/bin/sh` script, so no
  * profile is read. Each start records itself (its arguments, the targets of descriptors 0 and 2,
- * its environment, whether it leads its session) under `<name>.runs/`, exits 64 unless its
+ * its folder, its environment, whether it leads its session) under `<name>.runs/`, exits 64 unless its
  * arguments are `-i -l -c <one word>`, then runs `before`, `eval "$4"`, `after`. It runs the
  * programs it names by the PATH it is given (the fresh shell's base: the system's directories).
  */
@@ -95,6 +97,7 @@ cat /proc/$$/environ > "$run.env"
 cat /proc/$$/stat > "$run.stat"
 readlink /proc/$$/fd/0 > "$run.fd0"
 readlink /proc/$$/fd/2 > "$run.fd2"
+readlink /proc/$$/cwd > "$run.cwd"
 printf '%s\\0' "$@" > "$run.args"
 [ "$#" -eq 4 ] && [ "$1" = -i ] && [ "$2" = -l ] && [ "$3" = -c ] || exit 64
 ${script.before ?? ''}
@@ -120,6 +123,7 @@ ${script.after ?? ''}
           args: fields(read('.args')),
           stdin: read('.fd0').trim(),
           stderr: read('.fd2').trim(),
+          cwd: read('.cwd').trim(),
           env: Object.fromEntries(
             fields(read('.env')).map((field) => {
               const at = field.indexOf('=');

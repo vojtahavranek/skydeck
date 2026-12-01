@@ -674,6 +674,10 @@ says so; none is compared. The limits:
 - where `/bin/sh` is dash, a variable whose name is not an identifier (an exported bash function,
   a name with a dot) is not handed on, so it is not seen in the fresh shell: a missed difference,
   never a false one;
+- a variable a startup file builds from what the terminal already gave it
+  (`X="${X:-default}:more"`, as some do for `XDG_DATA_DIRS` or `MANPATH`) comes out otherwise in
+  the fresh shell, which starts from the base without the terminal's value: `doctor` inside the
+  window names it on every run, and a restart does not change that;
 - a window shell (7.10) opened before the marker existed has none: it is a login shell that read
   the startup files over the copy, so `doctor` there compares as in a terminal and names what they
   add; a Claude Code session of the window started before the marker existed gets the "from
