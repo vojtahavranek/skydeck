@@ -36,8 +36,9 @@ section first.
    question: the global key `leftArrowOpensAgents` set to `false` in Claude Code's global config
    file, nothing else of that file changed (8; follow-up F11, design-step-2.md 7.9). Uninstall
    leaves it: it is the user's setting in Claude Code, and skydeck cannot tell who set it.
-3. **A broken skydeck never disturbs a session.** The hook is silent, fast and always exits 0. It
-   does not depend on Node.js or on the database.
+3. **A broken skydeck never disturbs a session.** The hook always exits 0, is fast and prints
+   nothing, but for one constant line of context at the start of a session in a skydeck window
+   terminal (5.1). It does not depend on Node.js or on the database.
 4. **No conversation content.** skydeck stores no prompt text and no assistant output — not in the
    database, not in logs, not in test fixtures. The one exception is the spool: a prompt passed on
    the command line is part of the recorded launch command and can sit in a private spool file
@@ -107,25 +108,46 @@ step 1: what a running session is doing comes from Claude Code's live-session fi
 The hook is `bin/skydeck-hook`, a POSIX `sh` script. It writes one small file per event into the
 spool directory and exits. Rules (principle 3):
 
-- It prints nothing to stdout or stderr. (Claude Code adds the stdout of some hooks to the
-  conversation, and exit code 2 blocks.) Its own errors go to `hook.log` in the state directory,
-  one line each: a newline inside an error message becomes a space, so every line starts with its
-  time.
+- It prints nothing to stdout or stderr, with one exception. (Claude Code adds the stdout of some
+  hooks to the conversation, and exit code 2 blocks.) At `SessionStart`, when `SKYDECK_WINDOW` is
+  exactly `1` (set by the window's server, design-step-2.md 7.4), after its spool file is written,
+  it prints exactly one line on stdout, the JSON object
+  `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<the sentence>"}}`,
+  whose text is a constant of the script: nothing from the environment, the input or a file goes
+  into it. In every other case, and on any failure, it prints nothing. The sentence is:
+
+  ```text
+  This session runs in a skydeck window terminal. Its environment is a copy taken when the window's server started. If a command works in the user's own terminal but fails here (a missing variable, certificate or PATH entry), run `skydeck doctor`.
+  ```
+
+  Why: when a command works in the user's own terminal and fails in a session of the window, the
+  one who meets the failure is usually the agent in that session, which does not know that the
+  session's environment is a copy or that `skydeck doctor` can say more. The line comes at every
+  `SessionStart` Claude Code sends (a first start, a resume, after `/clear`, after a compaction, a
+  fork): the entry has no matcher. A session in any other terminal is told nothing.
+- Its own errors go to `hook.log` in the state directory, one line each: a newline inside an error
+  message becomes a space, so every line starts with its time. They never reach stdout or stderr.
 - It always exits 0.
 - It uses only `sh`, `date`, `cat`, `base64`, `mkdir` and `mv` (it reads `/proc` with `sh`'s
   own `read`).
 - It does no interpretation. Everything else happens at ingest (5.3).
 
-The settings entry for each event is exactly:
+The settings entries are exactly:
 
 ```json
-{ "hooks": [ { "type": "command",
-               "command": "'<hookPath>' SessionStart >/dev/null 2>&1 || true",
-               "timeout": 5 } ] }
+"SessionStart": [ { "hooks": [ { "type": "command",
+                                 "command": "'<hookPath>' SessionStart 2>/dev/null || true",
+                                 "timeout": 5 } ] } ],
+"SessionEnd":   [ { "hooks": [ { "type": "command",
+                                 "command": "'<hookPath>' SessionEnd >/dev/null 2>&1 || true",
+                                 "timeout": 5 } ] } ]
 ```
 
-with the event name as the argument, where `<hookPath>` is
-`<dataDir>/skydeck-hook`, a symlink that `install` points at the checkout's `bin/skydeck-hook`.
+where `<hookPath>` is `<dataDir>/skydeck-hook`, a symlink that `install` points at the checkout's
+`bin/skydeck-hook`. The `SessionStart` command lets the hook's stdout through (the one line above)
+and drops its stderr; neither command can fail. An entry whose command is
+`'<hookPath>' SessionStart >/dev/null 2>&1 || true` is the older form, written before the hook
+could speak: it is still skydeck's own entry (8), and it drops the line.
 
 ### 5.2 The spool file
 
@@ -1521,6 +1543,7 @@ inspecting local files, unless marked otherwise.
 | Hook inputs carry `session_id`, `transcript_path`, `cwd`, `hook_event_name`. `SessionStart` adds `source` (`startup`, `resume`, `clear`; `compact` and `fork` per documentation) and, when a name is set, `session_title`. `SessionEnd` adds `reason` (`clear`, `resume`, `prompt_input_exit`; `other` on SIGTERM; `logout` per documentation). | observed / documentation |
 | Inside a hook, `$PPID` is a shell; `$CLAUDE_PID` is the `claude` process; `$CLAUDE_CODE_SESSION_ID` equals the input's `session_id`; `/proc/<pid>/cmdline` is the exact launch command and does not change on an in-session `/resume`. | observed |
 | Hook stdout can enter the conversation; exit code 2 blocks; `SessionEnd` hooks share a budget of about 1.5 s. | documentation |
+| A `SessionStart` hook whose stdout is one JSON object `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":…}}` and nothing else (white space aside) adds that text to the session's context. `SessionStart` fires with the sources `startup`, `resume`, `clear`, `compact` and `fork`, and an entry without a matcher matches all. A hook inherits Claude Code's environment. | documentation (hooks reference, 2026-12-01), to be confirmed by W59 |
 | `/clear` and in-session `/resume` produce an `end`/`start` pair in the same process about 0.2 s apart; compaction keeps the session id. | observed |
 | `claude --resume <id>` keeps the session id and appends to the same transcript. | observed |
 | A session name survives `/clear`, is shown in the terminal title (`✳ <name>`), and is not unique. | observed |
