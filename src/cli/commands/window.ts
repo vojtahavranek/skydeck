@@ -7,7 +7,9 @@
 // the window open too (plan C12).
 //
 // Standard output carries the command's one result line; every other line (the restart, the
-// earlier alarm, a failure) goes to standard error with the `skydeck: ` prefix (ruled, task 25).
+// earlier alarm, a failure, and issue #235's line naming the variables this terminal has that the
+// running server's copy of the environment lacks: names only, once per server and list) goes to
+// standard error with the `skydeck: ` prefix (ruled, task 25).
 // Every line that carries foreign text — the checkout a ping names, a path from server.json or the
 // configuration (`window.edge`) — is sanitised before it is printed. No line carries a key or a
 // launch token, but the address `--print-url` is asked for.
@@ -23,6 +25,7 @@ import { controlClient } from '../../window/client.ts';
 import type { ControlClient } from '../../window/client.ts';
 import { findServer, startServe, stopServer } from '../../window/lifecycle.ts';
 import type { FoundServer } from '../../window/lifecycle.ts';
+import { startedByWindow } from '../../window/env.ts';
 import { pidLineState } from '../../window/pidline.ts';
 import type { PingAnswer } from '../../window/protocol.ts';
 import { readServerLock, resolveRuntimeDir, runtimeFiles } from '../../window/runtime.ts';
@@ -31,6 +34,7 @@ import type { ArgSpec, ParsedArgs } from '../args.ts';
 import type { Command } from '../command.ts';
 import type { Context } from '../context.ts';
 import { withDeck } from '../deck.ts';
+import { sayEnvironmentDifference } from '../env-diff.ts';
 import { EXIT } from '../exit.ts';
 import { deadline, launchWindow, POLL_MS, START_MS, windowTimes } from '../window-open.ts';
 import type { Wait, WindowTimes } from '../window-open.ts';
@@ -144,7 +148,18 @@ async function openWindow(
       refuseUnderServer(platform, deck.store);
     });
   }
-  const { ping, pagesBefore, startWait } = await serverToUse(ctx, deck, options.restart, times);
+  const { ping, pagesBefore, startWait, running } = await serverToUse(
+    ctx,
+    deck,
+    options.restart,
+    times,
+  );
+  if (running && !startedByWindow(platform.env)) {
+    // Issue #235 (S2 5.1): advisory, on standard error; it never changes the result.
+    await sayEnvironmentDifference(ctx.io, deck, ping.serverId, () =>
+      controlClient(platform.net, runtimeFiles(resolveRuntimeDir(deck, 'follow').dir).serverSock),
+    );
+  }
   try {
     return await useServer(ctx, deck, options, times, ping, pagesBefore, startWait);
   } finally {
@@ -290,20 +305,22 @@ function timeOf(ns: string): string {
  * reported (GET /status) just before its stop — 0 when none was stopped, or it did not answer, or
  * its answer had no page count that can be read (ruled, task 25). `startWait`: for a server this
  * command started, the start wait begun right before its start (the caller cancels it); else null.
+ * `running`: the server was found running, of this checkout and build (not one this command
+ * started).
  */
 async function serverToUse(
   ctx: Context,
   deck: Deck,
   restart: boolean,
   times: WindowTimes,
-): Promise<{ ping: PingAnswer; pagesBefore: number; startWait: Wait | null }> {
+): Promise<{ ping: PingAnswer; pagesBefore: number; startWait: Wait | null; running: boolean }> {
   const { platform } = deck;
   const checkout = platform.appRoot;
   const found = await findServer(deck, checkout, computeBuild(platform.files, checkout), times);
   if (!restart) {
     switch (found.kind) {
       case 'ours':
-        return { ping: found.ping, pagesBefore: 0, startWait: null };
+        return { ping: found.ping, pagesBefore: 0, startWait: null, running: true };
       case 'other-checkout':
         throw new SkydeckError(
           `the window's server runs from ${sanitize(found.ping.checkout)}; run skydeck window there, or skydeck window --restart here to replace it`,
@@ -338,7 +355,7 @@ async function serverToUse(
     startWait.cancel();
     throw new SkydeckError(sanitize(started.line));
   }
-  return { ping: started.ping, pagesBefore, startWait };
+  return { ping: started.ping, pagesBefore, startWait, running: false };
 }
 
 /**
