@@ -6,15 +6,18 @@ Follow it literally; where it is silent, do the safe thing named in part 10 (sto
 it into the status file, go on with what does not depend on it).
 
 **First: a start, or a resume?** Before any other command, run `ls .mac-port-scratch/status.md
-.git/refs/heads` (it runs no `git`). If the status file is there, or a branch named `mac-…` is
-listed (a `git branch --list 'mac-*'` says the same once part 2.1 has shown that `git` is real), you
-are RESUMING after a stop or a context loss: read parts 3 and 10, then the status file, and go on
-from where it says. Do not run part 2 again and ask no question again: the answers are in the status
-file. A changed tree is then your own unfinished task (look at it, then finish or undo it), not your
-human's work. A `mac-…` branch with no status file means that the file was lost: you are resuming
-all the same. Make it again from what the branches and the pull requests show (part 7), count the
-fact run of part 4.2 as done (never run it again), and ask your human only those questions of 2.2
-whose answers you cannot tell. Otherwise this is the first start: part 2.
+.git/refs/heads` and `grep -c refs/heads/mac- .git/packed-refs` (neither runs `git`; the second
+counts the branches git has packed into one file, and an error that there is no such file means
+none). If the status file is there, or a branch named `mac-…` is listed or counted (a `git branch
+--list 'mac-*'` says the same once part 2.1 has shown that `git` is real), you are RESUMING after a
+stop or a context loss: read parts 3 and 10, then the status file, and go on from where it says. Do
+not go through part 2 again and ask no question again: the answers are in the status file. The probe
+alone may be run again at any time (it changes nothing): do so whenever its answers are not in the
+status file. A changed tree is then your own unfinished task (look at it, then finish or undo it),
+not your human's work. A `mac-…` branch with no status file means that the file was lost: you are
+resuming all the same. Make it again from what the branches and the pull requests show (part 7),
+count the fact run of part 4.2 as done (never run it again), and ask your human only those questions
+of 2.2 whose answers you cannot tell. Otherwise this is the first start: part 2.
 
 Every file, function and constant this plan names was checked against the code of `main` at commit
 d3bb967. Names and lines drift: find each by searching for its name (your search tool, or `grep -rn
@@ -64,6 +67,9 @@ It changes nothing (part 4.1 says what it reads). Read its output, then check, a
 says so (tell your human what is missing and the command that fixes it; never run that command
 yourself):
 
+- Its first line is `=== skydeck mac probe 2 ===`. Any other number: the script in this clone is
+  not the one this plan was written with, and its lines differ from those named here: STOP and
+  ask.
 - `this is a Mac: yes`. Otherwise STOP: this plan is for a Mac.
 - `macOS:` a version. Node.js 24 needs macOS 13.5 or newer (EXPECTED, from Node.js's list of
   supported systems): older, STOP. The `node` line below shows whether it runs at all.
@@ -126,22 +132,22 @@ until part 9 or part 10 tells you to.
    plugged in with the lid open, and run `caffeinate -i` in a terminal tab of your own (Ctrl+C ends
    it), so that it does not sleep. I edit files only inside this clone. The commands the work needs
    are these families: `sh` (the probe, the fact run's script); `git` (status, diff, log, show,
-   grep, rev-parse, branch, remote, `config user.*`, fetch, add, commit, switch, merge, push to your
-   fork, and one `git clone` for the check at the end); `gh` (auth status, api, repo fork, repo
-   view, pr create, pr view, pr checks, pr comment, workflow run, run list, run view, run watch);
-   `npm` (ci, test, run), `npx playwright install chromium` (it downloads about 150 MB into
-   `~/Library/Caches/ms-playwright`), `node`; `python3`; `perl` (to bound a command's time); `ps`,
-   `sysctl`, `sw_vers`, `vm_stat`, `lsof`, `uname`, `xcode-select -p`; `mkdir`, `cp`, and `rm` only
-   inside this clone and the suite's sandboxes; `kill` only for process ids the suite left behind;
-   `grep`, `sed`, `awk`, `sort`, `head`, `tail`, `wc`, `find`, `tr`, `cat`, `dirname`, `ls`,
-   `sleep`, `date`, `env`, `whoami`, `hostname`, `scutil --get ComputerName`; `shellcheck` if you
-   have it; `claude --help`, and the one `claude -p` of question 4. Many come in these forms: with
-   `TMPDIR=/tmp` or `NODE_OPTIONS=…` in front, behind `perl -e 'alarm …; exec @ARGV or exit 127'`,
-   or as a block that starts with `facts="$(git …)"` (part 4.2): a permission rule for a family may
-   not cover such a form. How you let them run without a question each time is your choice; I never
-   change my own permissions or settings. If the session stops for any reason (a usage limit, a
-   closed lid, a restart), start Claude Code again in this clone and say 'read
-   docs/plans/mac-port.md and go on': I resume from my status file."
+   grep, rev-parse, merge-base, branch, remote, `config user.*`, fetch, add, commit, restore,
+   switch, merge, push to your fork, and one `git clone` for the check at the end); `gh` (auth
+   status, api, repo fork, repo view, pr create, pr view, pr checks, pr comment, workflow run, run
+   list, run view, run watch); `npm` (ci, test, run), `npx playwright install chromium` (it
+   downloads about 150 MB into `~/Library/Caches/ms-playwright`), `node`; `python3`; `perl` (to
+   bound a command's time); `ps`, `sysctl`, `sw_vers`, `vm_stat`, `lsof`, `uname`, `xcode-select
+   -p`; `mkdir`, `cp`, and `rm` only inside this clone and the suite's sandboxes; `kill` only for
+   process ids the suite left behind; `grep`, `sed`, `awk`, `sort`, `head`, `tail`, `wc`, `find`,
+   `tr`, `cat`, `dirname`, `ls`, `sleep`, `date`, `env`, `whoami`, `hostname`, `scutil --get
+   ComputerName`; `shellcheck` if you have it; `claude --help`, and the one `claude -p` of question
+   4. Many come in these forms: with `TMPDIR=/tmp` or `NODE_OPTIONS=…` in front, behind `perl -e
+   'alarm …; exec @ARGV or exit 127'`, or as a block that starts with `facts="$(git …)"` (part 4.2):
+   a permission rule for a family may not cover such a form. How you let them run without a question
+   each time is your choice; I never change my own permissions or settings. If the session stops for
+   any reason (a usage limit, a closed lid, a restart), start Claude Code again in this clone and
+   say 'read docs/plans/mac-port.md and go on': I resume from my status file."
 4. **The facts only your Claude Code can show** (part 4.2). Show them the `claude -p …` line of part
    4.2 as it is, and say: "May I run this once? It starts Claude Code scripted, in a throwaway
    folder inside this clone, with a throwaway hook that writes a file holding only these kinds of
@@ -168,7 +174,9 @@ fork --remote --remote-name fork`, part 7), make the branch `mac-m1`, write the 
 status file (part 7; it is never committed), and push the branch to the fork. The branch holds no
 commit of yours yet: the push only shows whether pushing works (a push that asks for a login fails
 now, not hours later when nobody is there). Ask your human to switch Actions on for the fork, and
-take the base of part 8 for the first time (part 8, "The base"). Only then the fact run of part 4.2.
+take the base of part 8 for the first time (part 8, "The base"). Write the probe's answers into the
+status file now, as forms and yes/no (part 3): they are needed from M1 task 3 on, and "Facts found
+on a Mac" gets them only with M1's first commit. Only then the fact run of part 4.2.
 
 ## 3. Hard rules
 
@@ -262,13 +270,15 @@ On the code:
   exceptions: a case (or a `describe` group) may be skipped on a Mac with its reason named; a file
   that cannot even load on a Mac may get one guard at its top that skips the whole file on a Mac
   with its reason (part 5, M1 task 1); a test whose expected text says that macOS is not supported
-  changes with that text; and a test that lists every key of `config.json` gains the new key of M2b
-  task 2, one line in each list.
+  changes with that text; and a test that lists every key of `config.json`, or builds a whole
+  configuration, gains the new key of M2b task 2: one line at each place where it holds the
+  window's keys, and nothing else (M2b task 2 names them).
 - No runtime dependency (Node.js's own modules only); Node.js 24.12 or newer; python3 3.9 or newer
-  (the developer tools' python3 is 3.9). No new dependency of any kind.
+  (the developer tools' python3 is 3.9 today). No new dependency of any kind.
 - On a Mac without Apple's developer tools, `/usr/bin/git` and `/usr/bin/python3` are stubs that
   open a window. No code of skydeck may start one of them there: not a command, not the window's
-  server, not its check for a newer skydeck (M1 task 7 builds the one guard; decision 6.9).
+  server, not its check for a newer skydeck (M1 task 7 builds the one guard; decision 6.9). One
+  start is left until M2a task 3 takes it away: the launcher's, for the window's server.
 - The words a user reads are plain, and true on the system they read them on.
 - Prose lines in the documents and comment lines in the code are at most 100 columns wide, as code
   lines are (prettier does not wrap the documents for you: `docs/` is in `.prettierignore`).
@@ -308,8 +318,24 @@ shell is asked that way: `commandText` in `src/cli/fresh-shell.ts`); the name of
 login shell as Node.js reads it (`os.userInfo().shell`, where skydeck's `loginShell` comes from);
 which variables of a fixed list of a Mac terminal's own are set (`TERM_SESSION_ID here: yes`; the
 names only); and, for a later change that this port does not make, whether a clock that never steps
-back can be read by `perl` (as the hook could) and by Node.js, and whether the two read the same
-one.
+back can be read by `perl` (as the hook could) and by Node.js, and whether the two readings agree.
+
+How to read these lines:
+
+- `/usr/bin/env -0` says `yes`, `no`, or `no env there` (which counts as no).
+- The login shell is one of `zsh bash sh fish dash ksh tcsh`, or `other`, `none` (the account
+  names no shell), `failed` or `no node`. skydeck's doctor starts only `zsh`, `bash` and `fish`.
+- A `<NAME> here: yes` says that the name is set where the probe ran: in the environment your
+  Claude Code got from the terminal it was started in. Started from the desktop app or from an
+  editor, every one of these lines says `no`, and that decides nothing about terminals.
+- The uptime lines are `perl CLOCK_MONOTONIC` and, for each of `node os.uptime()` and `node
+  process.hrtime`, its masked form and whether it `is perl's CLOCK_MONOTONIC (within 2 s)`. Other
+  answers (`not available`, `failed`, `no number in its answer`, `unknown`, `node's clocks: not
+  read: no node`) are written down as they are. A `yes` says only that the two readings agreed
+  when the probe ran: it does not say that the two are one clock. macOS documents
+  `CLOCK_MONOTONIC` as counting on while the Mac sleeps, and `CLOCK_UPTIME_RAW` as the clock that
+  stops then (KNOWN, from their manual page); a clock of Node.js that stops in sleep would still
+  agree on a Mac that has not slept since it started.
 
 Two facts it cannot ask without writing a file or starting a program it must not start; a test run
 tells them, and M1 task 1 names where: whether Apple's `python3` and `git` work through a link in a
@@ -462,8 +488,8 @@ and whether a hook's `PATH` holds `/usr/sbin` (where `sysctl` is) and `/bin`.
 | python3's `SO_PEERCRED` (EXPECTED: missing), `getpeereid`, `sysctlbyname` | the probe |
 | Whether `/usr/bin/env -0` prints the environment with a zero byte after each variable (EXPECTED: yes) | the probe: `/usr/bin/env -0: yes`; with a real login shell, part 9 step 4 |
 | The account's login shell as Node.js reads it (EXPECTED: `zsh`, read from the account and not from `$SHELL`) | the probe: `the account's login shell, as node reads it` |
-| Which variables a Mac terminal sets for its own tabs (`TERM_SESSION_ID`: KNOWN for Apple's Terminal; any other: EXPECTED) | the probe: its `<NAME> here: yes` lines, used by M2a task 5 |
-| Whether the hook (through `perl`) and Node.js can read one clock that never steps back (not known) | the probe's uptime lines; only written down: nothing in this port builds on it (6.1) |
+| Which variables a Mac terminal sets for its own tabs (`TERM_SESSION_ID`: KNOWN for Apple's Terminal; any other: EXPECTED) | the probe: its `<NAME> here: yes` lines, where it ran under a terminal (4.1); used by M2a task 5 |
+| Whether the hook (through `perl`) and Node.js can each read a clock that never steps back, and whether the readings agree at that moment (not known; a yes does not prove one clock: 4.1) | the probe's uptime lines; only written down: nothing in this port builds on it (6.1) |
 | Whether Apple's `python3` and `git` work through a link in a sandbox's `bin`, with a made-up `HOME` and a `PATH` of that one folder (EXPECTED: yes) | M1 task 1, its first two test files |
 | Whether Playwright's Chromium writes under the real `~/Library` in spite of the sandbox's `HOME` (not known) | M1 task 1, after the first page run |
 | Whether a pty keeps what its program wrote right before it ended (not known) | M2a task 1: `test/keeper/exit.test.ts` on the Mac |
@@ -546,20 +572,28 @@ chromium`, once with `"test-page/**/*.test.ts"`.
 
 Right before that first page run, make a marker (`date > .mac-port-scratch/before-page-run`); right
 after it, look whether Chromium wrote under the real home in spite of the sandbox's `HOME` (on a
-Mac a program can find its home through the account; not known for Playwright's Chromium):
+Mac a program can find its home through the account; not known for Playwright's Chromium). Look
+only at the folders such a browser would use, by their names, and at the names directly inside the
+two folders above them:
 
 ```sh
-perl -e 'alarm 60; exec @ARGV or exit 127' find "$HOME/Library/Application Support" \
-  "$HOME/Library/Caches" -maxdepth 2 -newer .mac-port-scratch/before-page-run -iname '*chrom*' \
-  2>/dev/null
+find "$HOME/Library/Application Support/Chromium" \
+  "$HOME/Library/Application Support/Google/Chrome for Testing" \
+  "$HOME/Library/Caches/Chromium" "$HOME/Library/Caches/Google/Chrome for Testing" \
+  "$HOME/Library/Caches/ms-playwright" \
+  -maxdepth 0 -newer .mac-port-scratch/before-page-run 2>/dev/null
+find "$HOME/Library/Application Support" "$HOME/Library/Caches" \
+  -maxdepth 1 -newer .mac-port-scratch/before-page-run -iname '*chrom*' 2>/dev/null
 ```
 
-It reads names only, and must print nothing. Two kinds of line do not count: your human's own
-browser (a folder named `Chrome` under `Google`, when their Chrome is open) and Playwright's store
-of browsers (under `Caches/ms-playwright`). If it prints anything else, the suite's rule that no
-test touches a real home is broken on a Mac: write the folders' names (no path of your human's)
-into the status file and the first pull request for the maintainer, tell your human at the end,
-delete nothing, and go on.
+Never search deeper than this under `~/Library`, here or anywhere: a search that opens every
+folder there reaches folders macOS guards (contacts, messages, other programs' data), and macOS
+may then put a question on your human's screen while nobody is there. Both commands read names
+only and must print nothing. One line does not count: `Caches/ms-playwright`, Playwright's own
+store of browsers, when `npx playwright install` ran after the marker. If they print anything
+else, the suite's rule that no test touches a real home is broken on a Mac: write the folders'
+names (no path of your human's) into the status file and the first pull request for the
+maintainer, tell your human at the end, delete nothing, and go on.
 
 Then sort every failing test into one of three kinds:
 
@@ -575,12 +609,12 @@ Then sort every failing test into one of three kinds:
 
 What the run will show, so that you do not take it for the product's fault: many test files name
 `/proc` (`grep -rln /proc test test-page`), but most only build made-up stat lines and pass. Every
-stand-in script of the suite runs under `/bin/sh`, which on a Mac is bash 3.2 in its POSIX mode and
-not dash (KNOWN): `echo` with backslashes and details of `printf` and `read` differ. A stand-in that
-fails for that is kind (a) when it is written in a test file, and gets a Mac path when it is a
-helper; if one of skydeck's own sh files (`bin/skydeck`, `bin/skydeck-hook`) fails for that, it is
-kind (c). A Mac's file system does not tell `A` from `a` by default (KNOWN): a case that needs two
-names that differ only so is kind (a).
+stand-in script of the suite runs under `/bin/sh`, which on a Mac is by default bash 3.2 in its
+POSIX mode and not dash (KNOWN): `echo` with backslashes and details of `printf` and `read` differ.
+A stand-in that fails for that is kind (a) when it is written in a test file, and gets a Mac path
+when it is a helper; if one of skydeck's own sh files (`bin/skydeck`, `bin/skydeck-hook`) fails for
+that, it is kind (c). A Mac's file system does not tell `A` from `a` by default (KNOWN): a case that
+needs two names that differ only so is kind (a).
 
 Rules for skips, so that they hide nothing:
 
@@ -786,32 +820,36 @@ made-up `SystemVersion.plist`; the Linux line unchanged (its existing tests in
 
 In this task too, the developer tools (decision 6.9). skydeck starts `git` and `python3` by name:
 `git` for its own version (`src/cli/version.ts`), for `skydeck update` and for the window's check
-for a newer skydeck (`src/update/git.ts`, which the window's server runs at its start and every
-hour, unasked), `python3` for doctor (`src/cli/python.ts`) and for the window's server and keepers.
-On a Mac the name leads to `/usr/bin/git` or `/usr/bin/python3` unless another one is earlier on
-`PATH`, and without Apple's developer tools those two are stubs that open an install window (part
-2.1). Build ONE guard in the platform layer, beside the Windows guard of `src/platform/real.ts` and
-judged like it, after the `PATH` lookup: on a Mac, a program that resolves to `/usr/bin/git` or
-`/usr/bin/python3` is not started while the developer tools are missing, and the run fails as it
-does for a program that is not there, so that every caller's words for a missing git or python3
-apply. Whether they are missing is asked only when one of the two paths is about to be started:
-`/usr/bin/xcode-select -p` prints the developer folder or fails, and installs nothing (KNOWN: its
-manual page; the probe rests on the same). They are missing when it fails, or when the folder it
-prints holds no `usr/bin/git` (that a Mac without them answers so is EXPECTED: your human's Mac has
-them, so only the stand-ins below show it). An answer that they are there is kept for the life of
-the process; an answer that they are missing is asked again at the next start, so that a server sees
-tools installed since. doctor names the absence: a check added to `CHECKS` in
-`src/cli/commands/doctor.ts`, in the group `Recording` after `Node.js`, which on a Mac without them
-prints one `problem` line saying that Apple's developer tools are not installed, that skydeck needs
-their `git` and `python3`, and the command `xcode-select --install`; with them, and on Linux, it
-prints nothing. The launcher's own `/usr/bin/python3` is M2a task 3's. Tests first, all on Linux:
-the guard's rule as a pure function given the resolved path, the system and the developer folder's
-answer (tools missing: refused, for both programs; tools there: started; `/opt/homebrew/bin/git`:
-started whatever the tools; on Linux `/usr/bin/git` is started as today and nothing is asked); the
-real runner with a fake Mac system, a stand-in `xcode-select` that fails and stand-ins of the two
-stubs that leave a mark when run: no mark; once the stand-in `xcode-select` answers with a folder
-that holds a `git`, the program is started, and `xcode-select` is not asked again after that;
-doctor's line on a fake Mac platform, and no line on Linux.
+for a newer skydeck (`src/update/git.ts`, which the window's server runs unasked, at its start and
+then as often as `window.updateCheck` says: every hour by default), `python3` for doctor
+(`src/cli/python.ts`) and for the window's server and keepers. On a Mac the name leads to
+`/usr/bin/git` or `/usr/bin/python3` unless another one is earlier on `PATH`, and without Apple's
+developer tools those two are stubs that open an install window (part 2.1). Build ONE guard in the
+platform layer, beside the Windows guard of `src/platform/real.ts` and judged like it, after the
+`PATH` lookup: on a Mac, a program that resolves to `/usr/bin/git` or `/usr/bin/python3` is not
+started while the developer tools are missing, and the run fails as it does for a program that is
+not there, so that every caller's words for a missing git or python3 apply. Whether they are missing
+is asked only when one of the two paths is about to be started: `/usr/bin/xcode-select -p` prints
+the developer folder or fails, and installs nothing (KNOWN: its manual page; the probe rests on the
+same). They are missing when it fails, or when the folder it prints holds no `usr/bin/git` (that a
+Mac without them answers so is EXPECTED: your human's Mac has them, so only the stand-ins below show
+it). An answer that they are there is kept for the life of the process; an answer that they are
+missing is asked again at the next start, so that a server sees tools installed since. doctor names
+the absence: a check added to `CHECKS` in `src/cli/commands/doctor.ts`, in the group `Recording`
+after `Node.js`, which on a Mac without them prints one `problem` line saying that Apple's developer
+tools are not installed, that skydeck needs their `git` and `python3`, and the command `xcode-select
+--install`; with them, and on Linux, it prints nothing. One start of a stub is left in M1: the
+launcher (`bin/skydeck`) starts the window's server through `/usr/bin/python3`, and it is M2a task 3
+that gives it its Mac path. Build no second guard in sh for it; the window is not offered on a Mac
+in M1 (task 8), and M1's pull request names this as a known limit: `skydeck window` on a Mac without
+the developer tools opens Apple's install window. Tests first, all on Linux: the guard's rule as a
+pure function given the resolved path, the system and the developer folder's answer (tools missing:
+refused, for both programs; tools there: started; `/opt/homebrew/bin/git`: started whatever the
+tools; on Linux `/usr/bin/git` is started as today and nothing is asked); the real runner with a
+fake Mac system, a stand-in `xcode-select` that fails and stand-ins of the two stubs that leave a
+mark when run: no mark; once the stand-in `xcode-select` answers with a folder that holds a `git`,
+the program is started, and `xcode-select` is not asked again after that; doctor's line on a fake
+Mac platform, and no line on Linux.
 
 Done when they pass, and each text the search found is true on a Mac or listed for M2a or M2b.
 
@@ -942,11 +980,11 @@ node is started directly, no python runs, nothing is logged) and on the Mac for 
 
 The server itself starts `python3` (for its status, `pythonOf` in `src/window/server.ts`, and for
 every keeper) and `git` (the check for a newer skydeck, `src/window/updates.ts`, at its start and
-every hour), with nobody at the keyboard. Both go through the guard of M1 task 7, so a Mac without
-the developer tools never gets the install window from a server. Test it here: a server on a fake
-Mac platform without the developer tools, with stand-ins of the two stubs that leave a mark when
-run; after its start and one check for a newer skydeck no mark is there, and the server says what
-it says for a python3 and a git that are not there. Done when all of these pass.
+then every hour by default), with nobody at the keyboard. Both go through the guard of M1 task 7, so
+a Mac without the developer tools never gets the install window from a server. Test it here: a
+server on a fake Mac platform without the developer tools, with stand-ins of the two stubs that
+leave a mark when run; after its start and one check for a newer skydeck no mark is there, and the
+server says what it says for a python3 and a git that are not there. Done when all of these pass.
 
 **Task 4: no keep-alive, no interop on a Mac** (decision 6.6). `createKeepAlive`
 (`src/window/keepalive.ts`) knows two ways today: mode `off`, and WSL; without `WSL_DISTRO_NAME` it
@@ -970,31 +1008,35 @@ used prints no line of the five, and its verdict counts none. Done when all of t
 get their environment from `programEnvironment` and `shellEnvironment` (`src/window/env.ts`), which
 share one cleaning, `cleanedEnvironment`: it drops the variables of the terminal that started the
 server (`TERMINAL_VARIABLES`, `TERMINAL_PREFIXES`). A Mac terminal sets variables of its own for
-each tab or window: `TERM_SESSION_ID` (Apple's Terminal; KNOWN), and, of the probe's fixed list,
-whichever say `here: yes` on this Mac (EXPECTED until then: `ITERM_PROFILE`, `LC_TERMINAL`,
-`LC_TERMINAL_VERSION`, `COLORFGBG`, `__CFBundleIdentifier`, `XPC_SERVICE_NAME`, `LaunchInstanceID`,
-`SECURITYSESSIONID`). Left alone, every session of the window would carry those of the tab that
-`skydeck window` was typed in; and `skydeck window` typed in another tab, and `skydeck doctor`,
-would name them as a difference between that terminal and the window's server, every time
+each tab or window: `TERM_SESSION_ID` (Apple's Terminal; KNOWN), and, of the probe's list,
+`ITERM_PROFILE`, `__CFBundleIdentifier` and `LaunchInstanceID` (EXPECTED; the probe's `here: yes`
+shows each). Left alone, every session of the window would carry those of the tab that `skydeck
+window` was typed in; and `skydeck window` typed in another tab, and `skydeck doctor`, would name
+them as a difference between that terminal and the window's server, every time
 (`sayEnvironmentDifference` in `src/cli/env-diff.ts`, `checkEnvironment` in
 `src/cli/window-checks.ts`).
 
-Add `TERM_SESSION_ID`, and each of those names that the probe showed set, to BOTH lists, for every
-system and not for a Mac alone: to `TERMINAL_VARIABLES` in `env.ts`, and to `SKIPPED_NAMES` in
-`src/window/env-compare.ts`, in its block of the names that say which terminal a process runs in.
-This is the one place where a list is the same on every system (part 3): an existing test
-(`test/window/env.test.ts`, "the skip list holds every name env.ts names, and names none it
-dropped") reads the text of `env.ts` and fails when the two lists differ, so a list of a Mac's own
-cannot be had without changing it; and on Linux and WSL no terminal sets these names, so nothing
-changes there. That test finds in `env.ts` only names written in capitals. A name with small
-letters (`__CFBundleIdentifier`, `LaunchInstanceID`) therefore goes into `TERMINAL_VARIABLES` and,
-in `env-compare.ts`, into `NO_REASON_NAMES` (which `SKIPPED_NAMES` takes in whole, and which the
-test does not look for in `env.ts`): in the other block the test would say that `env.ts` no longer
-names it. A name of the probe's list that says `no` on this Mac is not added: name it in the report
-as not seen. `GHOSTTY_*` is
-left as it is: the comparison skips it on every system already (`NO_REASON_PREFIXES`), and a
-Ghostty user on Linux has it too, so dropping it from a session's environment would change Linux:
-a question for the report.
+Add `TERM_SESSION_ID` always, whatever the probe said of it, and each of the other three that the
+probe showed set, to BOTH lists, for every system and not for a Mac alone: to `TERMINAL_VARIABLES`
+in `env.ts`, and to `SKIPPED_NAMES` in `src/window/env-compare.ts`, in its block of the names that
+say which terminal a process runs in. This is the one place where a list is the same on every
+system (part 3): an existing test (`test/window/env.test.ts`, "the skip list holds every name
+env.ts names, and names none it dropped") reads the text of `env.ts` and fails when the two lists
+differ, so a list of a Mac's own cannot be had without changing it; and on Linux and WSL no
+terminal sets these four names, so nothing changes there. That test finds in `env.ts` only names
+written in capitals. A name with small letters (`__CFBundleIdentifier`, `LaunchInstanceID`)
+therefore goes into `TERMINAL_VARIABLES` and, in `env-compare.ts`, into `NO_REASON_NAMES` (which
+`SKIPPED_NAMES` takes in whole, and which the test does not look for in `env.ts`): in the other
+block the test would say that `env.ts` no longer names it. One of the three that says `no` (the
+probe ran under another terminal program, or under none: 4.1) is not added: name it in the report
+as not seen.
+
+Four more are left exactly as they are, in both files, because they exist on Linux too, so that
+dropping them from a session's environment would change Linux: `GHOSTTY_*` (a Ghostty user there
+has it; the comparison skips it on every system already, `NO_REASON_PREFIXES`), `COLORFGBG`
+(Konsole and rxvt set it there), and `LC_TERMINAL` and `LC_TERMINAL_VERSION` (iTerm2 names them
+`LC_…` so that ssh carries them into a Linux or WSL shell). The probe says whether the last three
+are set; write that into the report, with the question whether skydeck should drop them.
 
 Tests first, as new cases in `test/window/env.test.ts`: each added name is gone from what
 `programEnvironment` and `shellEnvironment` return, and `isSkipped` says true for it; two
@@ -1035,7 +1077,9 @@ the fonts lack comes from the system's fallback. The page takes it from the welc
 xterm.js and the measuring in `web/terminal-view.js`, and as `--term-font` on the page's root
 element, set from JavaScript and NOT declared in a style sheet: `test/web/term-font.test.ts` holds
 every `--term-font` of every style sheet to the one list, and a page test holds the list of today
-as the computed font; both stay as they are. Check that each place that reads the list (the
+as the computed font; both stay as they are. That test also reads the line `const FONT = '…';` of
+`web/terminal-view.js` by its shape: leave that line as it is, and give the Mac's list a constant
+of its own beside it. Check that each place that reads the list (the
 terminal's `fontFamily`, the measuring) does so after the welcome; where one does not, set it again
 when the welcome comes. Other style rules name the Windows fonts in a `font` of their own (`grep -n
 Cascadia web/*.css` shows them); on a Mac they fall to `monospace`, which does for the short ids
@@ -1073,11 +1117,16 @@ default browser, and `doctor` and the settings screen describe the window in a M
 
 **Task 1 (first): the suite can never start a real browser or `open`.** The platform refuses Windows
 programs while `SKYDECK_TEST_NO_WINDOWS=1` (the "Windows guard" in `src/platform/real.ts`; every
-sandbox sets it). Make it refuse `/usr/bin/open` and any program whose path holds `/Applications/`
-(the system's or a home's) too, judged after the `PATH` lookup as the Windows guard judges programs
-under `/mnt/`, with a test. Every test of this stage uses stand-ins (as `test/fixtures/fake-edge/`
-stands in for Edge). Done when the test shows both refused while the guard is on, and every existing
-case of the guard is unchanged.
+sandbox sets it). Make it refuse `/usr/bin/open` too, and any program that is an application's own:
+one whose path holds `.app/Contents/MacOS/`, as every browser's does (Google Chrome, Chromium,
+Microsoft Edge, Brave, Arc), wherever its `Applications` folder is. Not every path under
+`/Applications/`: the developer tools of an installed Xcode live there
+(`/Applications/Xcode.app/Contents/Developer/usr/bin/git`), and a sandbox's `git` or `python3` may
+be a link to them (M1 task 1). Both are judged after the `PATH` lookup and through links, as the
+Windows guard judges programs under `/mnt/`, with a test. Every test of this stage uses stand-ins
+(as `test/fixtures/fake-edge/` stands in for Edge). Done when the test shows both refused while the
+guard is on and a program under an `Xcode.app/Contents/Developer/` started, and every existing case
+of the guard is unchanged.
 
 **Task 2: `window.browser`, in the file and on the settings screen** (decision 6.4). In
 `src/platform/config.ts` (`WindowConfig`, `DEFAULT_CONFIG`, the `window` case of `parseConfig`): a
@@ -1088,10 +1137,13 @@ new key, an absolute path to a Chromium-family browser or null (its default), va
 written): a caller left out would judge a Mac's file by WSL's rules. Both `window.browser` and
 `window.edge` in one file is an error that names both (`window.edge` has a default, so `parseConfig`
 must tell a key the file sets from a default). On WSL, `window.edge` and every Edge rule work
-exactly as today. On a Mac the browser is `window.browser`, else Google Chrome at
-`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; a `window.edge` in a Mac's file is
-an error that names `window.browser`. `window.profileDir` keeps its rule on WSL; on a Mac it may be
-null (skydeck's own folder, `<state folder>/browser-profile`) or an absolute path.
+exactly as today while `window.browser` is not set; a set `window.browser` there is the program
+started in `window.edge`'s place, written as `window.edge` is (the path, seen from WSL, of a
+Chromium-family browser on the Windows side) and started exactly as Edge is (`startEdge`, the same
+arguments, the same profile folder rule). On a Mac the browser is `window.browser`, else Google
+Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; a `window.edge` in a Mac's
+file is an error that names `window.browser`. `window.profileDir` keeps its rule on WSL; on a Mac it
+may be null (skydeck's own folder, `<state folder>/browser-profile`) or an absolute path.
 
 The settings screen (`docs/design-step-2.md` 12.13) is built from one table, `SETTINGS` in
 `src/window/settings.ts`, which must hold a row for every key of the configuration (a key without
@@ -1110,12 +1162,17 @@ or not a string; both keys; on a Mac `window.edge` set, `window.profileDir` abso
 the defaults on each system. In `test/window/settings.test.ts` and `test/web/settings-short.test.ts`
 (new cases): on a fake Mac platform the three rows are not sent and a change to one is refused, the
 row of `window.browser` is there, and the profile folder's words are a Mac's; a file with
-`window.edge` is refused through each of the three callers on a Mac and taken on WSL. The tests
-that list every key of the configuration gain the new key, one line each, and nothing else of them
-changes (part 3's fourth exception): the literal of `DEFAULT_CONFIG` in
-`test/platform/config.test.ts`, the lists `CHANGEABLE` and `SHOWN_ONLY` in
-`test/window/settings.test.ts`, and any other the run shows. Done when they pass and every other
-existing case is unchanged.
+`window.edge` is refused through each of the three callers on a Mac and taken on WSL. In
+`test/window/edge.test.ts` (new cases): on WSL with `window.browser` set, that program is started
+with the arguments and the folder Edge gets, and without it Edge, as today.
+
+Existing tests that hold the configuration's keys gain the new one, a line at each place, and
+nothing else of them changes (part 3's fourth exception). `test/platform/config.test.ts` holds
+the window's keys three times (the defaults of an empty object, the case that sets every window
+key, and the literal of `DEFAULT_CONFIG`), `test/window/settings.test.ts` in its list
+`SHOWN_ONLY`. Find the rest with `npm run typecheck` before any run: the key is a required member
+of `WindowConfig`, so every test and helper that builds a whole configuration fails the type check
+until it names it. Done when they pass and every other existing case is unchanged.
 
 **Task 3: starting the browser on a Mac.** `launchWindow` (`src/cli/window-open.ts`) calls
 `startEdge` (`src/window/edge.ts`), which starts the program through `startWindowsProgram` with the
@@ -1165,12 +1222,14 @@ the list:
   read…"): on a Mac it says that what holds the port is not known, without the file.
 - `checkEnvironment`, inside the window, starts the account's login shell once and asks it for its
   environment with `/usr/bin/env -0` (`commandText` in `src/cli/fresh-shell.ts`). Where the probe
-  said `/usr/bin/env -0: yes`, nothing changes. Where it said `no`, doctor would say on that Mac
-  that a fresh login shell "printed no environment" and blame the user's startup files for
-  skydeck's own command: give `commandText` a Mac form that prints the same list (each variable,
-  then a zero byte) through `/usr/bin/perl`, test it in `test/cli/fresh-shell.test.ts` with awkward
-  values (a newline, an `=`, non-ASCII), and say so in the report. Either way part 9, step 4,
-  shows it with a real zsh.
+  said `/usr/bin/env -0: yes`, nothing changes. Where it said `no` or `no env there`, doctor would
+  say on that Mac that a fresh login shell "printed no environment" and blame the user's startup
+  files for skydeck's own command: give `commandText` a Mac form that prints the same list (each
+  variable, then a zero byte) through `/usr/bin/perl`, test it in `test/cli/fresh-shell.test.ts`
+  with awkward values (a newline, an `=`, non-ASCII), and say so in the report. Where the probe's
+  login shell line said anything but `zsh`, `bash` or `fish`, doctor starts no shell on that Mac and
+  says why, in words that are true there already: change nothing, and say it in the report. Either
+  way part 9, step 4, shows it with the real shell.
 - `checkUpdate` reads only what the server's last check stored, and its lines name nothing of a
   system: test that they are the same on a fake Mac platform, and change nothing.
 - doctor's own help text (`src/cli/commands/doctor.ts`) lists Edge among what the window needs: on
@@ -1269,9 +1328,11 @@ one: stop THAT task, write it into the status file, go on with what does not dep
   on Linux before the uptime was recorded: a known limit, written into the guide (a wall clock that
   steps back between two events that follow each other closely can put them in the wrong order).
   Reason: a Mac has no `/proc/uptime`, an uptime on one side only would order nothing, and two
-  different clocks on the two sides would order wrongly. The probe writes down whether one clock
-  that never steps back can be read on both sides, for a later change; this port builds nothing on
-  it.
+  different clocks on the two sides would order wrongly. The probe writes down what `perl` and
+  Node.js can read of such a clock, for a later change; this port builds nothing on it. Whoever
+  builds on it later must know that a Mac has two: `CLOCK_MONOTONIC` counts on while the Mac
+  sleeps and `CLOCK_UPTIME_RAW` stops (KNOWN, documented), and that the probe's `yes` shows two
+  readings that agreed at one moment, not one clock.
 - **6.2 Boot identity** is `kern.bootsessionuuid`, in lower case. Reason: every boot-id check in the
   code and the page expects a lower-case UUID.
 - **6.3 Launch flags.** None read from a running process on a Mac in M1: `skydeck show` prints
@@ -1285,10 +1346,12 @@ one: stop THAT task, write it into the status file, go on with what does not dep
   file, until M3 task 2 gives the exact arguments.
 - **6.4 The browser** is Google Chrome at its default place; a new key `window.browser` (an absolute
   path to a Chromium-family browser) is valid everywhere; `window.edge` keeps working on WSL exactly
-  as today; both set is an error that names both. The profile folder on a Mac is skydeck's own,
-  under its state folder. The settings screen is part of this (M2b task 2): it shows the new key,
-  and on a Mac nothing that is WSL's (no "Keep WSL running", no "Open links in: Edge"). Reason: one
-  key for every system, and the user's own Chrome profile is never touched.
+  as today, and on WSL a set `window.browser` is the program started in `window.edge`'s place (a
+  Chromium-family browser of the Windows side, started as Edge is); both set in one file is an error
+  that names both. The profile folder on a Mac is skydeck's own, under its state folder. The
+  settings screen is part of this (M2b task 2): it shows the new key, and on a Mac nothing that is
+  WSL's (no "Keep WSL running", no "Open links in: Edge"). Reason: one key for every system, and the
+  user's own Chrome profile is never touched.
 - **6.5 Keys.** The window keeps its Ctrl+Shift keys on a Mac; copy and paste follow the browser
   (Cmd+C, Cmd+V); Option stays a typing key. No remapping in this port, with ONE exception: a link
   in the window's terminal opens with Cmd+click on a Mac (M2b task 4), because Ctrl+click is the
@@ -1320,10 +1383,13 @@ one: stop THAT task, write it into the status file, go on with what does not dep
   sends (M2a task 6). The page never finds it out by itself, and decides nothing by it but its
   words, the terminal's fonts and the one key of 6.5. Reason: the rules stay on the server, where
   they are tested with a fake platform.
-- **6.12 A Mac terminal's own variables** (`TERM_SESSION_ID`, and those the probe shows) are
-  dropped from every session's and every shell's environment and left out of the environment
-  comparison, on every system, in the two lists that an existing test ties together (M2a task 5).
-  Reason: on Linux and WSL the names do not exist, and one list is what that test holds.
+- **6.12 A Mac terminal's own variables** (`TERM_SESSION_ID` always; `ITERM_PROFILE`,
+  `__CFBundleIdentifier` and `LaunchInstanceID` where the probe shows them) are dropped from every
+  session's and every shell's environment and left out of the environment comparison, on every
+  system, in the two lists that an existing test ties together (M2a task 5). Reason: on Linux and
+  WSL these names do not exist, and one list is what that test holds. A name that does exist on
+  Linux (`GHOSTTY_*`, `COLORFGBG`, `LC_TERMINAL`, `LC_TERMINAL_VERSION`) is left as it is: a
+  question for the report.
 - **6.13 The macOS jobs in the checks** run on every pull request, in three shards each, with a
   limit of 20 minutes on the test step and one on the job, and the same pinned actions as the
   other jobs (M1 task 9, M2a task 7). Reason: a port that is checked only when someone remembers
@@ -1384,15 +1450,15 @@ one: stop THAT task, write it into the status file, go on with what does not dep
   part 8 again for that commit of `origin/main` (part 8, "The base") before you compare counts.
 - **Small commits**, each with a message that says what changed and why, in plain words.
 - **The status file** is `.mac-port-scratch/status.md`, in the scratch folder at the clone's root,
-  which git ignores (part 3): one file for the whole port, never committed, in no pull request,
-  the same whatever branch is checked out. Make it as soon as `mac-m1` exists. It holds: the
-  answers to the five questions of 2.2; "fact run: started", written BEFORE that run (part 4.2),
-  and its outcome after; the stage and task you are on; what is done; the skips table (M1 task 1);
-  the known limits (6.1, 6.3, 6.6, 6.10); facts and decisions put in doubt; the pull requests and
-  branches; the base of part 8 (the commit of `origin/main`, the run, the counts); the last full
-  run on the Mac (commands, counts, time); the hands-on results. Update it after every task. After
-  a context loss or in a new session: read this plan's parts 3 and 10, then the status file, and go
-  on from there.
+  which git ignores (part 3): one file for the whole port, never committed, in no pull request, the
+  same whatever branch is checked out. Make it as soon as `mac-m1` exists. It holds: the answers to
+  the five questions of 2.2; "fact run: started", written BEFORE that run (part 4.2), and its
+  outcome after; the stage and task you are on; what is done; the skips table (M1 task 1); the known
+  limits (6.1, 6.3, 6.6, 6.7, 6.10); facts and decisions put in doubt; the pull requests and
+  branches; the base of part 8 (the commit of `origin/main`, the run, the counts); the last full run
+  on the Mac (commands, counts, time); the hands-on results. Update it after every task. After a
+  context loss or in a new session: read this plan's parts 3 and 10, then the status file, and go on
+  from there.
 - **A second, fresh agent reviews each stage** before its pull request (a sub-agent with a clean
   context). Give it: this plan's parts 3, 5 (the stage) and 6, the diff (`git diff <base
   branch>...HEAD`), and the suite's counts; tell it to change nothing, run no full suite and report
@@ -1501,12 +1567,15 @@ they tell you what they see, and you write each result into the status file of t
    report it and take the other form in the ONE place (`procStartOf`), on the stage branch.
 3. `skydeck window`: a Chrome app window opens. At its first opening a tour of the window lies over
    the page and takes every key: they press Esc first (or "Skip the tour"); the keys below mean
-   nothing before. The window's title is `skydeck`, or `(1) skydeck` while a session needs them;
-   its Dock icon is skydeck's; the session's terminal works. They look at the terminal's text and
-   tell you: the letters are an even fixed-width font; Claude Code's frame and box lines join; its
-   symbols (`⏺ ⎿ ⏵`) take the program's colour and are not colour pictures; an emoji is. What
-   looks wrong is the report's (the fonts are M2a task 6's). `skydeck window --print-url` opened in
-   Chrome works too.
+   nothing before. The session of step 2 is in the list, but it runs in their own terminal and has
+   no terminal in the window. For everything below they start one IN the window: Ctrl+Shift+N (the
+   window's key for a new session), in a scratch folder; its terminal opens and Claude Code can be
+   typed into. The window's title is `skydeck`, or `(1) skydeck` while a session needs them. The
+   icon in the Dock: skydeck's or Chrome's (a Chrome started as an app window may show its own);
+   write down which. They look at the terminal's text and tell you: the letters are an even
+   fixed-width font; Claude Code's frame and box lines join; its symbols (`⏺ ⎿ ⏵`) take the
+   program's colour and are not colour pictures; an emoji is. What looks wrong is the report's (the
+   fonts are M2a task 6's). `skydeck window --print-url` opened in Chrome works too.
 4. The session's shell: with the session selected, Ctrl+Shift+S opens a shell under its terminal.
    In it, `command -v node python3`, and the same in their own terminal: where the two differ, a
    login zsh has put the system's folders first on `PATH` (6.10); write down that it does, as yes
@@ -1519,14 +1588,16 @@ they tell you what they see, and you write each result into the status file of t
    or another variable their terminal program sets for a tab (M2a task 5). If it names one, they
    tell you the name, never a value.
 5. Keys: Ctrl+Shift with a letter (the window's keys), Ctrl+Tab, Cmd+C and Cmd+V in the terminal,
-   Ctrl+V and Ctrl+Shift+V (Claude Code's image paste), an Option character of their layout. A link
+   Ctrl+V (it pastes text on WSL), Ctrl+Shift+V (it sends Claude Code a Ctrl+V, its image paste),
+   an Option character of their layout. A link
    in the terminal: Cmd+click opens it in their default browser (6.5); Ctrl+click opens the
    system's menu or nothing. Cmd+W, Cmd+Q and Cmd+R are the browser's: what each does to the
    window, and that the sessions run on after it. Write down what does not work: that is the
    report's.
 6. A notification: with the window in the background, a session finishes its turn. (macOS may ask to
    allow notifications for Chrome.)
-7. Last, because it ends this session too: with two sessions open in the window, restart the Mac.
+7. Last, because it ends this session too: with two sessions started in the window (a second
+   Ctrl+Shift+N), restart the Mac.
    Before they do, write "hands-on: step 7 next" into the status file. After the restart they start
    Claude Code in the clone you work in and say "read `docs/plans/mac-port.md` and go on"; you read
    the status file and ask them to run `skydeck window`: the restore offer appears, and restoring

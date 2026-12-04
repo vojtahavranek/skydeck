@@ -283,8 +283,9 @@ describe("the plan's scripted Claude Code run (part 4.2), with a stand-in claude
 });
 
 // The plan is followed literally, so what it names must be there: the files and folders of the
-// repository, the scripts of package.json its commands run, and the repository's rules it repeats
-// (notes in docs/news/, never a bare `node --test`, a status file that is never committed).
+// repository, the scripts of package.json its commands run, the lines of the probe it quotes, and
+// the repository's rules it repeats (notes in docs/news/, never a bare `node --test`, a status file
+// that is never committed).
 describe('the plan against the repository it was checked with', () => {
   const ROOT = join(import.meta.dirname, '..');
   const SCRIPTS = (
@@ -293,6 +294,18 @@ describe('the plan against the repository it was checked with', () => {
     }
   ).scripts;
   const SETUP = '--test-global-setup=test/helpers/clock-watch.ts';
+  const FENCED = /^ *```[a-z]*\n([\s\S]*?)\n *```$/gm;
+  /** The commands of the plan's fenced blocks, one each (a line that ends in `\` goes on). */
+  const BLOCK_LINES = [...PLAN.matchAll(FENCED)].flatMap((match) =>
+    (match[1] ?? '').replace(/\\\n\s*/g, ' ').split('\n'),
+  );
+  /** The plan without its fenced blocks. */
+  const PROSE = PLAN.replace(FENCED, '');
+  /** The plan's code spans, a line break inside one read as a space. */
+  const SPANS = [...PROSE.matchAll(/`([^`]+)`/g)].map((match) =>
+    (match[1] ?? '').replace(/\s+/g, ' '),
+  );
+  const REPO_PATH = /^(?:src|bin|web|test|test-page|docs|scripts|\.github)\/[\w./-]*$/;
 
   /** The plan's part `n`: from its `## n.` heading to the next heading of that level. */
   function part(n: number): string {
@@ -308,18 +321,19 @@ describe('the plan against the repository it was checked with', () => {
   }
 
   test('every file and folder the plan names is there, but the one it tells its reader to add', () => {
-    // Paths in a code span of their own; a path inside a longer command is not looked at.
-    const named = new Set(
-      [...PLAN.matchAll(/`((?:src|bin|web|test|test-page|docs|scripts|\.github)\/[\w./-]*)`/g)].map(
-        (match) => match[1] ?? '',
+    // A path in a code span of its own, and a path that is a word of a command in a block.
+    const named = new Set([
+      ...SPANS.filter((span) => REPO_PATH.test(span)),
+      ...BLOCK_LINES.flatMap((line) => line.split(/[\s"']+/)).filter((word) =>
+        REPO_PATH.test(word),
       ),
-    );
+    ]);
     assert.ok(named.size >= 60, `only ${named.size} paths found in the plan`);
+    assert.ok(named.has('test/update/version-fetch.test.ts'), 'no path was read from a block');
+    // What the plan tells its reader to make: there or not, both are right (its first task adds it).
     const added = new Set(['test/helpers/mac.ts']);
     for (const path of named) {
-      if (added.has(path)) {
-        assert.equal(existsSync(join(ROOT, path)), false, `${path} is there already`);
-      } else {
+      if (!added.has(path)) {
         assert.ok(existsSync(join(ROOT, path)), `the plan names ${path}, which is not there`);
       }
     }
@@ -344,18 +358,39 @@ describe('the plan against the repository it was checked with', () => {
     }
   });
 
-  test('never shows `node --test` without the suite’s global setup, and says why not bare', () => {
+  test('every `node --test` it shows names the global setup and test files, never a folder or a helper; bare only where it forbids it', () => {
     assert.ok(existsSync(join(ROOT, 'test', 'helpers', 'clock-watch.ts')));
     for (const script of ['test', 'test:page']) {
       assert.ok(SCRIPTS[script]?.includes(`node --test ${SETUP} `), `package.json: ${script}`);
     }
-    // Every `node --test` that is given anything (in a code span or in a block) is given the
-    // setup first; the bare words appear only where the plan forbids them.
-    const uses = [...PLAN.matchAll(/node --test(?=[ \\])[^`\n]*/g)].map((match) => match[0]);
-    assert.ok(uses.length >= 3, `only ${uses.length} uses of node --test found`);
-    for (const use of uses) {
-      assert.ok(use.startsWith(`node --test ${SETUP}`), `without the global setup: ${use}`);
+    const uses = [...SPANS, ...BLOCK_LINES]
+      .filter((text) => text.includes('node --test'))
+      .map((text) => text.slice(text.indexOf('node --test') + 'node --test'.length).trim());
+    const given = uses.filter((use) => use !== '');
+    assert.ok(given.length >= 3, `only ${given.length} uses of node --test found`);
+    for (const use of given) {
+      const [first, ...rest] = use.split(/\s+/);
+      assert.equal(first, SETUP, `without the global setup first: node --test ${use}`);
+      const files = rest.filter((word) => !word.startsWith('--'));
+      assert.ok(files.length > 0, `no file named: node --test ${use}`);
+      for (const word of files) {
+        // The plan's own placeholders for "some files".
+        if (['<file>', '[<file>', '…]'].includes(word)) continue;
+        const file = word.replace(/^"(.*)"$/, '$1');
+        assert.match(
+          file,
+          /^(test|test-page)\/[\w<>*./-]*\.test\.ts$/,
+          `not a test file or a glob of test files: node --test ${use}`,
+        );
+        if (!/[<*]/.test(file)) {
+          assert.ok(existsSync(join(ROOT, file)), `the plan runs ${file}, which is not there`);
+        }
+      }
     }
+    // The bare words: only right after "Never", in the sentence that forbids them.
+    const bare = [...PROSE.matchAll(/(\S+)\s+`node --test`/g)].map((match) => match[1]);
+    assert.equal(uses.filter((use) => use === '').length, bare.length);
+    assert.deepEqual(bare, ['Never']);
     assert.match(PLAN, /Never `node --test` with no file/);
     assert.match(PLAN, /[Nn]ever with a folder/);
   });
@@ -369,9 +404,89 @@ describe('the plan against the repository it was checked with', () => {
     assert.ok((part(5).match(/note in `docs\/news\/`/g) ?? []).length >= 4);
   });
 
-  test('keeps its status file in the scratch folder git ignores, never in a tracked place', () => {
+  test('keeps its status file in the scratch folder git ignores, never in a tracked place, and never tells its reader to commit it', () => {
     assert.match(PLAN, /`\.mac-port-scratch\/status\.md`/);
     assert.equal(PLAN.includes('mac-port-status.md'), false);
-    assert.doesNotMatch(PLAN, /status file[^.]*\bcommit it\b/);
+    // Named by its file only in that one place, and looked for there at a resume.
+    assert.equal(
+      (PLAN.match(/status\.md/g) ?? []).length,
+      (PLAN.match(/\.mac-port-scratch\/status\.md/g) ?? []).length,
+    );
+    assert.match(PLAN, /run `ls \.mac-port-scratch\/status\.md\s+\.git\/refs\/heads`/);
+    const flat = PLAN.replace(/\s+/g, ' ');
+    assert.doesNotMatch(flat, /status file[^.]*\bcommit it\b/);
+    assert.doesNotMatch(flat, /\bcommit(s|ted|ting)? (the|its|your) status file\b/i);
+  });
+
+  test('every line of the probe it quotes is a line scripts/mac-probe.sh prints, of the version it names', () => {
+    const script = readFileSync(join(ROOT, 'scripts', 'mac-probe.sh'), 'utf8');
+    const version = /^PROBE_VERSION=(\d+)$/m.exec(script)?.[1];
+    assert.ok(version !== undefined, 'the script no longer names its version');
+    assert.ok(script.includes("printf '=== skydeck mac probe %s ===\\n'"));
+    assert.ok(
+      SPANS.includes(`=== skydeck mac probe ${version} ===`),
+      `the plan does not tell its reader to look for version ${version}`,
+    );
+    // The terminal's variables: the plan's names are the script's list, in any order.
+    const list = /n = split\("(TERM_SESSION_ID[^"]*)", known, " "\)/.exec(script)?.[1]?.split(' ');
+    assert.ok(list !== undefined, "the script's list of a terminal's variables was not found");
+    const terminal = [
+      'TERM_SESSION_ID',
+      'ITERM_PROFILE',
+      '__CFBundleIdentifier',
+      'LaunchInstanceID',
+      'COLORFGBG',
+      'LC_TERMINAL',
+      'LC_TERMINAL_VERSION',
+    ];
+    assert.deepEqual([...list].sort(), [...terminal].sort());
+    for (const name of terminal) assert.ok(SPANS.includes(name), `the plan does not name ${name}`);
+    // A line quoted with its answer (`this is a Mac: yes`): the script says that label with that
+    // answer, or with a variable for it; a browser's line comes from the script's list of
+    // browsers, a terminal variable's from the list above.
+    const quoted = SPANS.map((span) => /^(.+): (yes|no|found|in \/Applications)$/.exec(span))
+      .filter((match) => match !== null)
+      .map((match) => [match[1] ?? '', match[2] ?? ''] as const)
+      .filter(([label]) => !label.startsWith('<'));
+    assert.ok(quoted.length >= 5, `only ${quoted.length} quoted lines found`);
+    for (const [label, answer] of quoted) {
+      if (label === 'here' || label.endsWith(' here')) {
+        // `here: yes` alone stands for any of them.
+        const name = label.slice(0, -'here'.length).trim();
+        assert.ok(name === '' || list.includes(name), `no such line: ${label}`);
+        assert.ok(script.includes('" here: "'));
+      } else {
+        assert.ok(
+          script.includes(`say "${label}" "${answer}`) ||
+            script.includes(`say "${label}" "$`) ||
+            (script.includes(`for app in "${label}" `) &&
+              script.includes(`say "$app" "${answer}"`)),
+          `the script prints no line "${label}: ${answer}"`,
+        );
+      }
+    }
+    // Lines and answers the plan names without that form: each as the plan says it, and as the
+    // script holds it.
+    for (const [said, held] of [
+      [
+        "the account's login shell, as node reads it",
+        "the account's login shell, as node reads it",
+      ],
+      ['no env there', '"no env there"'],
+      ['procStart equals ps lstart', 'procStart equals ps lstart: '],
+      ['ps cost', "printf 'ps cost: '"],
+      ['ps snapshot cost', "printf 'ps snapshot cost: '"],
+      ['perl CLOCK_MONOTONIC', 'say "perl CLOCK_MONOTONIC"'],
+      ['node os.uptime()', 'node_clock "os.uptime()"'],
+      ['node process.hrtime', 'node_clock "process.hrtime"'],
+      ["is perl's CLOCK_MONOTONIC (within 2 s)", "is perl's CLOCK_MONOTONIC (within 2 s)"],
+      ["node's clocks: not read: no node", 'say "node\'s clocks" "not read: no node"'],
+      ['not available', '"not available"'],
+      ['no number in its answer', '"no number in its answer"'],
+      ['date +%s%N: [9999999999A]', 'masked "date +%s%N"'],
+    ] as const) {
+      assert.ok(SPANS.includes(said), `the plan no longer quotes \`${said}\``);
+      assert.ok(script.includes(held), `the script no longer holds ${held}`);
+    }
   });
 });
