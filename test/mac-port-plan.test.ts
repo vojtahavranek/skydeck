@@ -281,3 +281,97 @@ describe("the plan's scripted Claude Code run (part 4.2), with a stand-in claude
     assert.equal(existsSync(join(marks, 'args')), true);
   });
 });
+
+// The plan is followed literally, so what it names must be there: the files and folders of the
+// repository, the scripts of package.json its commands run, and the repository's rules it repeats
+// (notes in docs/news/, never a bare `node --test`, a status file that is never committed).
+describe('the plan against the repository it was checked with', () => {
+  const ROOT = join(import.meta.dirname, '..');
+  const SCRIPTS = (
+    JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts;
+  const SETUP = '--test-global-setup=test/helpers/clock-watch.ts';
+
+  /** The plan's part `n`: from its `## n.` heading to the next heading of that level. */
+  function part(n: number): string {
+    const start = PLAN.search(new RegExp(`^## ${n}\\. `, 'm'));
+    assert.notEqual(start, -1, `the plan has no part ${n}`);
+    const end = PLAN.indexOf('\n## ', start + 1);
+    return PLAN.slice(start, end === -1 ? undefined : end);
+  }
+
+  /** The npm commands a text runs: `ci`, `test`, or `run <script>`. */
+  function npmCommands(text: string): string[] {
+    return [...text.matchAll(/\bnpm (ci|test|run [a-z:-]+)\b/g)].map((match) => match[1] ?? '');
+  }
+
+  test('every file and folder the plan names is there, but the one it tells its reader to add', () => {
+    // Paths in a code span of their own; a path inside a longer command is not looked at.
+    const named = new Set(
+      [...PLAN.matchAll(/`((?:src|bin|web|test|test-page|docs|scripts|\.github)\/[\w./-]*)`/g)].map(
+        (match) => match[1] ?? '',
+      ),
+    );
+    assert.ok(named.size >= 60, `only ${named.size} paths found in the plan`);
+    const added = new Set(['test/helpers/mac.ts']);
+    for (const path of named) {
+      if (added.has(path)) {
+        assert.equal(existsSync(join(ROOT, path)), false, `${path} is there already`);
+      } else {
+        assert.ok(existsSync(join(ROOT, path)), `the plan names ${path}, which is not there`);
+      }
+    }
+  });
+
+  test('says at which commit its names were checked', () => {
+    assert.match(PLAN, /checked against the code of `main` at commit\s+[0-9a-f]{7}\./);
+  });
+
+  test('part 8 runs only commands that package.json has, the two suites among them', () => {
+    const start = part(8).indexOf('```sh\n');
+    const block = part(8).slice(start, part(8).indexOf('\n```', start));
+    const commands = npmCommands(block);
+    for (const wanted of ['ci', 'test', 'run format:check', 'run typecheck', 'run test:page']) {
+      assert.ok(commands.includes(wanted), `part 8 no longer runs npm ${wanted}`);
+    }
+    for (const command of npmCommands(PLAN)) {
+      const script = command === 'ci' ? null : command.replace(/^run /, '');
+      if (script !== null) {
+        assert.ok(script in SCRIPTS, `the plan runs npm ${command}: no such script`);
+      }
+    }
+  });
+
+  test('never shows `node --test` without the suite’s global setup, and says why not bare', () => {
+    assert.ok(existsSync(join(ROOT, 'test', 'helpers', 'clock-watch.ts')));
+    for (const script of ['test', 'test:page']) {
+      assert.ok(SCRIPTS[script]?.includes(`node --test ${SETUP} `), `package.json: ${script}`);
+    }
+    // Every `node --test` that is given anything (in a code span or in a block) is given the
+    // setup first; the bare words appear only where the plan forbids them.
+    const uses = [...PLAN.matchAll(/node --test(?=[ \\])[^`\n]*/g)].map((match) => match[0]);
+    assert.ok(uses.length >= 3, `only ${uses.length} uses of node --test found`);
+    for (const use of uses) {
+      assert.ok(use.startsWith(`node --test ${SETUP}`), `without the global setup: ${use}`);
+    }
+    assert.match(PLAN, /Never `node --test` with no file/);
+    assert.match(PLAN, /[Nn]ever with a folder/);
+  });
+
+  test('asks for a note in docs/news/ and names what holds its format', () => {
+    assert.match(PLAN, /ONE note in `docs\/news\/`/);
+    assert.ok(existsSync(join(ROOT, 'docs', 'news', 'README.md')));
+    assert.ok(existsSync(join(ROOT, 'test', 'news.test.ts')));
+    assert.match(PLAN, /`test\/news\.test\.ts`/);
+    // Each stage's own document task asks for it too.
+    assert.ok((part(5).match(/note in `docs\/news\/`/g) ?? []).length >= 4);
+  });
+
+  test('keeps its status file in the scratch folder git ignores, never in a tracked place', () => {
+    assert.match(PLAN, /`\.mac-port-scratch\/status\.md`/);
+    assert.equal(PLAN.includes('mac-port-status.md'), false);
+    assert.doesNotMatch(PLAN, /status file[^.]*\bcommit it\b/);
+  });
+});
