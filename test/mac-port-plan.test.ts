@@ -300,7 +300,12 @@ describe('the plan against the repository it was checked with', () => {
     (match[1] ?? '').replace(/\\\n\s*/g, ' ').split('\n'),
   );
   /** The plan without its fenced blocks. */
-  const PROSE = PLAN.replace(FENCED, '');
+  const FACTS = /^### Facts found on a Mac\n[\s\S]*?(?=^## )/m;
+  /**
+   * The plan without its fenced blocks and without the section "Facts found on a Mac": that one
+   * its reader fills in on the Mac, in words of their own, and nothing here holds them to it.
+   */
+  const PROSE = PLAN.replace(FENCED, '').replace(FACTS, '');
   /** The plan's code spans, a line break inside one read as a space. */
   const SPANS = [...PROSE.matchAll(/`([^`]+)`/g)].map((match) =>
     (match[1] ?? '').replace(/\s+/g, ' '),
@@ -416,6 +421,23 @@ describe('the plan against the repository it was checked with', () => {
     const flat = PLAN.replace(/\s+/g, ' ');
     assert.doesNotMatch(flat, /status file[^.]*\bcommit it\b/);
     assert.doesNotMatch(flat, /\bcommit(s|ted|ting)? (the|its|your) status file\b/i);
+    // `git add -f` would put an ignored scratch file into a commit: named once, to forbid it.
+    const forcing = /git add\b.*\s(-f|--force)\b/;
+    const forbidden = [...PROSE.matchAll(/(\S+)\s+`git add\s+(?:-f|--force)\b[^`]*`/g)].map(
+      (match) => (match[1] ?? '').replace(/^\W+/, '').toLowerCase(),
+    );
+    assert.deepEqual(forbidden, ['never']);
+    assert.equal(SPANS.filter((span) => forcing.test(span)).length, 1);
+    assert.equal(BLOCK_LINES.filter((line) => forcing.test(line)).length, 0);
+  });
+
+  test('the section its reader fills in is there, asks for plain words, and is the one part this file does not read', () => {
+    const facts = FACTS.exec(PLAN)?.[0];
+    assert.ok(facts !== undefined, 'the plan has no section "Facts found on a Mac" before part 5');
+    assert.match(facts, /in\s+plain\s+words/);
+    assert.match(facts, /nothing\s+between\s+backticks/);
+    assert.ok(PROSE.includes('### 4.3 '), 'more than that section was left out');
+    assert.equal(PROSE.includes('### Facts found on a Mac'), false);
   });
 
   test('every line of the probe it quotes is a line scripts/mac-probe.sh prints, of the version it names', () => {
@@ -441,6 +463,11 @@ describe('the plan against the repository it was checked with', () => {
     ];
     assert.deepEqual([...list].sort(), [...terminal].sort());
     for (const name of terminal) assert.ok(SPANS.includes(name), `the plan does not name ${name}`);
+    // Two that are the login's, not a terminal's: asked by neither, named by neither.
+    for (const name of ['XPC_SERVICE_NAME', 'SECURITYSESSIONID']) {
+      assert.equal(PLAN.includes(name), false, `the plan names ${name} again`);
+      assert.equal(script.includes(name), false, `the script asks for ${name} again`);
+    }
     // A line quoted with its answer (`this is a Mac: yes`): the script says that label with that
     // answer, or with a variable for it; a browser's line comes from the script's list of
     // browsers, a terminal variable's from the list above.

@@ -264,15 +264,17 @@ On the code:
   fake in the existing tests must change. (The members `Proc` has today are all required, of the
   Mac implementation too: `uptimeCs` is one of them, M1 task 4.) The same holds for a new field of a
   message between the server and the page: it is sent only on a Mac, and its absence means Linux.
-- **LINUX AND WSL BEHAVE EXACTLY AS BEFORE.** Every branch you add is taken only on a Mac; the two
-  places where this plan adds a name to a list that every system reads (M2a task 5, and the new key
-  of M2b task 2) say so themselves. The existing tests stay green and untouched, with four
-  exceptions: a case (or a `describe` group) may be skipped on a Mac with its reason named; a file
-  that cannot even load on a Mac may get one guard at its top that skips the whole file on a Mac
-  with its reason (part 5, M1 task 1); a test whose expected text says that macOS is not supported
-  changes with that text; and a test that lists every key of `config.json`, or builds a whole
-  configuration, gains the new key of M2b task 2: one line at each place where it holds the
-  window's keys, and nothing else (M2b task 2 names them).
+- **LINUX AND WSL BEHAVE EXACTLY AS BEFORE.** Every branch you add is taken only on a Mac, with ONE
+  exception: on WSL a file that sets the new key `window.browser` gets that program in
+  `window.edge`'s place (M2b task 2 says where). No file sets that key today, so with it not set WSL
+  is byte for byte what it was. The two places where this plan adds a name to a list that every
+  system reads (M2a task 5, and the new key itself) say so themselves. The existing tests stay green
+  and untouched, with four exceptions: a case (or a `describe` group) may be skipped on a Mac with
+  its reason named; a file that cannot even load on a Mac may get one guard at its top that skips
+  the whole file on a Mac with its reason (part 5, M1 task 1); a test whose expected text says that
+  macOS is not supported changes with that text; and a test that lists every key of `config.json`,
+  or builds a whole configuration, gains the new key of M2b task 2: one line at each place where it
+  holds the window's keys, and nothing else (M2b task 2 names them).
 - No runtime dependency (Node.js's own modules only); Node.js 24.12 or newer; python3 3.9 or newer
   (the developer tools' python3 is 3.9 today). No new dependency of any kind.
 - On a Mac without Apple's developer tools, `/usr/bin/git` and `/usr/bin/python3` are stubs that
@@ -326,8 +328,10 @@ How to read these lines:
 - The login shell is one of `zsh bash sh fish dash ksh tcsh`, or `other`, `none` (the account
   names no shell), `failed` or `no node`. skydeck's doctor starts only `zsh`, `bash` and `fish`.
 - A `<NAME> here: yes` says that the name is set where the probe ran: in the environment your
-  Claude Code got from the terminal it was started in. Started from the desktop app or from an
-  editor, every one of these lines says `no`, and that decides nothing about terminals.
+  Claude Code got from the terminal it was started in. Where your Claude Code was started from the
+  desktop app or from an editor, a yes there is not a terminal's: macOS gives
+  `__CFBundleIdentifier` to whatever an application starts (EXPECTED), and the terminal's own
+  names say `no`. Such answers decide nothing about terminals; say in the facts where it ran.
 - The uptime lines are `perl CLOCK_MONOTONIC` and, for each of `node os.uptime()` and `node
   process.hrtime`, its masked form and whether it `is perl's CLOCK_MONOTONIC (within 2 s)`. Other
   answers (`not available`, `failed`, `no number in its answer`, `unknown`, `node's clocks: not
@@ -503,13 +507,15 @@ and whether a hook's `PATH` holds `/usr/sbin` (where `sysctl` is) and `/bin`.
 
 ### Facts found on a Mac
 
-(Empty until the first pull request. Write here, as forms and yes/no only: macOS and program
-versions; the probe's answers for `date`, `kern.bootsessionuuid`, `ps lstart`, the python3 facts,
-`vm_stat`, the `ps` costs, `/usr/bin/env -0`, the account's login shell, the terminal's variables
-that are set, and the uptime lines; what M1 task 1 found about the linked `python3` and `git`
-and about `~/Library`; the field names and forms of the live-session file and the `procStart
-equals ps lstart` answers (all three), and the form taken (`'utc'`, `'local'`, or `'utc'`,
-UNSETTLED); from the fact run, whether `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, and
+(Empty until the first pull request. Write here in plain words, as forms and yes/no only, and put
+nothing between backticks: the plan's own test, `test/mac-port-plan.test.ts`, holds what the rest of
+this file puts between backticks against the repository, and leaves this one section alone. What
+belongs here: macOS and program versions; the probe's answers for `date`, `kern.bootsessionuuid`,
+`ps lstart`, the python3 facts, `vm_stat`, the `ps` costs, `/usr/bin/env -0`, the account's login
+shell, the terminal's variables that are set, and the uptime lines; what M1 task 1 found about the
+linked `python3` and `git` and about `~/Library`; the field names and forms of the live-session file
+and the `procStart equals ps lstart` answers (all three), and the form taken (`'utc'`, `'local'`, or
+`'utc'`, UNSETTLED); from the fact run, whether `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, and
 `CLAUDE_CODE_ENTRYPOINT` are set (not the whole list of names, which can tell about your human's
 setup), the input's field names and the yes/no answers, and what the run left. Nothing personal: no
 path, no name, no value.)
@@ -570,11 +576,13 @@ once for each folder of `test/` that holds test files (`find test -name '*.test.
 once with `"test/*.test.ts"` for the files at its top, and, after `npx playwright install
 chromium`, once with `"test-page/**/*.test.ts"`.
 
-Right before that first page run, make a marker (`date > .mac-port-scratch/before-page-run`); right
-after it, look whether Chromium wrote under the real home in spite of the sandbox's `HOME` (on a
-Mac a program can find its home through the account; not known for Playwright's Chromium). Look
-only at the folders such a browser would use, by their names, and at the names directly inside the
-two folders above them:
+Right before that first page run, make a marker (`date > .mac-port-scratch/before-page-run`), and
+write into the status file which of the five folders named below are there already (`ls -d` with
+the same five names; a browser of your human's own may have made them). Right after the run, look
+whether Chromium wrote under the real home in spite of the sandbox's `HOME` (on a Mac a program
+can find its home through the account; not known for Playwright's Chromium). Look only at the
+folders such a browser would use, by their names, and at the names directly inside the two folders
+above them:
 
 ```sh
 find "$HOME/Library/Application Support/Chromium" \
@@ -589,11 +597,18 @@ find "$HOME/Library/Application Support" "$HOME/Library/Caches" \
 Never search deeper than this under `~/Library`, here or anywhere: a search that opens every
 folder there reaches folders macOS guards (contacts, messages, other programs' data), and macOS
 may then put a question on your human's screen while nobody is there. Both commands read names
-only and must print nothing. One line does not count: `Caches/ms-playwright`, Playwright's own
-store of browsers, when `npx playwright install` ran after the marker. If they print anything
-else, the suite's rule that no test touches a real home is broken on a Mac: write the folders'
-names (no path of your human's) into the status file and the first pull request for the
+only and are expected to print nothing. Two kinds of line do not count: `Caches/ms-playwright`,
+Playwright's own store of browsers, when `npx playwright install` ran after the marker; and a
+folder that was there before the run, which is your human's own browser's (their Chrome or
+Chromium writes there while it is open). A folder with such a name that was NOT there before the
+run is the fault: the suite's rule that no test touches a real home is broken on a Mac. Write the
+folders' names (no path of your human's) into the status file and the first pull request for the
 maintainer, tell your human at the end, delete nothing, and go on.
+
+A silence is not a proof either. The two commands see a folder only when something was made or
+removed directly in it since the marker; what was written deeper inside a folder that was there
+before, they do not see. Write a silence down as exactly that, with which of the five folders were
+there before.
 
 Then sort every failing test into one of three kinds:
 
@@ -1076,16 +1091,16 @@ Like the list of today it names no symbol and no emoji font and ends in `monospa
 the fonts lack comes from the system's fallback. The page takes it from the welcome's field: for
 xterm.js and the measuring in `web/terminal-view.js`, and as `--term-font` on the page's root
 element, set from JavaScript and NOT declared in a style sheet: `test/web/term-font.test.ts` holds
-every `--term-font` of every style sheet to the one list, and a page test holds the list of today
-as the computed font; both stay as they are. That test also reads the line `const FONT = '…';` of
-`web/terminal-view.js` by its shape: leave that line as it is, and give the Mac's list a constant
-of its own beside it. Check that each place that reads the list (the
-terminal's `fontFamily`, the measuring) does so after the welcome; where one does not, set it again
-when the welcome comes. Other style rules name the Windows fonts in a `font` of their own (`grep -n
-Cascadia web/*.css` shows them); on a Mac they fall to `monospace`, which does for the short ids
-they draw: leave them. Tests first, in `test-page/`: with a server whose platform says `'mac'`,
-the terminal's computed font family starts with Menlo; with any other, it is today's list. How the
-text looks is seen in part 9, step 3.
+every `--term-font` of every style sheet to the one list, and a page test holds the list of today as
+the computed font; both stay as they are. `test/web/term-font.test.ts` also reads the line `const
+FONT = '…';` of `web/terminal-view.js` by its shape: leave that line as it is, and give the Mac's
+list a constant of its own beside it. Check that each place that reads the list (the terminal's
+`fontFamily`, the measuring) does so after the welcome; where one does not, set it again when the
+welcome comes. Other style rules name the Windows fonts in a `font` of their own (`grep -n Cascadia
+web/*.css` shows them); on a Mac they fall to `monospace`, which does for the short ids they draw:
+leave them. Tests first, in `test-page/`: with a server whose platform says `'mac'`, the terminal's
+computed font family starts with Menlo; with any other, it is today's list. How the text looks is
+seen in part 9, step 3.
 
 The documents, in this task too: `docs/install.md` (on a Mac the window opens by `skydeck window
 --print-url` in Chrome; `skydeck window` itself does not start the browser yet),
@@ -1136,14 +1151,28 @@ new key, an absolute path to a Chromium-family browser or null (its default), va
 (the one that reads the file for the settings screen, and the one that checks a change before it is
 written): a caller left out would judge a Mac's file by WSL's rules. Both `window.browser` and
 `window.edge` in one file is an error that names both (`window.edge` has a default, so `parseConfig`
-must tell a key the file sets from a default). On WSL, `window.edge` and every Edge rule work
-exactly as today while `window.browser` is not set; a set `window.browser` there is the program
-started in `window.edge`'s place, written as `window.edge` is (the path, seen from WSL, of a
-Chromium-family browser on the Windows side) and started exactly as Edge is (`startEdge`, the same
-arguments, the same profile folder rule). On a Mac the browser is `window.browser`, else Google
-Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; a `window.edge` in a Mac's
-file is an error that names `window.browser`. `window.profileDir` keeps its rule on WSL; on a Mac it
-may be null (skydeck's own folder, `<state folder>/browser-profile`) or an absolute path.
+must tell a key the file sets from a default). A `window.edge` in a Mac's file is an error that
+names `window.browser`. `window.profileDir` keeps its rule on WSL; on a Mac it may be null
+(skydeck's own folder, `<state folder>/browser-profile`) or an absolute path.
+
+Which program is "the browser" is answered in ONE place. Add to `src/platform/config.ts` a pure
+function `browserProgram(window, system)`: a set `window.browser`; else, on a Mac, Google Chrome at
+`/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; else `window.edge`. Nothing else
+reads `window.edge` to start a program or to check one. Three places do today (find them again with
+`grep -rnw edge src/window src/cli src/platform`, and read every hit), and each goes through the
+function: `startEdge` in `src/window/edge.ts` (the window's start: task 3), `openLink` in the same
+file (a link, with `window.links: "edge"`: task 4), and `checkEdge` in `src/cli/window-checks.ts`
+(doctor: task 5). So on WSL a set `window.browser` stands in `window.edge`'s place everywhere: it is
+written as `window.edge` is (the path, seen from WSL, of a Chromium-family browser on the Windows
+side), started exactly as Edge is (the same arguments, the same profile folder rule), given a link
+where `window.links` is `"edge"`, and checked by doctor. This is the one branch of this port that
+WSL can take (part 3), and only a file that sets the new key takes it.
+
+The words do not follow the key: a line that calls the browser Edge goes on calling it Edge on
+WSL, whatever program the key names. One kind of line does change, and only with the key set: a
+line that advises setting `window.edge` (`startEdge`'s "Edge was not found at …; set window.edge
+in …", and two of `checkEdge`'s) then names both keys and says which one the file sets. Followed
+as it reads today, it would lead a user who has set `window.browser` into the error for both keys.
 
 The settings screen (`docs/design-step-2.md` 12.13) is built from one table, `SETTINGS` in
 `src/window/settings.ts`, which must hold a row for every key of the configuration (a key without
@@ -1162,17 +1191,19 @@ or not a string; both keys; on a Mac `window.edge` set, `window.profileDir` abso
 the defaults on each system. In `test/window/settings.test.ts` and `test/web/settings-short.test.ts`
 (new cases): on a fake Mac platform the three rows are not sent and a change to one is refused, the
 row of `window.browser` is there, and the profile folder's words are a Mac's; a file with
-`window.edge` is refused through each of the three callers on a Mac and taken on WSL. In
-`test/window/edge.test.ts` (new cases): on WSL with `window.browser` set, that program is started
-with the arguments and the folder Edge gets, and without it Edge, as today.
+`window.edge` is refused through each of the three callers on a Mac and taken on WSL. For
+`browserProgram`, in `test/platform/config.test.ts` too: its answer on each system with
+`window.browser` set and not set.
 
 Existing tests that hold the configuration's keys gain the new one, a line at each place, and
-nothing else of them changes (part 3's fourth exception). `test/platform/config.test.ts` holds
-the window's keys three times (the defaults of an empty object, the case that sets every window
-key, and the literal of `DEFAULT_CONFIG`), `test/window/settings.test.ts` in its list
-`SHOWN_ONLY`. Find the rest with `npm run typecheck` before any run: the key is a required member
-of `WindowConfig`, so every test and helper that builds a whole configuration fails the type check
-until it names it. Done when they pass and every other existing case is unchanged.
+nothing else of them changes (part 3's fourth exception). `test/platform/config.test.ts` holds the
+window's keys three times (the defaults of an empty object, the case that sets every window key, and
+the literal of `DEFAULT_CONFIG`), `test/window/settings.test.ts` in its list `SHOWN_ONLY`. In the
+case that sets every window key the new key goes into the expected value only, as null: the case's
+file sets `window.edge`, and a file with both is an error. Find the rest with `npm run typecheck`
+before any run: the key is a required member of `WindowConfig`, so every test and helper that builds
+a whole configuration fails the type check until it names it. Done when they pass and every other
+existing case is unchanged.
 
 **Task 3: starting the browser on a Mac.** `launchWindow` (`src/cli/window-open.ts`) calls
 `startEdge` (`src/window/edge.ts`), which starts the program through `startWindowsProgram` with the
@@ -1183,17 +1214,23 @@ four arguments (`--app=…`, `--user-data-dir=<profile folder>`, `--no-first-run
 browser, not Edge: the launch errors in `edge.ts`, "Edge was started, but no window connected…" in
 `window-open.ts`, `skydeck window --help` (`src/cli/commands/window.ts`), and uninstall's line
 naming the profile folder (`showProfileFolder` in `src/cli/commands/uninstall.ts`, which reads only
-`C:\…` paths today). On WSL every text stays as it is. Tests first, with a stand-in browser (a
-script like `test/fixtures/fake-edge/` that records its arguments and folder): the arguments, the
+`C:\…` paths today). On WSL `startEdge` starts what `browserProgram` answers (task 2); every text
+stays as it is while `window.browser` is not set, and with it set only the line that advises
+setting a key changes. Tests first, with a stand-in browser (a script like
+`test/fixtures/fake-edge/` that records its arguments and folder): on a Mac the arguments, the
 folder, the profile folder made under the state folder, a missing browser named in the error, and
-uninstall naming the Mac folder. Done when they pass, on Linux with a fake Mac platform and on the
-Mac.
+uninstall naming the Mac folder; on WSL (new cases in `test/window/edge.test.ts`) with
+`window.browser` set, that program is started with the arguments and the folder Edge gets, a
+missing one gives the line that names both keys, and without the key every existing case is
+unchanged. Done when they pass, on Linux with a fake Mac platform and on the Mac.
 
 **Task 4: links** (decision 6.6). `openLink` (`src/window/edge.ts`) uses `rundll32.exe` or Edge. On
 a Mac: `/usr/bin/open <link>` (the link is already limited to http and https by `linkToOpen` in
 `src/text/link.ts`, so it never starts with `-`). `window.links: "edge"` on a Mac is an error that
 names `"default"`. The words for a link that could not be opened (`LINK_FAILED` in
-`src/window/actions.ts`) name Edge and `window.links "edge"`: on a Mac they name neither.
+`src/window/actions.ts`) name Edge and `window.links "edge"`: on a Mac they name neither. On WSL,
+`openLink` with `window.links: "edge"` starts what `browserProgram` answers (task 2), with the
+link as its only argument as today: with `window.browser` set, that program; the words stay.
 
 The key. In the window's terminal a link opens at a click with Ctrl held (`web/terminal-view.js`
 asks `event.ctrlKey` at two places: a link a program marks, and plain text that looks like an
@@ -1204,7 +1241,9 @@ Cmd: `event.metaKey` at both places, and "Cmd+click" in both texts, chosen by th
 changes.
 
 Tests first: with a fake Mac platform, the program and arguments `openLink` starts (a stand-in,
-never the real `open`: task 1), and the two errors' words; for the key, beside the existing link
+never the real `open`: task 1), and the two errors' words; on WSL with `window.links: "edge"` and
+`window.browser` set, that program is started with the link, and without the key Edge, as every
+existing case has it; for the key, beside the existing link
 tests of the page (`grep -rlE "ctrlKey|Ctrl.click" test test-page` shows them): with a server
 that says `'mac'`, a click with Cmd held opens the link and one with Ctrl held does not, and the
 two texts say Cmd; with any other server, every existing case as it is. Done when they pass.
@@ -1235,11 +1274,16 @@ the list:
 - doctor's own help text (`src/cli/commands/doctor.ts`) lists Edge among what the window needs: on
   a Mac it names the browser.
 
+On WSL `checkEdge` checks what `browserProgram` answers (task 2). With `window.browser` not set,
+every line of doctor on Linux and WSL stays byte for byte the same. With it set, the lines keep
+their words (`Edge: <the program>` when it is there) but name that program, and the two that advise
+setting `window.edge` name both keys and say which one the file sets.
+
 Once the window was used, a `problem` of this group counts toward doctor's verdict and its exit
-code. On Linux and WSL every line stays byte for byte the same. Tests first, beside
-`test/cli/commands/doctor-window.test.ts`: the lines on a fake Mac platform, word for word; with a
-used window and everything in order the verdict is `no problems`; its existing cases unchanged.
-Done when they pass.
+code. Tests first, beside `test/cli/commands/doctor-window.test.ts`: the lines on a fake Mac
+platform, word for word; with a used window and everything in order the verdict is `no problems`;
+on WSL with `window.browser` set, the program checked is that one, found and not found; its
+existing cases unchanged. Done when they pass.
 
 **Task 6: the documents.** `docs/install.md` (the window on a Mac: `skydeck window` and Chrome,
 `window.browser`, the table of the `window` keys, Cmd+click on a link, and that a Mac that sleeps
@@ -1346,8 +1390,10 @@ one: stop THAT task, write it into the status file, go on with what does not dep
   file, until M3 task 2 gives the exact arguments.
 - **6.4 The browser** is Google Chrome at its default place; a new key `window.browser` (an absolute
   path to a Chromium-family browser) is valid everywhere; `window.edge` keeps working on WSL exactly
-  as today, and on WSL a set `window.browser` is the program started in `window.edge`'s place (a
-  Chromium-family browser of the Windows side, started as Edge is); both set in one file is an error
+  as today, and on WSL a set `window.browser` is the program in `window.edge`'s place (a
+  Chromium-family browser of the Windows side) for everything that reads it: the window's start,
+  links with `window.links: "edge"`, doctor's check. One function answers which program that is,
+  and a line that advises setting one of the keys names both; both set in one file is an error
   that names both. The profile folder on a Mac is skydeck's own, under its state folder. The
   settings screen is part of this (M2b task 2): it shows the new key, and on a Mac nothing that is
   WSL's (no "Keep WSL running", no "Open links in: Edge"). Reason: one key for every system, and the
