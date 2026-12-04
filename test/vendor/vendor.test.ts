@@ -496,14 +496,19 @@ describe("the patch of addon-serialize's bundle (ruled on #48)", () => {
 
 /**
  * The patch of xterm.js 6.0.0's bundle, restated as the specification: its Linkifier's
- * `mouseleave` listener also forgets the cell and the row the pointer was over, so that a pointer
- * that comes back to the same cell looks the link up again (test-page/terminal.test.ts shows what
- * it fixes: the second Ctrl+click on an OSC 8 link after the pointer went over its bar).
+ * `mouseleave` listener also forgets the cell and the row the pointer was over, and its `onResize`
+ * listener the cell, so that a pointer in the same cell looks the link up again
+ * (test-page/terminal.test.ts shows what it fixes: the second Ctrl+click on an OSC 8 link after
+ * the pointer went over its bar, and after a resize under the pointer).
  */
 const XTERM_REPLACEMENTS: Array<[string, string]> = [
   [
     'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._clearCurrentLink()})',
     'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._lastBufferCell=void 0,this._activeLine=-1,this._clearCurrentLink()})',
+  ],
+  [
+    'this._register(this._bufferService.onResize(()=>{this._clearCurrentLink(),this._wasResized=!0}))',
+    'this._register(this._bufferService.onResize(()=>{this._clearCurrentLink(),this._lastBufferCell=void 0,this._wasResized=!0}))',
   ],
 ];
 

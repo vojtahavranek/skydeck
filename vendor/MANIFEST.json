@@ -4,7 +4,7 @@
       "path": "vendor/xterm/THIRD-PARTY-NOTICES",
       "package": "skydeck",
       "version": "-",
-      "sha256": "333b96fc2a78b89c6785c94b10696181ae27a6d364f126957552c35bd95d0f69"
+      "sha256": "f7c1ce1469ed6003409fae1e002ef102496bc206cb0f725571ff4b37356c84a0"
     },
     {
       "path": "vendor/xterm/addon-fit/LICENSE",
@@ -154,9 +154,9 @@
       "path": "vendor/xterm/xterm/lib/xterm.mjs",
       "package": "@xterm/xterm",
       "version": "6.0.0",
-      "sha256": "3a2e021526773fc8be41fd0349cde9c930ba84e04d4e4c23258ccbb695d52d94",
+      "sha256": "44edda93f51088661bb87778a4b2be762c4878792ffcec0d9911b7403b59097e",
       "upstreamSha256": "b336ec65a086c056d4804b3d4c2347da5663d3f23c3f25be866467bd8857ad59",
-      "patch": "skydeck: the Linkifier forgot the link under the pointer when the pointer left the terminal but not the cell it was over, and looks for a link only when that cell changes, so a pointer that came back to the same cell found no link and a click there activated nothing. Patched: leaving the terminal also forgets the cell and the row, so the next move looks the link up afresh. Unfixed upstream on 2026-12-04; drop the patch when a release fixes it."
+      "patch": "skydeck: the Linkifier forgot the link under the pointer when the pointer left the terminal, and when the terminal was resized, but not the cell it was over, and looks for a link only when that cell changes, so a pointer that came back to the same cell, or stayed in it, found no link and a click there activated nothing. Patched: leaving the terminal also forgets the cell and the row, a resize the cell, so the next move looks the link up afresh. Unfixed upstream on 2026-12-04; drop the patch when a release fixes it."
     },
     {
       "path": "vendor/xterm/xterm/typings/xterm.d.ts",

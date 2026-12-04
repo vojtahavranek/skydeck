@@ -6,9 +6,10 @@ both with SGR 22, which turns off both; it now writes SGR 22 first when either g
 SGR 1 and 2 for what the cell keeps. Everything else in the file is as the package ships it.
 
 vendor/xterm/xterm/lib/xterm.mjs, the bundle of @xterm/xterm 6.0.0, is modified by skydeck
-(scripts/vendor.ts): when the pointer leaves the terminal, its Linkifier now also forgets the
-cell and the row the pointer was over, so that a pointer coming back to the same cell finds the
-link there again. Everything else in the file is as the package ships it.
+(scripts/vendor.ts): when the pointer leaves the terminal, or the terminal is resized, its
+Linkifier now also forgets the cell the pointer was over (on leaving, its row too), so that a
+pointer in the same cell finds the link there again. Everything else in the file is as the
+package ships it.
 
 vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs, the bundle of
 @xterm/addon-unicode-graphemes 0.4.0, contains adapted copies of two packages by Devon Govett:
