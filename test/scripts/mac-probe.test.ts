@@ -5,7 +5,10 @@
 // (the probe writes no file), when it runs a stand-in of Apple's stubs or `claude` with anything but
 // --version, and when it exits other than 0 or prints on stderr. The stand-ins of `node` and of
 // `/usr/bin/env` answer the probe's newer questions (the account's login shell, the two clocks,
-// `env -0`) with personal values around the one word or number the probe may show.
+// `env -0`) with personal values around the one word or number the probe may show. `node` and
+// `perl` complain on stderr at every start, so a start whose stderr the probe does not drop shows;
+// `node -e` takes only the four programs below, word for word, and only with an empty
+// NODE_OPTIONS.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
@@ -66,6 +69,18 @@ const SECRETS = [
   '4242424',
 ];
 
+/** The programs the probe hands to `node -e`, each one line: the stand-in `node` takes no other. */
+const NODE_PROGRAMS = {
+  sqlite: "try{require('node:sqlite');console.log('yes')}catch(e){console.log('no')}",
+  shell:
+    "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}",
+  uptime: "console.log((require('node:os').uptime()).toFixed(2))",
+  hrtime: 'console.log((Number(process.hrtime.bigint()) / 1e9).toFixed(2))',
+};
+
+/** The real perl: the stand-in `perl` and the stand-ins that need one start it by this path. */
+const REAL_PERL = ['/usr/bin/perl', '/bin/perl'].find((path) => existsSync(path)) ?? 'perl';
+
 /** Writes an executable stand-in that runs `body` under /bin/sh. */
 function standIn(dir: string, name: string, body: string): void {
   mkdirSync(dir, { recursive: true });
@@ -91,14 +106,30 @@ function mac(
     parentOf: number;
     developerTools: boolean;
     claudeVersion?: string;
-    /** Whether the stand-in of /usr/bin/env knows -0 (default: it does). */
-    envNul?: boolean;
+    /**
+     * What the stand-in of /usr/bin/env does with -0. `nul` (the default): its whole environment,
+     * a zero byte after each variable. `lines`: the made-up variable and a line end, exit 0 (an env
+     * that takes -0 for nothing). `refuses`: a complaint with a name on both streams, exit 1.
+     * `missing`: there is no such program.
+     */
+    env?: 'nul' | 'lines' | 'refuses' | 'missing';
     /** What os.userInfo().shell is for the stand-in `node` (default: a zsh in the made-up home). */
     accountShell?: string;
+    /**
+     * `good` (the default) answers as a node would. `bad`: no shell at all, an uptime that is no
+     * number, and a process clock whose program fails after it printed. false: no node on PATH.
+     */
+    node?: 'good' | 'bad' | false;
+    /** false: no perl on PATH (default: the real one, behind a stand-in that complains). */
+    perl?: boolean;
   },
 ): Mac {
   const s = sandbox(t);
-  s.link('sh', 'sed', 'awk', 'head', 'sort', 'tr', 'basename', 'env', 'perl', 'sleep');
+  // No `basename`: the probe takes names apart by itself.
+  s.link('sh', 'sed', 'awk', 'head', 'sort', 'tr', 'env', 'sleep');
+  if (options.perl !== false) {
+    standIn(s.bin, 'perl', `echo "perl: a warning that names Jane" >&2\nexec '${REAL_PERL}' "$@"`);
+  }
   const home = join(s.root, 'Users', USER);
   const marks = join(s.root, 'marks');
   mkdirSync(marks);
@@ -184,26 +215,54 @@ function mac(
   for (const name of ['lsof', 'open']) {
     standIn(s.bin, name, `echo ran > '${join(marks, name)}'; exit 0`);
   }
-  // `node -e <program>`: the account's shell with its whole path, an uptime that is nobody's
-  // business, a process clock that is the machine's real monotonic one (so that the probe's
-  // comparison with perl's says yes), and `yes` to anything else (node:sqlite).
-  standIn(
-    nvm,
-    'node',
-    [
-      'case $1 in',
-      '  --version) echo v24.12.0 ;;',
-      '  -e)',
-      '    case $2 in',
-      `      *userInfo*) echo '${options.accountShell ?? `/Users/${USER}/.local/bin/zsh`}' ;;`,
-      '      *os*uptime*) echo 4242424.42 ;;',
-      `      *hrtime*) perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.2f\n", clock_gettime(CLOCK_MONOTONIC)' ;;`,
-      '      *) echo yes ;;',
-      '    esac',
-      '    ;;',
-      'esac',
-    ].join('\n'),
-  );
+  // `node -e <program>` takes only the probe's own four programs (each kept in a file here, one
+  // line), and only with an empty NODE_OPTIONS: anything else leaves a mark. It answers with the
+  // account's shell and its whole path, an uptime that is nobody's business, and a process clock
+  // that is the machine's real monotonic one (so that the probe's comparison with perl's says
+  // yes). It complains on stderr at every start.
+  const programs = join(s.root, 'node-programs');
+  mkdirSync(programs);
+  for (const [name, text] of Object.entries(NODE_PROGRAMS)) {
+    writeFileSync(join(programs, `${name}.js`), `${text}\n`);
+  }
+  const clock = `'${REAL_PERL}' -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.2f\n", clock_gettime(CLOCK_MONOTONIC)'`;
+  const answers =
+    options.node === 'bad'
+      ? { shell: 'echo', uptime: 'echo NaN', hrtime: 'echo 4242424.42; exit 3' }
+      : {
+          shell: `echo '${options.accountShell ?? `/Users/${USER}/.local/bin/zsh`}'`,
+          uptime: 'echo 4242424.42',
+          hrtime: clock,
+        };
+  if (options.node !== false) {
+    standIn(
+      nvm,
+      'node',
+      [
+        'echo "node: a warning that names Jane" >&2',
+        'case $1 in',
+        '  --version) echo v24.12.0; exit 0 ;;',
+        '  -e) ;;',
+        `  *) echo "$*" > '${join(marks, 'node-arguments')}'; exit 1 ;;`,
+        'esac',
+        `if [ -n "\${NODE_OPTIONS-}" ]; then echo set > '${join(marks, 'node-options')}'; fi`,
+        'for name in sqlite shell uptime hrtime; do',
+        `  IFS= read -r want < '${programs}/'$name.js`,
+        '  if [ "$2" = "$want" ]; then',
+        '    case $name in',
+        '      sqlite) echo yes ;;',
+        `      shell) ${answers.shell} ;;`,
+        `      uptime) ${answers.uptime} ;;`,
+        `      hrtime) ${answers.hrtime} ;;`,
+        '    esac',
+        '    exit',
+        '  fi',
+        'done',
+        `echo "$2" > '${join(marks, 'node-program')}'`,
+        'exit 1',
+      ].join('\n'),
+    );
+  }
   standIn(
     s.bin,
     'python3-real',
@@ -224,22 +283,28 @@ function mac(
   for (const name of ['python3', 'git']) {
     standIn(stubs, name, `echo ran > '${join(marks, name)}'; echo "Jane"; exit 1`);
   }
-  // /usr/bin/env, which the probe asks by its full path: with -0 it prints its environment's one
-  // made-up variable and a zero byte, or (a system whose env has no -0) complains, with a name, on
-  // both streams. Anything else is the real env's: this folder is first on PATH, and the probe
-  // also starts programs through `env`.
-  standIn(
-    stubs,
-    'env',
-    [
-      'case $1 in',
-      options.envNul === false
-        ? '  -0) echo "env: illegal option for Jane"; echo "env: Jane" >&2; exit 1 ;;'
-        : '  -0) printf \'SKYDECK_PROBE=%s\\0\' "${SKYDECK_PROBE-}" ;;',
-      '  *) exec /usr/bin/env "$@" ;;',
-      'esac',
-    ].join('\n'),
-  );
+  // /usr/bin/env, which the probe asks by its full path. With -0 it prints its WHOLE environment,
+  // a zero byte after each variable (but the three a shell makes for itself), so that a probe
+  // that asks with more than its one made-up variable gets more than that one back; the other
+  // answers are `options.env`'s. Anything else is the real env's: this folder is first on PATH,
+  // and the probe also starts programs through `env`.
+  const dash0 = {
+    nul: `exec '${REAL_PERL}' -e 'print map { "$_=$ENV{$_}\\0" } grep { !/^(PWD|OLDPWD|SHLVL|_)$/ } sort keys %ENV'`,
+    lines: 'printf \'SKYDECK_PROBE=%s\\n\' "${SKYDECK_PROBE-}"',
+    refuses: 'echo "env: illegal option for Jane"; echo "env: Jane" >&2; exit 1',
+  };
+  if (options.env !== 'missing') {
+    standIn(
+      stubs,
+      'env',
+      [
+        'case $1 in',
+        `  -0) ${dash0[options.env ?? 'nul']} ;;`,
+        '  *) exec /usr/bin/env "$@" ;;',
+        'esac',
+      ].join('\n'),
+    );
+  }
   standIn(
     accented,
     'zsh',
@@ -275,6 +340,8 @@ function mac(
         CLAUDE_CONFIG_DIR: undefined,
         TMPDIR: join(s.root, 'var', 'folders', 'jq', `${USER}-T`),
         SHELL: '/bin/zsh',
+        // The person's own options for node: no `node -e` of the probe may run with them.
+        NODE_OPTIONS: `--require /Users/${USER}/acme.js`,
         TERM_PROGRAM: 'Apple_Terminal',
         // A Mac terminal's own variables: three of the probe's list, and one that is not on it.
         TERM_SESSION_ID: `w0t1p0:${SESSION}`,
@@ -438,13 +505,14 @@ describe('scripts/mac-probe.sh', () => {
           'LC_TERMINAL_VERSION here: no',
           'COLORFGBG here: no',
           '__CFBundleIdentifier here: yes',
-          'XPC_SERVICE_NAME here: no',
           'LaunchInstanceID here: no',
-          'SECURITYSESSIONID here: no',
         ],
       );
       // The clocks: forms only; node's process clock is the one perl reads, its os.uptime() not.
-      assert.match(line(ran.stdout, '/proc/uptime'), /^(there|not there)$/);
+      assert.equal(
+        line(ran.stdout, '/proc/uptime'),
+        existsSync('/proc/uptime') ? 'there' : 'not there',
+      );
       assert.match(line(ran.stdout, 'perl CLOCK_MONOTONIC'), /^\[9+\.99\]$/);
       assert.equal(line(ran.stdout, 'node os.uptime()'), '[9999999.99]');
       assert.equal(
@@ -522,7 +590,7 @@ describe('scripts/mac-probe.sh', () => {
     const m = mac(t, {
       parentOf: 1,
       developerTools: false,
-      envNul: false,
+      env: 'refuses',
       accountShell: '/opt/acme/bin/payroll-shell',
     });
     const folder = join(m.s.root, 'Users', USER, `Jane's Claude Přemysl`);
@@ -530,13 +598,20 @@ describe('scripts/mac-probe.sh', () => {
     const ran = runProbe(
       m,
       ['/bin/sh'],
-      m.env({ CLAUDE_CONFIG_DIR: folder, CLAUDECODE: undefined, CLAUDE_PID: undefined }),
+      m.env({
+        CLAUDE_CONFIG_DIR: folder,
+        CLAUDECODE: undefined,
+        CLAUDE_PID: undefined,
+        // A value that starts like an option: only what follows its last slash is looked at.
+        SHELL: '-e/opt/acme/bin/fish',
+      }),
     );
 
     assert.equal(ran.stderr, '');
     assert.equal(ran.status, 0, ran.stdout);
     assertNothingPersonal(ran.stdout);
     assert.equal(line(ran.stdout, 'developer tools'), 'not found');
+    assert.equal(line(ran.stdout, 'login shell'), 'fish');
     // An env without -0, and a login shell that is none of the known ones: `no` and `other`.
     assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no');
     assert.equal(line(ran.stdout, "the account's login shell, as node reads it"), 'other');
@@ -562,17 +637,60 @@ describe('scripts/mac-probe.sh', () => {
   });
 
   test('a program that does not answer is ended after five seconds', (t) => {
-    const m = mac(t, { parentOf: OWN_PID, developerTools: true, claudeVersion: 'exec sleep 30' });
+    const m = mac(t, {
+      parentOf: OWN_PID,
+      developerTools: true,
+      claudeVersion: 'exec sleep 30',
+      env: 'lines',
+    });
     liveFiles(join(m.home, '.claude'));
     const ran = runProbe(m, ['/bin/sh'], m.env());
 
     assert.equal(ran.stderr, '');
     assert.equal(ran.status, 0, ran.stdout);
     assertNothingPersonal(ran.stdout);
+    // An env that prints lines for -0, at exit 0: judged by the zero byte, so `no`.
+    assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no');
     assert.equal(
       line(ran.stdout, 'claude'),
       'no version number in its answer  (~/.local/bin/claude)',
     );
     assert.ok(ran.ms < 20_000, `the probe took ${ran.ms} ms`);
+  });
+
+  test('a node that answers nothing usable, and no /usr/bin/env: each line says so in fixed words', (t) => {
+    const m = mac(t, { parentOf: OWN_PID, developerTools: true, node: 'bad', env: 'missing' });
+    liveFiles(join(m.home, '.claude'));
+    const ran = runProbe(m, ['/bin/sh'], m.env());
+
+    assert.equal(ran.stderr, '');
+    assert.equal(ran.status, 0, ran.stdout);
+    assertNothingPersonal(ran.stdout);
+    assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no env there');
+    assert.equal(line(ran.stdout, "the account's login shell, as node reads it"), 'none');
+    assert.equal(line(ran.stdout, 'node os.uptime()'), 'no number in its answer');
+    assert.equal(line(ran.stdout, 'node process.hrtime'), 'failed');
+    assert.equal(ran.stdout.includes("is perl's CLOCK_MONOTONIC"), false);
+  });
+
+  test('without node and without perl: the lines that need them say so, and nothing fails', (t) => {
+    const m = mac(t, { parentOf: OWN_PID, developerTools: true, node: false, perl: false });
+    liveFiles(join(m.home, '.claude'));
+    const ran = runProbe(m, ['/bin/sh'], m.env());
+
+    assert.equal(ran.stderr, '');
+    assert.equal(ran.status, 0, ran.stdout);
+    assertNothingPersonal(ran.stdout);
+    assert.equal(line(ran.stdout, "the account's login shell, as node reads it"), 'no node');
+    assert.equal(line(ran.stdout, 'perl CLOCK_MONOTONIC'), 'not available');
+    assert.equal(line(ran.stdout, 'node'), 'not found');
+    assert.equal(line(ran.stdout, "node's clocks"), 'not read: no node');
+    assert.equal(line(ran.stdout, 'perl'), 'not found');
+    // The answer of /usr/bin/env needs neither.
+    assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'yes');
+    assert.equal(
+      line(ran.stdout, 'its sessions folder'),
+      'there, but perl was not found: files not read',
+    );
   });
 });

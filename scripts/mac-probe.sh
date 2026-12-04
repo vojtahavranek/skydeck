@@ -5,11 +5,17 @@
 #     sh scripts/mac-probe.sh
 #
 # It changes nothing: it writes no file, installs nothing, starts no Claude Code session and reads
-# no settings file and no transcript. It reads the answers of system commands (uname, sw_vers,
-# sysctl, ps, date, env, the --version of a few programs) and Claude Code's small live-session files
-# (<Claude Code's folder>/sessions/<pid>.json), of which it prints only the field names and the
-# form of the values. Run inside Claude Code, it reads the live-session file of the Claude Code it
-# runs under; run in a plain terminal, the newest three.
+# no settings file and no transcript. It reads the answers of the programs it starts and Claude
+# Code's small live-session files (<Claude Code's folder>/sessions/<pid>.json), of which it prints
+# only the field names and the form of the values. Run inside Claude Code, it reads the
+# live-session file of the Claude Code it runs under; run in a plain terminal, the newest three.
+#
+# The programs it starts, all of them: uname, sw_vers, xcode-select -p, sysctl -n, ps, date,
+# vm_stat and /usr/bin/env, each asked for a fact; node, python3, git, zsh, gh and claude with
+# --version; node -e (four one-line questions: node:sqlite, the account's shell, two clocks),
+# python3 -I -c (what its modules hold), zsh -fc (its clock) and perl -e (a time limit for every
+# program, two clocks, the cost of ps, the live-session files); and sed, awk, head and tr on their
+# answers.
 #
 # It never runs /usr/bin/python3 or /usr/bin/git when they are only Apple's stubs, which open the
 # "install the developer tools" window. Every program it starts is ended after five seconds at the
@@ -158,10 +164,13 @@ if [ -n "$devdir" ] && [ -d "$devdir" ]; then
 else
   say "developer tools" "not found"
 fi
-say "login shell" "$(one_of "$(basename "${SHELL:-unknown}")" zsh bash sh fish dash ksh tcsh)"
+shell_path=${SHELL:-unknown}
+say "login shell" "$(one_of "${shell_path##*/}" zsh bash sh fish dash ksh tcsh)"
 if have node; then
-  # The shell the account names, as skydeck reads it (os.userInfo().shell): its name only.
-  if out=$(limited node -e "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}" 2>/dev/null </dev/null); then
+  # The shell the account names, as skydeck reads it (os.userInfo().shell): its name only. Every
+  # node -e of this script runs with an empty NODE_OPTIONS: the person's own could make node load
+  # a file of theirs or open a port.
+  if out=$(limited env NODE_OPTIONS= node -e "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}" 2>/dev/null </dev/null); then
     name=$(printf '%s\n' "$out" | LC_ALL=C sed -e 's#.*/##' | head -n 1)
     say "the account's login shell, as node reads it" "$(one_of "${name:-none}" zsh bash sh fish dash ksh tcsh none)"
   else
@@ -204,17 +213,19 @@ else
 fi
 
 section "a Mac terminal's own variables (names from a fixed list; yes or no)"
-# Whether each is set, never its value: skydeck leaves a terminal's own variables out of what it
-# compares and of what a session gets.
+# Whether each is set in this script's environment, never its value: skydeck leaves a terminal's
+# own variables out of what it compares and of what a session gets. A yes says that the terminal
+# this script (or the Claude Code it runs under) was started from sets the name; where nothing
+# was started from a terminal, every line says no, which decides nothing.
 LC_ALL=C awk 'BEGIN {
-  n = split("TERM_SESSION_ID ITERM_PROFILE LC_TERMINAL LC_TERMINAL_VERSION COLORFGBG __CFBundleIdentifier XPC_SERVICE_NAME LaunchInstanceID SECURITYSESSIONID", known, " ")
+  n = split("TERM_SESSION_ID ITERM_PROFILE LC_TERMINAL LC_TERMINAL_VERSION COLORFGBG __CFBundleIdentifier LaunchInstanceID", known, " ")
   for (i = 1; i <= n; i++) print known[i] " here: " ((known[i] in ENVIRON) ? "yes" : "no")
 }'
 
 section "programs"
 version_of node
 if have node; then
-  if out=$(limited node -e "try{require('node:sqlite');console.log('yes')}catch(e){console.log('no')}" 2>/dev/null </dev/null); then
+  if out=$(limited env NODE_OPTIONS= node -e "try{require('node:sqlite');console.log('yes')}catch(e){console.log('no')}" 2>/dev/null </dev/null); then
     say "node:sqlite" "$(one_of "$out" yes no)"
   else
     say "node:sqlite" "failed"
@@ -270,7 +281,8 @@ if have perl; then masked "perl Time::HiRes" perl -MTime::HiRes=time -e 'printf 
 
 section "uptime (masked): a clock that never steps back, for a later change"
 # On Linux the hook reads /proc/uptime. Whether perl (which a hook could run) and node can read such
-# a clock on a Mac, and whether the two read the same one.
+# a clock on a Mac, and whether two readings agree now. A yes says only that: two clocks that
+# differ by the time the machine has slept agree on one that has not slept since it started.
 if [ -r /proc/uptime ]; then say "/proc/uptime" "there"; else say "/proc/uptime" "not there"; fi
 monotonic=
 if have perl; then
@@ -287,7 +299,7 @@ esac
 # seconds of what perl reads now.
 node_clock() {
   label=$1
-  if ! seconds=$(limited node -e "console.log(($2).toFixed(2))" 2>/dev/null </dev/null); then
+  if ! seconds=$(limited env NODE_OPTIONS= node -e "console.log(($2).toFixed(2))" 2>/dev/null </dev/null); then
     say "node $label" "failed"
     return
   fi
@@ -312,7 +324,7 @@ if have node; then
   node_clock "os.uptime()" "require('node:os').uptime()"
   node_clock "process.hrtime" "Number(process.hrtime.bigint()) / 1e9"
 else
-  say "node" "not found: its clocks not read"
+  say "node's clocks" "not read: no node"
 fi
 
 section "boot identity (masked)"
