@@ -6,7 +6,7 @@
 #
 # It changes nothing: it writes no file, installs nothing, starts no Claude Code session and reads
 # no settings file and no transcript. It reads the answers of system commands (uname, sw_vers,
-# sysctl, ps, date, the --version of a few programs) and Claude Code's small live-session files
+# sysctl, ps, date, env, the --version of a few programs) and Claude Code's small live-session files
 # (<Claude Code's folder>/sessions/<pid>.json), of which it prints only the field names and the
 # form of the values. Run inside Claude Code, it reads the live-session file of the Claude Code it
 # runs under; run in a plain terminal, the newest three.
@@ -20,7 +20,7 @@
 # masked: letters become a or A, digits 9, and any other character but plain punctuation ?.
 # Read the output before you send it anyway.
 
-PROBE_VERSION=1
+PROBE_VERSION=2
 
 say() { printf '%s: %s\n' "$1" "$2"; }
 section() { printf '\n--- %s ---\n' "$1"; }
@@ -107,8 +107,8 @@ number() {
   fi
 }
 
-# Apple's stubs of python3 and git live in /usr/bin. (The suite's test points this at a folder of
-# its own; nothing else may.)
+# Apple's stubs of python3 and git live in /usr/bin, and so does the env that skydeck's doctor asks
+# for an environment. (The suite's test points this at a folder of its own; nothing else may.)
 stub_dir=/usr/bin
 if [ "${SKYDECK_TEST_NO_WINDOWS-}" = 1 ] && [ -n "${SKYDECK_TEST_STUB_DIR-}" ]; then
   stub_dir=$SKYDECK_TEST_STUB_DIR
@@ -159,6 +159,17 @@ else
   say "developer tools" "not found"
 fi
 say "login shell" "$(one_of "$(basename "${SHELL:-unknown}")" zsh bash sh fish dash ksh tcsh)"
+if have node; then
+  # The shell the account names, as skydeck reads it (os.userInfo().shell): its name only.
+  if out=$(limited node -e "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}" 2>/dev/null </dev/null); then
+    name=$(printf '%s\n' "$out" | LC_ALL=C sed -e 's#.*/##' | head -n 1)
+    say "the account's login shell, as node reads it" "$(one_of "${name:-none}" zsh bash sh fish dash ksh tcsh none)"
+  else
+    say "the account's login shell, as node reads it" "failed"
+  fi
+else
+  say "the account's login shell, as node reads it" "no node"
+fi
 say "terminal program" "$(one_of "${TERM_PROGRAM:-not set}" "not set" Apple_Terminal iTerm.app vscode WezTerm ghostty tmux WarpTerminal Hyper Tabby kitty Alacritty)"
 if [ -n "${XDG_RUNTIME_DIR:-}" ]; then say "XDG_RUNTIME_DIR" "set"; else say "XDG_RUNTIME_DIR" "not set"; fi
 if [ -n "${TMPDIR:-}" ]; then
@@ -178,6 +189,27 @@ case ":$PATH:" in
   *":$HOME/.local/bin:"*) say "PATH holds ~/.local/bin" "yes" ;;
   *) say "PATH holds ~/.local/bin" "no" ;;
 esac
+# skydeck's doctor asks a login shell for its environment with /usr/bin/env -0 (a zero byte after
+# each variable). Asked here with an environment of one made-up variable, so that nothing of this
+# one is read; only yes or no is said.
+env_program=$stub_dir/env
+if [ -x "$env_program" ]; then
+  out=$(limited "$env_program" -i SKYDECK_PROBE=1 "$env_program" -0 2>/dev/null </dev/null | tr '\000' ':')
+  case $out in
+    SKYDECK_PROBE=1:) say "/usr/bin/env -0" "yes" ;;
+    *) say "/usr/bin/env -0" "no" ;;
+  esac
+else
+  say "/usr/bin/env -0" "no env there"
+fi
+
+section "a Mac terminal's own variables (names from a fixed list; yes or no)"
+# Whether each is set, never its value: skydeck leaves a terminal's own variables out of what it
+# compares and of what a session gets.
+LC_ALL=C awk 'BEGIN {
+  n = split("TERM_SESSION_ID ITERM_PROFILE LC_TERMINAL LC_TERMINAL_VERSION COLORFGBG __CFBundleIdentifier XPC_SERVICE_NAME LaunchInstanceID SECURITYSESSIONID", known, " ")
+  for (i = 1; i <= n; i++) print known[i] " here: " ((known[i] in ENVIRON) ? "yes" : "no")
+}'
 
 section "programs"
 version_of node
@@ -235,6 +267,53 @@ else
   say "zsh EPOCHREALTIME" "no zsh"
 fi
 if have perl; then masked "perl Time::HiRes" perl -MTime::HiRes=time -e 'printf "%.6f", time'; fi
+
+section "uptime (masked): a clock that never steps back, for a later change"
+# On Linux the hook reads /proc/uptime. Whether perl (which a hook could run) and node can read such
+# a clock on a Mac, and whether the two read the same one.
+if [ -r /proc/uptime ]; then say "/proc/uptime" "there"; else say "/proc/uptime" "not there"; fi
+monotonic=
+if have perl; then
+  monotonic=$(limited perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.2f", clock_gettime(CLOCK_MONOTONIC)' 2>/dev/null </dev/null) || monotonic=
+fi
+case $monotonic in
+  '' | *[!0-9.]*)
+    monotonic=
+    say "perl CLOCK_MONOTONIC" "not available"
+    ;;
+  *) say "perl CLOCK_MONOTONIC" "[$(printf '%s' "$monotonic" | mask)]" ;;
+esac
+# label, then a node expression that gives seconds: its masked form, and whether it is within two
+# seconds of what perl reads now.
+node_clock() {
+  label=$1
+  if ! seconds=$(limited node -e "console.log(($2).toFixed(2))" 2>/dev/null </dev/null); then
+    say "node $label" "failed"
+    return
+  fi
+  case $seconds in
+    '' | *[!0-9.]*)
+      say "node $label" "no number in its answer"
+      return
+      ;;
+  esac
+  say "node $label" "[$(printf '%s' "$seconds" | mask)]"
+  if [ -n "$monotonic" ]; then
+    # The program is perl's: its $ are perl's, not this shell's.
+    # shellcheck disable=SC2016
+    same=$(limited perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e '
+      my $d = clock_gettime(CLOCK_MONOTONIC) - shift;
+      print abs($d) <= 2 ? "yes" : "no";
+    ' "$seconds" 2>/dev/null </dev/null)
+    say "node $label is perl's CLOCK_MONOTONIC (within 2 s)" "$(one_of "${same:-unknown}" yes no unknown)"
+  fi
+}
+if have node; then
+  node_clock "os.uptime()" "require('node:os').uptime()"
+  node_clock "process.hrtime" "Number(process.hrtime.bigint()) / 1e9"
+else
+  say "node" "not found: its clocks not read"
+fi
 
 section "boot identity (masked)"
 if have sysctl; then

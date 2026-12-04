@@ -3,7 +3,9 @@
 // may run against this machine's own home). Its output is meant for a public pull request, so a case
 // fails when it prints any of the made-up personal values, when anything in the sandbox changes
 // (the probe writes no file), when it runs a stand-in of Apple's stubs or `claude` with anything but
-// --version, and when it exits other than 0 or prints on stderr.
+// --version, and when it exits other than 0 or prints on stderr. The stand-ins of `node` and of
+// `/usr/bin/env` answer the probe's newer questions (the account's login shell, the two clocks,
+// `env -0`) with personal values around the one word or number the probe may show.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
@@ -56,6 +58,12 @@ const SECRETS = [
   '7654321',
   String(OTHER_PID),
   String(OWN_PID),
+  // The values of the made-up terminal's variables, and the shell and the uptime `node` answers.
+  'w0t1p0',
+  'Payroll',
+  'com.acme',
+  'payroll-shell',
+  '4242424',
 ];
 
 /** Writes an executable stand-in that runs `body` under /bin/sh. */
@@ -79,7 +87,15 @@ interface Mac {
  */
 function mac(
   t: TestContext,
-  options: { parentOf: number; developerTools: boolean; claudeVersion?: string },
+  options: {
+    parentOf: number;
+    developerTools: boolean;
+    claudeVersion?: string;
+    /** Whether the stand-in of /usr/bin/env knows -0 (default: it does). */
+    envNul?: boolean;
+    /** What os.userInfo().shell is for the stand-in `node` (default: a zsh in the made-up home). */
+    accountShell?: string;
+  },
 ): Mac {
   const s = sandbox(t);
   s.link('sh', 'sed', 'awk', 'head', 'sort', 'tr', 'basename', 'env', 'perl', 'sleep');
@@ -168,7 +184,26 @@ function mac(
   for (const name of ['lsof', 'open']) {
     standIn(s.bin, name, `echo ran > '${join(marks, name)}'; exit 0`);
   }
-  standIn(nvm, 'node', 'case $1 in --version) echo v24.12.0 ;; -e) echo yes ;; esac');
+  // `node -e <program>`: the account's shell with its whole path, an uptime that is nobody's
+  // business, a process clock that is the machine's real monotonic one (so that the probe's
+  // comparison with perl's says yes), and `yes` to anything else (node:sqlite).
+  standIn(
+    nvm,
+    'node',
+    [
+      'case $1 in',
+      '  --version) echo v24.12.0 ;;',
+      '  -e)',
+      '    case $2 in',
+      `      *userInfo*) echo '${options.accountShell ?? `/Users/${USER}/.local/bin/zsh`}' ;;`,
+      '      *os*uptime*) echo 4242424.42 ;;',
+      `      *hrtime*) perl -MTime::HiRes=clock_gettime,CLOCK_MONOTONIC -e 'printf "%.2f\n", clock_gettime(CLOCK_MONOTONIC)' ;;`,
+      '      *) echo yes ;;',
+      '    esac',
+      '    ;;',
+      'esac',
+    ].join('\n'),
+  );
   standIn(
     s.bin,
     'python3-real',
@@ -189,6 +224,22 @@ function mac(
   for (const name of ['python3', 'git']) {
     standIn(stubs, name, `echo ran > '${join(marks, name)}'; echo "Jane"; exit 1`);
   }
+  // /usr/bin/env, which the probe asks by its full path: with -0 it prints its environment's one
+  // made-up variable and a zero byte, or (a system whose env has no -0) complains, with a name, on
+  // both streams. Anything else is the real env's: this folder is first on PATH, and the probe
+  // also starts programs through `env`.
+  standIn(
+    stubs,
+    'env',
+    [
+      'case $1 in',
+      options.envNul === false
+        ? '  -0) echo "env: illegal option for Jane"; echo "env: Jane" >&2; exit 1 ;;'
+        : '  -0) printf \'SKYDECK_PROBE=%s\\0\' "${SKYDECK_PROBE-}" ;;',
+      '  *) exec /usr/bin/env "$@" ;;',
+      'esac',
+    ].join('\n'),
+  );
   standIn(
     accented,
     'zsh',
@@ -225,6 +276,11 @@ function mac(
         TMPDIR: join(s.root, 'var', 'folders', 'jq', `${USER}-T`),
         SHELL: '/bin/zsh',
         TERM_PROGRAM: 'Apple_Terminal',
+        // A Mac terminal's own variables: three of the probe's list, and one that is not on it.
+        TERM_SESSION_ID: `w0t1p0:${SESSION}`,
+        ITERM_PROFILE: 'Payroll',
+        __CFBundleIdentifier: 'com.acme.terminal',
+        ACME_TERMINAL_TAB: '7',
         CLAUDECODE: '1',
         CLAUDE_PID: String(OWN_PID),
         CLAUDE_CODE_SESSION_ID: SESSION,
@@ -369,7 +425,37 @@ describe('scripts/mac-probe.sh', () => {
         /^found \(\/.*\/Library\/Developer\/CommandLineTools\)$/,
       );
       assert.equal(line(ran.stdout, 'login shell'), 'zsh');
+      assert.equal(line(ran.stdout, "the account's login shell, as node reads it"), 'zsh');
       assert.equal(line(ran.stdout, 'terminal program'), 'Apple_Terminal');
+      assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'yes');
+      // A Mac terminal's own variables: every name of the fixed list, set or not, and no other.
+      assert.deepEqual(
+        ran.stdout.split('\n').filter((l) => / here: (yes|no)$/.test(l) && !l.startsWith('CLAUDE')),
+        [
+          'TERM_SESSION_ID here: yes',
+          'ITERM_PROFILE here: yes',
+          'LC_TERMINAL here: no',
+          'LC_TERMINAL_VERSION here: no',
+          'COLORFGBG here: no',
+          '__CFBundleIdentifier here: yes',
+          'XPC_SERVICE_NAME here: no',
+          'LaunchInstanceID here: no',
+          'SECURITYSESSIONID here: no',
+        ],
+      );
+      // The clocks: forms only; node's process clock is the one perl reads, its os.uptime() not.
+      assert.match(line(ran.stdout, '/proc/uptime'), /^(there|not there)$/);
+      assert.match(line(ran.stdout, 'perl CLOCK_MONOTONIC'), /^\[9+\.99\]$/);
+      assert.equal(line(ran.stdout, 'node os.uptime()'), '[9999999.99]');
+      assert.equal(
+        line(ran.stdout, "node os.uptime() is perl's CLOCK_MONOTONIC (within 2 s)"),
+        'no',
+      );
+      assert.match(line(ran.stdout, 'node process.hrtime'), /^\[9+\.99\]$/);
+      assert.equal(
+        line(ran.stdout, "node process.hrtime is perl's CLOCK_MONOTONIC (within 2 s)"),
+        'yes',
+      );
       assert.match(line(ran.stdout, 'TMPDIR'), /^set, \d+ bytes, \d+ bytes without links$/);
       assert.match(
         line(ran.stdout, "a terminal socket's path under this home"),
@@ -433,7 +519,12 @@ describe('scripts/mac-probe.sh', () => {
   }
 
   test('in a plain terminal, with a Claude folder of its own and no developer tools: the newest live-session files, never a stub', (t) => {
-    const m = mac(t, { parentOf: 1, developerTools: false });
+    const m = mac(t, {
+      parentOf: 1,
+      developerTools: false,
+      envNul: false,
+      accountShell: '/opt/acme/bin/payroll-shell',
+    });
     const folder = join(m.s.root, 'Users', USER, `Jane's Claude Přemysl`);
     liveFiles(folder);
     const ran = runProbe(
@@ -446,6 +537,9 @@ describe('scripts/mac-probe.sh', () => {
     assert.equal(ran.status, 0, ran.stdout);
     assertNothingPersonal(ran.stdout);
     assert.equal(line(ran.stdout, 'developer tools'), 'not found');
+    // An env without -0, and a login shell that is none of the known ones: `no` and `other`.
+    assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no');
+    assert.equal(line(ran.stdout, "the account's login shell, as node reads it"), 'other');
     assert.equal(
       line(ran.stdout, 'python3'),
       "only Apple's stub (no developer tools found); not run",
