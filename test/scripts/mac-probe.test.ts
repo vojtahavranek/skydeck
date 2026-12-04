@@ -7,11 +7,19 @@
 // `/usr/bin/env` answer the probe's newer questions (the account's login shell, the two clocks,
 // `env -0`) with personal values around the one word or number the probe may show. `node` and
 // `perl` complain on stderr at every start, so a start whose stderr the probe does not drop shows;
-// `node -e` takes only the four programs below, word for word, and only with an empty
-// NODE_OPTIONS.
+// `node -e` takes only the four programs below, word for word; and each leaves a mark when one of
+// the person's variables that can make it load or write a file (EMPTIED) reaches it not empty.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -78,6 +86,25 @@ const NODE_PROGRAMS = {
   hrtime: 'console.log((Number(process.hrtime.bigint()) / 1e9).toFixed(2))',
 };
 
+/**
+ * The person's variables that make node or perl load a file, open a port or write a file: the
+ * probe starts each program with its own emptied, and the made-up Mac sets every one.
+ */
+const EMPTIED = {
+  node: ['NODE_OPTIONS', 'NODE_V8_COVERAGE', 'NODE_COMPILE_CACHE', 'NODE_REDIRECT_WARNINGS'],
+  perl: ['PERL5OPT', 'PERL5LIB'],
+};
+
+/** The lines of a stand-in that leave a mark for each of `program`'s variables that is not empty. */
+function marksOfSet(program: 'node' | 'perl', marks: string): string[] {
+  return [
+    `for name in ${EMPTIED[program].join(' ')}; do`,
+    '  eval "value=\\${$name-}"',
+    `  if [ -n "$value" ]; then echo set > '${marks}/${program}-'$name; fi`,
+    'done',
+  ];
+}
+
 /** The real perl: the stand-in `perl` and the stand-ins that need one start it by this path. */
 const REAL_PERL = ['/usr/bin/perl', '/bin/perl'].find((path) => existsSync(path)) ?? 'perl';
 
@@ -127,12 +154,20 @@ function mac(
   const s = sandbox(t);
   // No `basename`: the probe takes names apart by itself.
   s.link('sh', 'sed', 'awk', 'head', 'sort', 'tr', 'env', 'sleep');
-  if (options.perl !== false) {
-    standIn(s.bin, 'perl', `echo "perl: a warning that names Jane" >&2\nexec '${REAL_PERL}' "$@"`);
-  }
   const home = join(s.root, 'Users', USER);
   const marks = join(s.root, 'marks');
   mkdirSync(marks);
+  if (options.perl !== false) {
+    standIn(
+      s.bin,
+      'perl',
+      [
+        'echo "perl: a warning that names Jane" >&2',
+        ...marksOfSet('perl', marks),
+        `exec '${REAL_PERL}' "$@"`,
+      ].join('\n'),
+    );
+  }
   const stubs = join(s.root, 'usr-bin');
   const developer = join(s.root, 'Library', 'Developer', 'CommandLineTools');
   const nvm = join(home, '.nvm', 'versions', 'node', 'v24.12.0', 'bin');
@@ -216,7 +251,8 @@ function mac(
     standIn(s.bin, name, `echo ran > '${join(marks, name)}'; exit 0`);
   }
   // `node -e <program>` takes only the probe's own four programs (each kept in a file here, one
-  // line), and only with an empty NODE_OPTIONS: anything else leaves a mark. It answers with the
+  // line): any other leaves a mark, and so does one of its variables that is not empty, at any
+  // start (`--version` too). It answers with the
   // account's shell and its whole path, an uptime that is nobody's business, and a process clock
   // that is the machine's real monotonic one (so that the probe's comparison with perl's says
   // yes). It complains on stderr at every start.
@@ -240,12 +276,12 @@ function mac(
       'node',
       [
         'echo "node: a warning that names Jane" >&2',
+        ...marksOfSet('node', marks),
         'case $1 in',
         '  --version) echo v24.12.0; exit 0 ;;',
         '  -e) ;;',
         `  *) echo "$*" > '${join(marks, 'node-arguments')}'; exit 1 ;;`,
         'esac',
-        `if [ -n "\${NODE_OPTIONS-}" ]; then echo set > '${join(marks, 'node-options')}'; fi`,
         'for name in sqlite shell uptime hrtime; do',
         `  IFS= read -r want < '${programs}/'$name.js`,
         '  if [ "$2" = "$want" ]; then',
@@ -340,8 +376,13 @@ function mac(
         CLAUDE_CONFIG_DIR: undefined,
         TMPDIR: join(s.root, 'var', 'folders', 'jq', `${USER}-T`),
         SHELL: '/bin/zsh',
-        // The person's own options for node: no `node -e` of the probe may run with them.
+        // The person's own settings for node and perl: neither may be started with them.
         NODE_OPTIONS: `--require /Users/${USER}/acme.js`,
+        NODE_V8_COVERAGE: `/Users/${USER}/coverage`,
+        NODE_COMPILE_CACHE: `/Users/${USER}/.cache/node`,
+        NODE_REDIRECT_WARNINGS: `/Users/${USER}/node-warnings.txt`,
+        PERL5OPT: '-w',
+        PERL5LIB: `/Users/${USER}/perl5`,
         TERM_PROGRAM: 'Apple_Terminal',
         // A Mac terminal's own variables: three of the probe's list, and one that is not on it.
         TERM_SESSION_ID: `w0t1p0:${SESSION}`,
@@ -692,5 +733,55 @@ describe('scripts/mac-probe.sh', () => {
       line(ran.stdout, 'its sessions folder'),
       'there, but perl was not found: files not read',
     );
+  });
+
+  test('by its text: node and perl are each started in one place, inside the time limit, with the person’s variables for them emptied', () => {
+    const lines = readFileSync(probe, 'utf8')
+      .split('\n')
+      .filter((text) => !/^\s*#/.test(text));
+    const text = lines.join('\n');
+    assert.ok(
+      text.includes(
+        [
+          'limited() {',
+          '  if have perl; then',
+          `    env ${EMPTIED.perl.map((name) => `${name}=`).join(' ')} perl -e 'alarm 5; exec @ARGV or exit 127' "$@"`,
+          '  else',
+          '    "$@"',
+          '  fi',
+          '}',
+        ].join('\n'),
+      ),
+      'the time limit is no longer where perl is started, with its variables emptied',
+    );
+    assert.ok(
+      text.includes(
+        [
+          'node_run() {',
+          `  limited env ${EMPTIED.node.map((name) => `${name}=`).join(' ')} node "$@"`,
+          '}',
+        ].join('\n'),
+      ),
+      'node is no longer started inside the time limit with its variables emptied',
+    );
+    // node: started by that one line and by nothing else; its three questions go through it.
+    const nodeStarts = lines.filter((line) => /(^|[\s(])node\s+("\$@"|-)/.test(line));
+    assert.deepEqual(
+      nodeStarts.map((line) => line.trim().replace(/^limited env .* node/, 'limited env … node')),
+      ['limited env … node "$@"'],
+    );
+    assert.equal(lines.filter((line) => /\$\(node_run -e "/.test(line)).length, 3);
+    assert.equal(lines.filter((line) => line.includes('node_run --version')).length, 1);
+    // perl: the time limit's own start, or a command handed to the time limit (by `limited`, or by
+    // `masked` and `number`, which call it).
+    const perlStarts = lines.filter((line) => /\bperl -/.test(line));
+    assert.ok(perlStarts.length >= 7, `only ${perlStarts.length} starts of perl found`);
+    for (const line of perlStarts) {
+      assert.match(
+        line,
+        /\blimited perl -|^\s+env PERL5OPT= PERL5LIB= perl -e |\b(masked|number) "[^"]*" perl -/,
+        `perl started outside the time limit: ${line.trim()}`,
+      );
+    }
   });
 });

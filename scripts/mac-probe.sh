@@ -14,8 +14,13 @@
 # vm_stat and /usr/bin/env, each asked for a fact; node, python3, git, zsh, gh and claude with
 # --version; node -e (four one-line questions: node:sqlite, the account's shell, two clocks),
 # python3 -I -c (what its modules hold), zsh -fc (its clock) and perl -e (a time limit for every
-# program, two clocks, the cost of ps, the live-session files); and sed, awk, head and tr on their
-# answers.
+# program, two clocks, the cost of ps, the live-session files); sed, awk, head and tr on their
+# answers; the env found on PATH, as the launcher that gives a program a variable (LC_ALL and TZ
+# for ps; the emptied variables below); and the sh that perl starts for each ps it times.
+#
+# node and perl obey variables of the person's that can make them load a file, open a port or
+# write a file: each is started with those variables emptied (NODE_OPTIONS, NODE_V8_COVERAGE,
+# NODE_COMPILE_CACHE and NODE_REDIRECT_WARNINGS for node, PERL5OPT and PERL5LIB for perl).
 #
 # It never runs /usr/bin/python3 or /usr/bin/git when they are only Apple's stubs, which open the
 # "install the developer tools" window. Every program it starts is ended after five seconds at the
@@ -85,9 +90,21 @@ tidy_path() {
     }'
 }
 
-# Runs a command so that it ends after 5 seconds at the latest (where perl exists).
+# Runs a command so that it ends after 5 seconds at the latest (where perl exists). This is the one
+# place perl is started from (a perl the script asks something is the command given here): with
+# PERL5OPT and PERL5LIB emptied, so that it loads nothing of the person's.
 limited() {
-  if have perl; then perl -e 'alarm 5; exec @ARGV or exit 127' "$@"; else "$@"; fi
+  if have perl; then
+    env PERL5OPT= PERL5LIB= perl -e 'alarm 5; exec @ARGV or exit 127' "$@"
+  else
+    "$@"
+  fi
+}
+
+# Every start of node: within the time limit, and with each variable emptied that makes node load
+# a file of the person's or write one (a coverage folder, a compile cache, a file for warnings).
+node_run() {
+  limited env NODE_OPTIONS= NODE_V8_COVERAGE= NODE_COMPILE_CACHE= NODE_REDIRECT_WARNINGS= node "$@"
 }
 
 # label, then a command: its answer masked, or that it failed.
@@ -147,7 +164,11 @@ version_of() {
     esac
   fi
   if [ "$1" = python3 ]; then python3_run=$run; fi
-  out=$(limited "$run" --version 2>/dev/null </dev/null)
+  if [ "$1" = node ]; then
+    out=$(node_run --version 2>/dev/null </dev/null)
+  else
+    out=$(limited "$run" --version 2>/dev/null </dev/null)
+  fi
   v=$(version_number "$out")
   say "$1" "${v:-no version number in its answer}  ($(tidy_path "$prog"))"
 }
@@ -167,10 +188,8 @@ fi
 shell_path=${SHELL:-unknown}
 say "login shell" "$(one_of "${shell_path##*/}" zsh bash sh fish dash ksh tcsh)"
 if have node; then
-  # The shell the account names, as skydeck reads it (os.userInfo().shell): its name only. Every
-  # node -e of this script runs with an empty NODE_OPTIONS: the person's own could make node load
-  # a file of theirs or open a port.
-  if out=$(limited env NODE_OPTIONS= node -e "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}" 2>/dev/null </dev/null); then
+  # The shell the account names, as skydeck reads it (os.userInfo().shell): its name only.
+  if out=$(node_run -e "try{console.log(require('node:os').userInfo().shell||'none')}catch(e){console.log('none')}" 2>/dev/null </dev/null); then
     name=$(printf '%s\n' "$out" | LC_ALL=C sed -e 's#.*/##' | head -n 1)
     say "the account's login shell, as node reads it" "$(one_of "${name:-none}" zsh bash sh fish dash ksh tcsh none)"
   else
@@ -214,9 +233,10 @@ fi
 
 section "a Mac terminal's own variables (names from a fixed list; yes or no)"
 # Whether each is set in this script's environment, never its value: skydeck leaves a terminal's
-# own variables out of what it compares and of what a session gets. A yes says that the terminal
-# this script (or the Claude Code it runs under) was started from sets the name; where nothing
-# was started from a terminal, every line says no, which decides nothing.
+# own variables out of what it compares and of what a session gets. A yes says that the name is
+# set where this script (or the Claude Code it runs under) was started from. Started from a
+# terminal, that is the terminal's doing. Started from the desktop app or an editor, a yes is not
+# a terminal's: macOS gives __CFBundleIdentifier to whatever an application starts.
 LC_ALL=C awk 'BEGIN {
   n = split("TERM_SESSION_ID ITERM_PROFILE LC_TERMINAL LC_TERMINAL_VERSION COLORFGBG __CFBundleIdentifier LaunchInstanceID", known, " ")
   for (i = 1; i <= n; i++) print known[i] " here: " ((known[i] in ENVIRON) ? "yes" : "no")
@@ -225,7 +245,7 @@ LC_ALL=C awk 'BEGIN {
 section "programs"
 version_of node
 if have node; then
-  if out=$(limited env NODE_OPTIONS= node -e "try{require('node:sqlite');console.log('yes')}catch(e){console.log('no')}" 2>/dev/null </dev/null); then
+  if out=$(node_run -e "try{require('node:sqlite');console.log('yes')}catch(e){console.log('no')}" 2>/dev/null </dev/null); then
     say "node:sqlite" "$(one_of "$out" yes no)"
   else
     say "node:sqlite" "failed"
@@ -299,7 +319,7 @@ esac
 # seconds of what perl reads now.
 node_clock() {
   label=$1
-  if ! seconds=$(limited env NODE_OPTIONS= node -e "console.log(($2).toFixed(2))" 2>/dev/null </dev/null); then
+  if ! seconds=$(node_run -e "console.log(($2).toFixed(2))" 2>/dev/null </dev/null); then
     say "node $label" "failed"
     return
   fi
