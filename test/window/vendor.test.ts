@@ -45,7 +45,15 @@ describe('readManifest', () => {
     assert.deepEqual(paths, [...paths].sort());
     const xterm = entries.find((e) => e.path === XTERM);
     assert.ok(xterm);
-    assert.deepEqual(Object.keys(xterm), ['path', 'package', 'version', 'sha256']);
+    // Patched (scripts/vendor.ts: its Linkifier after the pointer left the terminal).
+    assert.deepEqual(Object.keys(xterm), [
+      'path',
+      'package',
+      'version',
+      'sha256',
+      'upstreamSha256',
+      'patch',
+    ]);
     assert.equal(xterm.package, '@xterm/xterm');
     assert.equal(xterm.version, '6.0.0');
     assert.ok(entries.every((e) => /^[0-9a-f]{64}$/.test(e.sha256)));

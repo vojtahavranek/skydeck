@@ -390,6 +390,7 @@ describe('the licence check', () => {
 });
 
 const SERIALIZE = 'vendor/xterm/addon-serialize/lib/addon-serialize.mjs';
+const XTERM = 'vendor/xterm/xterm/lib/xterm.mjs';
 
 /**
  * The patch of addon-serialize 0.14.0, restated as the specification: the vendored bundle must be
@@ -438,8 +439,9 @@ describe("the patch of addon-serialize's bundle (ruled on #48)", () => {
     assert.deepEqual(
       committed
         .filter((e) => e.upstreamSha256 !== undefined || e.patch !== undefined)
-        .map((e) => e.path),
-      [SERIALIZE],
+        .map((e) => e.path)
+        .sort(),
+      [SERIALIZE, XTERM].sort(),
     );
   });
 
@@ -489,6 +491,56 @@ describe("the patch of addon-serialize's bundle (ruled on #48)", () => {
       assertCommittedVendor(root);
     });
   }
+});
+
+
+/**
+ * The patch of xterm.js 6.0.0's bundle, restated as the specification: its Linkifier's
+ * `mouseleave` listener also forgets the cell and the row the pointer was over, so that a pointer
+ * that comes back to the same cell looks the link up again (test-page/terminal.test.ts shows what
+ * it fixes: the second Ctrl+click on an OSC 8 link after the pointer went over its bar).
+ */
+const XTERM_REPLACEMENTS: Array<[string, string]> = [
+  [
+    'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._clearCurrentLink()})',
+    'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._lastBufferCell=void 0,this._activeLine=-1,this._clearCurrentLink()})',
+  ],
+];
+
+describe("the patch of xterm.js's bundle (the Linkifier after the pointer left)", () => {
+  const installed = readFileSync(join(checkout, 'node_modules/@xterm', XTERM.slice(13)));
+  const vendored = readFileSync(join(checkout, XTERM));
+  const entry = committed.find((e) => e.path === XTERM);
+
+  test('the manifest keeps the upstream hash and pins the patched one', () => {
+    assert.equal(entry?.upstreamSha256, sha256Of(installed));
+    assert.equal(entry?.sha256, sha256Of(vendored));
+    assert.notEqual(entry?.sha256, entry?.upstreamSha256);
+    assert.match(entry?.patch ?? '', /Linkifier/);
+  });
+
+  test('the bundle is the installed one with exactly the replacements of the patch', () => {
+    const before = installed.toString('utf8');
+    const after = vendored.toString('utf8');
+
+    for (const [old] of XTERM_REPLACEMENTS) {
+      assert.equal(before.split(old).length, 2, `not once in the installed bundle: ${old}`);
+      assert.equal(after.includes(old), false, `still in the vendored bundle: ${old}`);
+    }
+    assert.equal(after, applyPatch(before, XTERM_REPLACEMENTS));
+  });
+
+  test('refuses another version of xterm.js, and leaves an existing vendor/ as it was', (t) => {
+    const root = fixtureModules(t);
+    cpSync(join(checkout, 'vendor'), join(root, 'vendor'), { recursive: true });
+    alterPackage(root, 'xterm', { version: '6.0.1' });
+
+    assert.throws(
+      () => vendor({ from: join(root, 'from'), to: root }),
+      /@xterm\/xterm 6\.0\.1.*patch/,
+    );
+    assertCommittedVendor(root);
+  });
 });
 
 describe('the third-party notices', () => {

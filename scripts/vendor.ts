@@ -112,6 +112,26 @@ const PATCHES: Patch[] = [
       [',e.isDim()!==r.isDim()&&t.push(e.isDim()?2:22)', ''],
     ],
   },
+  /**
+   * @xterm/xterm 6.0.0's Linkifier (src/browser/Linkifier.ts): its `mouseleave` listener drops the
+   * link under the pointer but keeps the cell it was last over (`_lastBufferCell`), and a move
+   * looks for a link only when the cell changes. A pointer that leaves the terminal (over a bar
+   * of the view, say) and comes back to that cell finds no link until it reaches another one,
+   * so a click there activates nothing. Unfixed on xterm.js's master on 2026-12-04.
+   */
+  {
+    path: 'vendor/xterm/xterm/lib/xterm.mjs',
+    package: '@xterm/xterm',
+    version: '6.0.0',
+    upstreamSha256: 'b336ec65a086c056d4804b3d4c2347da5663d3f23c3f25be866467bd8857ad59',
+    note: 'skydeck: the Linkifier forgot the link under the pointer when the pointer left the terminal but not the cell it was over, and looks for a link only when that cell changes, so a pointer that came back to the same cell found no link and a click there activated nothing. Patched: leaving the terminal also forgets the cell and the row, so the next move looks the link up afresh. Unfixed upstream on 2026-12-04; drop the patch when a release fixes it.',
+    replacements: [
+      [
+        'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._clearCurrentLink()})',
+        'L(this._element,"mouseleave",()=>{this._isMouseOut=!0,this._lastBufferCell=void 0,this._activeLine=-1,this._clearCurrentLink()})',
+      ],
+    ],
+  },
 ];
 
 /** `text` with each replacement made; throws unless each old text occurs exactly once. */
@@ -137,6 +157,11 @@ const NOTICES = [
   '0.14.0, is modified by skydeck (scripts/vendor.ts): its _diffStyle turned bold off and dim off',
   'both with SGR 22, which turns off both; it now writes SGR 22 first when either goes off, then',
   'SGR 1 and 2 for what the cell keeps. Everything else in the file is as the package ships it.',
+  '',
+  'vendor/xterm/xterm/lib/xterm.mjs, the bundle of @xterm/xterm 6.0.0, is modified by skydeck',
+  '(scripts/vendor.ts): when the pointer leaves the terminal, its Linkifier now also forgets the',
+  'cell and the row the pointer was over, so that a pointer coming back to the same cell finds the',
+  'link there again. Everything else in the file is as the package ships it.',
   '',
   'vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs, the bundle of',
   `@xterm/addon-unicode-graphemes ${UNICODE_GRAPHEMES_CHECKED}, contains adapted copies of two packages by Devon Govett:`,

@@ -6897,14 +6897,20 @@ package's typings by the package's name, so that `tsc` for `web/` never reads a 
 typings themselves are vendored beside the bundles, within a type checker's reach.
 `@xterm/addon-unicode-graphemes` bundles adapted copies of tiny-inflate and unicode-trie (both
 MIT) without their notices, so the script also writes `vendor/xterm/THIRD-PARTY-NOTICES`, which
-names that bundle and holds both licences as their packages publish them on npm. One vendored
-file is changed: `@xterm/addon-serialize` 0.14.0's `_diffStyle` turns bold off and dim off both
+names that bundle and holds both licences as their packages publish them on npm. Two vendored
+files are changed. First, `@xterm/addon-serialize` 0.14.0's `_diffStyle` turns bold off and dim off both
 with SGR 22, which turns off both, so a snapshot rebuilt a bold cell after a dim one without its
 bold (section 21; unfixed on xterm.js's master on 2026-11-13). `npm run vendor` checks that the
 installed bundle is the one the patch was written for (its version and sha256), replaces the two
 clauses — each text must occur exactly once — so that SGR 22 comes first whenever bold or dim
 goes off, followed by SGR 1 and 2 for what the cell keeps, and refuses otherwise; the notices
-file says the bundle is modified and how. The patch is dropped when a release fixes it.
+file says the bundle is modified and how. The patch is dropped when a release fixes it. Second, in
+the same way: `@xterm/xterm` 6.0.0's Linkifier, when the pointer leaves the
+terminal, forgets the link under it but not the cell it was over, and looks for a link only when
+that cell changes; a pointer that went over a bar of the view (9.6's "this link leads to …") and
+came back to the same cell found no link, so the second Ctrl+click of 9.6 opened nothing. The
+patch makes leaving also forget the cell and the row, so the next move looks the link up afresh
+(unfixed on xterm.js's master on 2026-12-04).
 `vendor/MANIFEST.json` lists every file with its
 package, version and sha256 — paths relative to the checkout, the shims and the notices under
 the package `skydeck` with version `-`, a borrowed licence with `licenseFrom` (`@xterm/xterm`) and
@@ -7680,6 +7686,7 @@ tracks of 2026-11-13; their prototypes and evidence are kept with the research n
 | A python3 keeper's output equals node-pty's cell for cell; snapshot plus tail rebuilds the screen exactly (every viewport cell, colour, attribute, 119 scrollback lines, wrap flags, modes, after two resizes; after SIGKILL of the screen side with 9 unparked records including a resize, no query answered twice, exit status delivered). Keeper about 12 MB. | verified (T1, T4, T10) |
 | `@xterm/addon-serialize` 0.14.0 restores modes 1, 66, 2004, 4, 6, 45, 1004, 7 and mouse modes 9/1000/1002/1003, but not cursor visibility (25), SGR mouse encoding (1006), the cursor style or OSC 8 link ids; the cursor lands one column left when the last row is full width. | verified |
 | `@xterm/addon-serialize` 0.14.0's `_diffStyle` writes SGR 22 both for "bold off" and for "dim off", and 22 turns off both: a dim cell followed by a bold one serialises as `1;22` and the bold is lost; bold and dim followed by only one of them loses that one too. It serialises the alternate screen as if the pen were the default, so after a pen is set the alternate screen's cells take it; above a blank row before a wrapped one its wrap trick writes CUF 0 and CUB 0, which move one column, and leaves a stray `-`. All three unfixed on xterm.js's master on 2026-11-13 (the first patched in the vendored bundle, the other two corrected on the addon's output, 7.2). An alternate-screen line marked wrapped comes back unwrapped; with DECAWM off a wide character overwritten at the right margin is serialised one column too wide; `38;5;n` with n below 16 comes back as the 16-colour form. Nor does it restore modes 2026, 20 and 1016, mode 12, the scroll region, the saved cursor, the character sets or tab stops. Rows erased with a background colour below the last row with content come back with the default background (it serialises rows only up to the last with content or the cursor's row); an erased cell left in inverse video by overwriting half a wide character comes back without it (it writes `CSI 1 C` for it); the underline's style and colour are not kept. | verified (task 12; the last three in task 33) |
+| `@xterm/xterm` 6.0.0's Linkifier forgets the link under the pointer when the pointer leaves the terminal, but not the cell it was over, and looks for a link only when that cell changes: a pointer that leaves (over a bar of the view) and comes back to the same cell finds no link, and a click there activates nothing. Unfixed on xterm.js's master on 2026-12-04; patched in the vendored bundle (16.6). | verified (a page test: the second Ctrl+click of 9.6 after the pointer went over the bar) |
 | xterm.js 6.0.0's parser keeps the state that joins a character to the grapheme cluster before it (`precedingJoinState`) across writes; an executed control, a CSI, an ESC sequence and the end of an OSC or DCS reset it. | read in xterm.js 6.0.0's source, verified with the vendored bundle (task 33) |
 | xterm.js 6.0.0 logs to the console (`console.error` and the rest, prefixed `xterm.js: `) at its default log level `info`: a parsing error, which a program's malformed sequence causes (a character above U+009F inside an APC, after ESC), prints the character's code, the parser's state and the parameters. With `logLevel: 'off'` it prints nothing. | verified with the vendored bundle (task 33) |
 | xterm.js 6.0.0's terminal has an internal `_core.writeSync` that parses a write at once, the same chunk as `write` without its timer; it warns that it "will be removed soon". The tests of the snapshot's seam (stage A's plan, task 33) parse through it, thousands of snapshots per sweep; a test fails clearly when an upgrade removes it. | verified with the vendored bundle (task 33) |

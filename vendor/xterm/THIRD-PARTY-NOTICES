@@ -5,6 +5,11 @@ vendor/xterm/addon-serialize/lib/addon-serialize.mjs, the bundle of @xterm/addon
 both with SGR 22, which turns off both; it now writes SGR 22 first when either goes off, then
 SGR 1 and 2 for what the cell keeps. Everything else in the file is as the package ships it.
 
+vendor/xterm/xterm/lib/xterm.mjs, the bundle of @xterm/xterm 6.0.0, is modified by skydeck
+(scripts/vendor.ts): when the pointer leaves the terminal, its Linkifier now also forgets the
+cell and the row the pointer was over, so that a pointer coming back to the same cell finds the
+link there again. Everything else in the file is as the package ships it.
+
 vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs, the bundle of
 @xterm/addon-unicode-graphemes 0.4.0, contains adapted copies of two packages by Devon Govett:
 tiny-inflate and unicode-trie (in xterm.js: addons/addon-unicode-graphemes/src/third-party/).
