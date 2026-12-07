@@ -2659,8 +2659,9 @@ leaves the keyboard where it was; pressed from the keyboard, it gives the termin
 as the bar goes. The second click of a double click on it acts on nothing (as on 12.7's Restore
 and Not now), so a double Ctrl+click on a link the bar then covers opens nothing. Open is the
 page's button (`card-button`) without room above and below its text, so a bar of one line is no
-higher than with the × alone; Open's width leaves less for the text, which a long target already
-wraps over more lines, as before. No other bar has it.
+higher than with the × alone. Open takes about 65 px of the bar's width from its text, so a
+target of middling length wraps onto a second line, and covers one more row, a little earlier than
+before Open (a long target wraps either way). No other bar has it.
 The server opens a URL only when it is at most 2,048 characters, parses as a URL with scheme `http`
 or `https`, and is still at most 2,048 characters once the WHATWG URL parser has re-serialised it
 (so it cannot start with `-`; percent-encoding can make it several times longer, and the

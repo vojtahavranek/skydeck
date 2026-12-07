@@ -4077,7 +4077,7 @@ typed in that shell; `example.com` is IANA's page and opens nothing private.
    shell, `this link leads to https://example.com/top; Ctrl+click it again or click Open`, with a
    button `Open` and then `×` at its right; `Open` looks like the page's other buttons (the
    border and corners of the New form's `★`, Ctrl+Shift+N); the bar covers the first row
-   only, as high as a bar with `×` alone. Nothing opened yet.
+   and no more than a bar with `×` alone does (it is as high as one). Nothing opened yet.
 2. **Open.** Click `Open`. Expected: one tab where your links open (W12) at `example.com/top`; the
    bar is gone; back in the window, the key bar says `Focus: terminal` and a typed letter goes to the
    shell (delete it). Ctrl+click `the top link` again. Expected: the bar again, nothing opened (one
@@ -4090,7 +4090,7 @@ typed in that shell; `example.com` is IANA's page and opens nothing private.
 
 Write down: for each step whether it went as expected, and the words where they differ; how the
 button looks beside the bar's text in the light and the dark mode; whether the bar covered more
-than the first row.
+than a bar with `×` alone.
 
 Not tried before this check was written: all of it — the bar's Open in Edge, and a real shell's
 link on the first row.

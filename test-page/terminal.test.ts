@@ -36,6 +36,7 @@ import {
   showsText,
   standinServer,
   storeKey,
+  toZone,
   zone,
 } from './helpers/shell.ts';
 import type { Logged } from './helpers/shell.ts';
@@ -865,6 +866,8 @@ test('the terminal view', async (t) => {
       await untilScreen(page, /^first-link$/m);
       await typeLine(page, '/link https://example.com/second second-link');
       await untilScreen(page, /^second-link$/m);
+      await typeLine(page, '/red see https://example.com/after.');
+      await untilScreen(page, /^see https:\/\/example\.com\/after\.$/m);
       const first = await whereIs(page, 'first-link');
       const second = await whereIs(page, 'second-link');
       const calls = d.edgeCalls().length;
@@ -881,6 +884,9 @@ test('the terminal view', async (t) => {
       assert.equal(d.edgeCalls().length, calls, 'neither opened yet');
       await page.locator(OPEN).click();
       await untilOpened(d, 'https://example.com/second');
+      // A link that opens at once comes after anything else Open could have opened.
+      await clickAt(page, await whereIs(page, 'example.com/after'), true);
+      await untilOpened(d, 'https://example.com/after');
       assert.deepEqual(
         d
           .edgeCalls()
@@ -889,7 +895,7 @@ test('the terminal view', async (t) => {
         [],
         'the first target is never opened',
       );
-      assert.equal(d.edgeCalls().length, calls + 1, 'one link opened');
+      assert.equal(d.edgeCalls().length, calls + 2, 'Open opened one link');
       assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
       assert.deepEqual(l.problems, [], 'the page reports no problem');
     },
@@ -957,7 +963,7 @@ test('the terminal view', async (t) => {
   );
 
   await t.test(
-    "links: a mouse click on the bar's Open leaves the keyboard in the terminal; Open focused and pressed with Enter opens the link and gives the terminal the keyboard back",
+    "links: a mouse click on the bar's Open leaves the keyboard where it was (the list); the second click of a double click on it opens nothing; Open focused and pressed with Enter opens the link and gives the terminal the keyboard back",
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -972,11 +978,29 @@ test('the terminal view', async (t) => {
       await untilScreen(page, /^by-mouse$/m);
       await clickAt(page, await whereIs(page, 'by-mouse'), true);
       await until(async () => (await noticeText(page, 'link')) !== '', 'the target shown');
-      assert.equal(await inTerminal(), true);
-      await page.locator(OPEN).click();
+      // The keyboard elsewhere: a mouse click on Open must not take it (mousedown takes no focus).
+      await toZone(page, 'list');
+      const calls = d.edgeCalls().length;
+      const at = await page.locator(OPEN).boundingBox();
+      assert.ok(at !== null, 'Open is shown');
+      const x = at.x + at.width / 2;
+      const y = at.y + at.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 }); // the double click's second click: detail 2
+      await page.mouse.up({ clickCount: 2 });
+      assert.equal(
+        await noticeText(page, 'link'),
+        linkBar('https://example.com/by-mouse'),
+        'the second click of a double click leaves the bar',
+      );
+      assert.equal(await zone(page), 'Focus: list', 'the keyboard stayed in the list');
+      await page.mouse.click(x, y); // a click of its own
       await untilOpened(d, 'https://example.com/by-mouse');
-      assert.equal(await inTerminal(), true, 'the keyboard stayed in the terminal');
-      assert.equal(await zone(page), 'Focus: terminal');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once, by the click of its own');
+      assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
+      assert.equal(await zone(page), 'Focus: list', 'the keyboard is still where it was');
+      assert.equal(await inTerminal(), false);
+      await toZone(page, 'terminal');
 
       await typeLine(page, '/link https://example.com/by-key by-key');
       await untilScreen(page, /^by-key$/m);
