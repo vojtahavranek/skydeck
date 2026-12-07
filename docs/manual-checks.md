@@ -40,7 +40,8 @@ shell"; W57 checks dragging a session of Open with a mouse and a pen (issue #179
 session in Open"; W58 checks the bar of a changed shell startup file (issue #234), at "A changed
 shell startup file"; W59 checks the line a session in the window is told (issue #236), at "What a
 session in the window is told"; W60 checks the variables the window's server lacks, named by
-`skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks".
+`skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks";
+W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open".
 
 Setup:
 
@@ -609,7 +610,7 @@ Code asks for anything all the same (to run a command, to write a file), answer 
 the address in the terminal. Expected: it opens in your default browser (the one Windows opens
 links in), where you are logged in, not in skydeck's window and not in a new Edge window unless
 Edge is your default browser. A link whose text is not its address shows the address at the first
-Ctrl+click and opens at the second.
+Ctrl+click and opens at the second, or at a click on the bar's Open (W61).
 
 When it opens nowhere: the key bar says `the link could not be opened: the default browser could not
 be started (window.links "edge" opens links in Edge)` only when `rundll32.exe` could not be started
@@ -4055,3 +4056,41 @@ Write down: for each step whether it went as expected, and the words where they 
 shell and its version; how long step 3's `doctor` took; for step 5, which of the two lines came.
 
 Not tried before this check was written: a real login shell with real startup files; fish at all.
+
+## A link's bar and its Open
+
+The check of the bar that shows where a link leads and its button Open (design-step-2.md 9.6): W61,
+in a throwaway session's shell, with Edge's real look of the page. The page tests click Open in a
+test browser; only here does a real shell print the link on the terminal's first row, and do you see
+whether the button looks like the page's other buttons and the bar covers no more than before.
+
+## W61. A link's bar and its Open (real login shell)
+
+Setup: skydeck at a commit that has Open; the window open (`skydeck window`); the throwaway folder
+(`mkdir -p ~/skydeck-try`). Start a throwaway session from the New form (Ctrl+Shift+N) in the
+throwaway folder with the label `link check`, and open its shell (Ctrl+Shift+S, W56). Everything is
+typed in that shell; `example.com` is IANA's page and opens nothing private.
+
+1. **A link on the first row.** In the shell:
+   `clear; printf '\e]8;;https://example.com/top\e\\the top link\e]8;;\e\\\n'`. Expected: `the top
+   link` alone on the shell's first row. Ctrl+click it. Expected: a bar over the top of the
+   shell, `this link leads to https://example.com/top; Ctrl+click it again or click Open`, with a
+   button `Open` and then `×` at its right; `Open` looks like the page's other buttons (the
+   border and corners of the New form's `★`, Ctrl+Shift+N); the bar covers the first row
+   and no more than a bar with `×` alone does (it is as high as one). Nothing opened yet.
+2. **Open.** Click `Open`. Expected: one tab where your links open (W12) at `example.com/top`; the
+   bar is gone; back in the window, the key bar says `Focus: terminal` and a typed letter goes to the
+   shell (delete it). Ctrl+click `the top link` again. Expected: the bar again, nothing opened (one
+   click shows, it does not open).
+3. **The target the bar shows.** Click `×`. Expected: the bar goes, nothing opens. Then
+   `printf '\e]8;;https://example.com/one\e\\first\e]8;;\e\\ \e]8;;https://example.com/two\e\\second\e]8;;\e\\\n'`.
+   Ctrl+click `first`, then Ctrl+click `second`. Expected: the bar names `https://example.com/two`.
+   Click `Open`. Expected: one tab at `example.com/two`, none at `example.com/one`.
+4. **The end.** `exit` the shell, `/exit` `link check` and mark it done.
+
+Write down: for each step whether it went as expected, and the words where they differ; how the
+button looks beside the bar's text in the light and the dark mode; whether the bar covered more
+than a bar with `×` alone.
+
+Not tried before this check was written: all of it — the bar's Open in Edge, and a real shell's
+link on the first row.

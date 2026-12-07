@@ -36,6 +36,7 @@ import {
   showsText,
   standinServer,
   storeKey,
+  toZone,
   zone,
 } from './helpers/shell.ts';
 import type { Logged } from './helpers/shell.ts';
@@ -100,6 +101,15 @@ function captureSinks(
 }
 
 const MiB = 1024 * 1024;
+
+/** The words of the bar that shows a link's target (web/terminal-view.js, S2 9.6). */
+function linkBar(url: string): string {
+  return `this link leads to ${url}; Ctrl+click it again or click Open`;
+}
+
+/** The link bar's Open and its × on the shown terminal (S2 9.6). */
+const OPEN = '#terminal .tv-term:not([hidden]) .tv-bar[data-kind="link"] .tv-bar-action';
+const LINK_CLOSE = '#terminal .tv-term:not([hidden]) .tv-bar[data-kind="link"] .tv-bar-close';
 
 /** How long the input-full case waits for the page to show what a server message says: under
  *  heavy load (a load of 75 on 16 cores) the page can be more than PAGE_WAIT_MS behind. */
@@ -690,9 +700,7 @@ test('the terminal view', async (t) => {
       const calls = d.edgeCalls().length;
       await clickAt(page, link, true);
       await until(
-        async () =>
-          (await noticeText(page, 'link')) ===
-          'this link leads to https://example.com/target; Ctrl+click it again to open it',
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/target'),
         'the target shown',
       );
       assert.equal(d.edgeCalls().length, calls, 'not opened yet');
@@ -718,8 +726,7 @@ test('the terminal view', async (t) => {
       await clickAt(page, link, true);
       await until(
         async () =>
-          (await noticeText(page, 'link')) ===
-          'this link leads to https://example.com/acme/web/pull/7; Ctrl+click it again to open it',
+          (await noticeText(page, 'link')) === linkBar('https://example.com/acme/web/pull/7'),
         'the target shown',
       );
       // Up onto the bar (to read or select its text) and back to the very point of the link.
@@ -779,6 +786,258 @@ test('the terminal view', async (t) => {
       await page.keyboard.up('Control');
       await untilOpened(d, 'https://example.com/acme/web/pull/7');
       assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "links: the bar's Open opens a link on the terminal's first row, which the bar covers; the bar goes, the link is no longer armed, and its next Ctrl+click shows the bar again",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      const sinks = captureSinks(l.server);
+      d.resumable(S1);
+      const term = await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      const sink = sinks.get(term);
+      assert.ok(sink !== undefined, 'the page’s sink');
+      // The screen cleared, the link alone on its first row.
+      sink.output(
+        Buffer.from('\x1b[H\x1b[2J\x1b]8;;https://example.com/top\x1b\\top-link\x1b]8;;\x1b\\\r\n'),
+      );
+      await untilScreen(page, /^top-link$/m);
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document
+              .querySelector('#terminal .tv-term:not([hidden]) .xterm-rows')
+              ?.firstElementChild?.textContent?.trim() ?? '',
+        ),
+        'top-link',
+        'the link is on the first row',
+      );
+      const link = await whereIs(page, 'top-link');
+      const calls = d.edgeCalls().length;
+      await clickAt(page, link, true);
+      await until(
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/top'),
+        'the target shown',
+      );
+      assert.equal(
+        await page.evaluate(
+          ({ x, y }) =>
+            document.elementFromPoint(x, y)?.closest('.tv-bar[data-kind="link"]') != null,
+          link,
+        ),
+        true,
+        'the bar lies over the link: a second Ctrl+click there cannot reach it',
+      );
+      assert.equal(d.edgeCalls().length, calls, 'not opened yet');
+      await page.locator(OPEN).click();
+      await untilOpened(d, 'https://example.com/top');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.equal(await noticeText(page, 'link'), '', 'the target is no longer shown');
+      // No longer armed: one Ctrl+click shows the target again and opens nothing.
+      await clickAt(page, link, true);
+      await until(
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/top'),
+        'the target shown again',
+      );
+      assert.equal(
+        d.edgeCalls().length,
+        calls + 1,
+        'the first Ctrl+click after Open opens nothing',
+      );
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "links: the bar's Open opens the target the bar shows: after a first Ctrl+click on a second link, the second one, never the first",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/lines 6'); // the links below the bar
+      await untilScreen(page, /^line 6$/m);
+      await typeLine(page, '/link https://example.com/first first-link');
+      await untilScreen(page, /^first-link$/m);
+      await typeLine(page, '/link https://example.com/second second-link');
+      await untilScreen(page, /^second-link$/m);
+      await typeLine(page, '/red see https://example.com/after.');
+      await untilScreen(page, /^see https:\/\/example\.com\/after\.$/m);
+      const first = await whereIs(page, 'first-link');
+      const second = await whereIs(page, 'second-link');
+      const calls = d.edgeCalls().length;
+      await clickAt(page, first, true);
+      await until(
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/first'),
+        'the first target shown',
+      );
+      await clickAt(page, second, true);
+      await until(
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/second'),
+        'the second target shown in its place',
+      );
+      assert.equal(d.edgeCalls().length, calls, 'neither opened yet');
+      await page.locator(OPEN).click();
+      await untilOpened(d, 'https://example.com/second');
+      // A link that opens at once comes after anything else Open could have opened.
+      await clickAt(page, await whereIs(page, 'example.com/after'), true);
+      await untilOpened(d, 'https://example.com/after');
+      assert.deepEqual(
+        d
+          .edgeCalls()
+          .slice(calls)
+          .filter((args) => args.includes('https://example.com/first')),
+        [],
+        'the first target is never opened',
+      );
+      assert.equal(d.edgeCalls().length, calls + 2, 'Open opened one link');
+      assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "links: the link's bar has Open before its ×; after the × there is no bar and nothing is opened",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/lines 6');
+      await untilScreen(page, /^line 6$/m);
+      await typeLine(page, '/link https://example.com/dismissed dismissed-link');
+      await untilScreen(page, /^dismissed-link$/m);
+      await typeLine(page, '/red see https://example.com/after.');
+      await untilScreen(page, /^see https:\/\/example\.com\/after\.$/m);
+      const link = await whereIs(page, 'dismissed-link');
+      const calls = d.edgeCalls().length;
+      await clickAt(page, link, true);
+      await until(
+        async () => (await noticeText(page, 'link')) === linkBar('https://example.com/dismissed'),
+        'the target shown',
+      );
+      assert.deepEqual(
+        await page.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '#terminal .tv-term:not([hidden]) .tv-bar[data-kind="link"] button',
+            ),
+          ].map((button) => button.textContent),
+        ),
+        ['Open', '×'],
+      );
+      // The bar is as high as with the × alone (S2 9.6: it covers no more of the terminal).
+      const heights = await page.evaluate(
+        (selectors) =>
+          selectors.map(
+            (selector) => document.querySelector(selector)?.getBoundingClientRect().height,
+          ),
+        [OPEN, LINK_CLOSE],
+      );
+      assert.ok(
+        (heights[0] ?? Infinity) <= (heights[1] ?? 0),
+        `Open is no higher than the × (${heights.join(' and ')} px)`,
+      );
+      await page.locator(LINK_CLOSE).click();
+      assert.equal(await noticeText(page, 'link'), '', 'no bar');
+      // A link that opens at once comes after anything the × could have opened.
+      await clickAt(page, await whereIs(page, 'example.com/after'), true);
+      await untilOpened(d, 'https://example.com/after');
+      assert.deepEqual(
+        d.edgeCalls().slice(calls),
+        d
+          .edgeCalls()
+          .slice(calls)
+          .filter((args) => args.includes('https://example.com/after')),
+        'the dismissed target is not opened',
+      );
+      assert.equal(d.edgeCalls().length, calls + 1);
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "links: a mouse click on the bar's Open leaves the keyboard where it was (the list); the second click of a double click on it opens nothing; Open focused and pressed with Enter opens the link and gives the terminal the keyboard back",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      const inTerminal = (): Promise<boolean> =>
+        page.evaluate(() => document.activeElement?.closest('#terminal .xterm') != null);
+      await typeLine(page, '/lines 6');
+      await untilScreen(page, /^line 6$/m);
+      await typeLine(page, '/link https://example.com/by-mouse by-mouse');
+      await untilScreen(page, /^by-mouse$/m);
+      await clickAt(page, await whereIs(page, 'by-mouse'), true);
+      await until(async () => (await noticeText(page, 'link')) !== '', 'the target shown');
+      // The keyboard elsewhere: a mouse click on Open must not take it (mousedown takes no focus).
+      await toZone(page, 'list');
+      const calls = d.edgeCalls().length;
+      const at = await page.locator(OPEN).boundingBox();
+      assert.ok(at !== null, 'Open is shown');
+      const x = at.x + at.width / 2;
+      const y = at.y + at.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down({ clickCount: 2 }); // the double click's second click: detail 2
+      await page.mouse.up({ clickCount: 2 });
+      assert.equal(
+        await noticeText(page, 'link'),
+        linkBar('https://example.com/by-mouse'),
+        'the second click of a double click leaves the bar',
+      );
+      assert.equal(await zone(page), 'Focus: list', 'the keyboard stayed in the list');
+      await page.mouse.click(x, y); // a click of its own
+      await untilOpened(d, 'https://example.com/by-mouse');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once, by the click of its own');
+      assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
+      assert.equal(await zone(page), 'Focus: list', 'the keyboard is still where it was');
+      assert.equal(await inTerminal(), false);
+      await toZone(page, 'terminal');
+
+      await typeLine(page, '/link https://example.com/by-key by-key');
+      await untilScreen(page, /^by-key$/m);
+      await clickAt(page, await whereIs(page, 'by-key'), true);
+      await until(async () => (await noticeText(page, 'link')) !== '', 'the target shown');
+      await page.locator(OPEN).focus();
+      assert.equal(await inTerminal(), false);
+      await page.keyboard.press('Enter');
+      await untilOpened(d, 'https://example.com/by-key');
+      assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
+      await until(inTerminal, 'the keyboard back in the terminal after Enter');
+      assert.equal(await zone(page), 'Focus: terminal');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    'links: an OSC 8 link whose text is its target opens at the first Ctrl+click and shows no bar',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/lines 6');
+      await untilScreen(page, /^line 6$/m);
+      await typeLine(page, '/link https://example.com/same https://example.com/same');
+      await untilScreen(page, /^https:\/\/example\.com\/same$/m);
+      const calls = d.edgeCalls().length;
+      await clickAt(page, await whereIs(page, 'https://example.com/same'), true);
+      await untilOpened(d, 'https://example.com/same');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.equal(
+        await page.locator('#terminal .tv-bar[data-kind="link"]').count(),
+        0,
+        'no bar, so no Open',
+      );
       assert.deepEqual(l.problems, [], 'the page reports no problem');
     },
   );

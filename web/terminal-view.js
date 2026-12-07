@@ -84,7 +84,10 @@ const TEXTS = {
   inputFull:
     'this terminal is not taking input at the moment: not all of what you typed or pasted reached the program',
   /** @param {string} url */
-  linkTarget: (url) => `this link leads to ${url}; Ctrl+click it again to open it`,
+  linkTarget: (url) => `this link leads to ${url}; Ctrl+click it again or click Open`,
+  /** The button of the link's bar (S2 9.6). */
+  open: 'Open',
+  openTitle: 'Open this link',
   noMatch: 'no match',
   /** @param {number} index @param {number} count */
   matches: (index, count) => (index < 0 ? `${count} found` : `${index + 1} of ${count}`),
@@ -641,9 +644,27 @@ export function createTerminalView(root, deps) {
         return;
       }
       t.armed = target;
-      showNotice(t, 'link', TEXTS.linkTarget(target));
+      showNotice(t, 'link', TEXTS.linkTarget(target), true, {
+        text: TEXTS.open,
+        title: TEXTS.openTitle,
+        // The target the bar shows now: a first Ctrl+click on another link replaces the bar's
+        // text and `armed` together, so the button never opens one the page did not show.
+        run: () => openArmed(t),
+      });
     },
   });
+
+  /**
+   * Opens the link `t`'s bar shows, as the second Ctrl+click does: the bar goes, nothing is armed.
+   * @param {Term} t
+   */
+  const openArmed = (t) => {
+    const target = t.armed;
+    disarm(t);
+    if (target !== null) {
+      deps.openLink(target);
+    }
+  };
 
   /**
    * @param {Term} t
@@ -748,13 +769,15 @@ export function createTerminalView(root, deps) {
 
   /**
    * A notice over the terminal `t` (text, never markup), with a dismiss button unless it follows
-   * the terminal's state.
+   * the terminal's state, and with `action`'s button before it when given (S2 9.6: the link's
+   * Open). A notice of a kind already shown keeps its buttons and takes the new text.
    * @param {Term} t
    * @param {string} kind
    * @param {string} text
    * @param {boolean} [dismissable]
+   * @param {{ text: string, title: string, run: () => void }} [action]
    */
-  const showNotice = (t, kind, text, dismissable = true) => {
+  const showNotice = (t, kind, text, dismissable = true, action) => {
     const existing = t.notices.get(kind);
     if (existing !== undefined) {
       existing.text = text;
@@ -769,14 +792,26 @@ export function createTerminalView(root, deps) {
     bar.dataset['kind'] = kind;
     const label = element('span', 'tv-bar-text');
     label.textContent = text;
-    const close = /** @type {HTMLButtonElement} */ (element('button', 'tv-bar-close'));
-    close.type = 'button';
-    close.title = 'Dismiss';
-    close.textContent = '×';
-    // A mouse click leaves the keyboard where it was (the terminal); from the keyboard it works.
-    close.addEventListener('mousedown', (event) => event.preventDefault());
-    close.addEventListener('click', () => {
-      const held = bar.contains(document.activeElement);
+    /**
+     * A button of the bar. A mouse click leaves the keyboard where it was (the terminal); from the
+     * keyboard it works, and the terminal takes the keyboard back when the bar goes with it.
+     * @param {string} className
+     * @param {(event: MouseEvent) => void} run
+     */
+    const barButton = (className, run) => {
+      const button = /** @type {HTMLButtonElement} */ (element('button', className));
+      button.type = 'button';
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', (event) => {
+        const held = bar.contains(document.activeElement);
+        run(event);
+        if (held && t === shown) {
+          t.xterm.focus(); // this handler hid what had the keyboard: the terminal takes it
+        }
+      });
+      return button;
+    };
+    const close = barButton('tv-bar-close', () => {
       if (kind === 'gap' || kind === 'newer-keeper') {
         // The text the bar shows now (a later notice of its kind may have replaced the first).
         t.dismissed.add(`${kind}:${t.notices.get(kind)?.text ?? text}`);
@@ -785,11 +820,23 @@ export function createTerminalView(root, deps) {
         t.armed = null;
       }
       dropNotice(t, kind);
-      if (held && t === shown) {
-        t.xterm.focus(); // this handler hid what had the keyboard: the terminal takes it
-      }
     });
+    close.title = 'Dismiss';
+    close.textContent = '×';
     bar.append(label);
+    if (action !== undefined) {
+      // The second click of a double click acts on nothing (the page's rule for its buttons): a
+      // double Ctrl+click on a link the bar comes over opens nothing the user did not see. A press
+      // from the keyboard has no detail.
+      const open = barButton('card-button tv-bar-action', (event) => {
+        if (event.detail <= 1) {
+          action.run();
+        }
+      });
+      open.textContent = action.text;
+      open.title = action.title;
+      bar.append(open);
+    }
     if (dismissable) {
       bar.append(close);
     }
