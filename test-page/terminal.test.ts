@@ -704,6 +704,86 @@ test('the terminal view', async (t) => {
   );
 
   await t.test(
+    'links: the second Ctrl+click opens an OSC 8 link also after the pointer went over the bar that shows its target and came back to the same place (the patch of the vendored xterm.js)',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/link https://example.com/acme/web/pull/7 #7');
+      await untilScreen(page, /^#7$/m);
+      const link = await whereIs(page, '#7');
+      const calls = d.edgeCalls().length;
+      await clickAt(page, link, true);
+      await until(
+        async () =>
+          (await noticeText(page, 'link')) ===
+          'this link leads to https://example.com/acme/web/pull/7; Ctrl+click it again to open it',
+        'the target shown',
+      );
+      // Up onto the bar (to read or select its text) and back to the very point of the link.
+      const bar = await page.evaluate(() => {
+        const rect = document
+          .querySelector('#terminal .tv-term:not([hidden]) .tv-bar[data-kind="link"] .tv-bar-text')
+          ?.getBoundingClientRect();
+        return rect === undefined ? null : { x: rect.left + 4, y: rect.top + rect.height / 2 };
+      });
+      assert.ok(bar !== null, 'the bar is shown');
+      await page.mouse.move(bar.x, bar.y, { steps: 3 });
+      await page.mouse.move(link.x, link.y);
+      await page.keyboard.down('Control');
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      await untilOpened(d, 'https://example.com/acme/web/pull/7');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.equal(await noticeText(page, 'link'), '', 'the target is no longer shown');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    'links: the second Ctrl+click opens an OSC 8 link also after the terminal was resized under the pointer, which moved inside the same cell only (the patch of the vendored xterm.js)',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/link https://example.com/acme/web/pull/7 #7');
+      await untilScreen(page, /^#7$/m);
+      // Inside the cell of `#` (the centre of `#7` is the edge between its two cells).
+      const middle = await whereIs(page, '#7');
+      const link = { x: middle.x - 5, y: middle.y };
+      const calls = d.edgeCalls().length;
+      await clickAt(page, link, true);
+      await until(async () => (await noticeText(page, 'link')) !== '', 'the target shown');
+      const widthOf = (): Promise<number> =>
+        page.evaluate(
+          () =>
+            document
+              .querySelector('#terminal .tv-term:not([hidden]) .xterm-screen')
+              ?.getBoundingClientRect().width ?? 0,
+        );
+      const before = await widthOf();
+      const viewport = page.viewportSize();
+      assert.ok(viewport !== null);
+      await page.setViewportSize({ width: viewport.width - 150, height: viewport.height });
+      await until(async () => (await widthOf()) < before - 100, 'the terminal resized');
+      assert.deepEqual(await whereIs(page, '#7'), middle, 'the link stayed where it was');
+      await page.mouse.move(link.x + 1, link.y); // a hand's tremor: the same cell
+      await page.keyboard.down('Control');
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      await untilOpened(d, 'https://example.com/acme/web/pull/7');
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
     'find: Ctrl+Shift+F finds a line printed 3,000 lines up; a paste into its field works and reaches no program; Esc gives the terminal the keyboard back',
     async (t) => {
       const l = await launched(t, chromium);
