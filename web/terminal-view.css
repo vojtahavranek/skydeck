@@ -353,6 +353,19 @@
   background: none;
   cursor: pointer;
 }
+/* S2 9.6: the link's Open, the page's button (cards.css `.card-button`), at the right before the
+   ×; it keeps its width beside a long target, and the × stays right after it. No room above and
+   below its text: the bar keeps the height it has with the × alone, so it covers no more rows
+   (two classes: cards.css comes later in the page and would win over one). */
+.tv-bar .tv-bar-action {
+  flex: none;
+  margin-left: auto;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+.tv-bar-action + .tv-bar-close {
+  margin-left: 0;
+}
 .tv-hint {
   position: absolute;
   right: 20px;

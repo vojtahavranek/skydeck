@@ -2648,6 +2648,19 @@ Ctrl+click on a URL in a terminal (an OSC 8 link, or plain text that looks like 
 `https://` followed by URL characters) and a click on a pull-request link in the list or header send
 `act open-link` with the URL. An OSC 8 link's visible text can differ from where it leads, so for
 one whose text is not its URL the page first shows the target and opens it only on a second click.
+The target shows in a bar over the top of the terminal, `this link leads to <url>; Ctrl+click it
+again or click Open`, with a button **Open** before its ×. The bar lies over the terminal's first
+row, so a link on that row could never get its second Ctrl+click (it lands on the bar); Open is the
+other way, ruled by the owner: a click on it does what the second Ctrl+click does — the bar goes,
+the link is no longer armed, the page sends `act open-link`. It opens the target the bar shows at
+that moment: a first Ctrl+click on another link replaces the bar's target, and Open then opens that
+one, so a target is only ever opened after the page showed it. As the ×, a mouse click on Open
+leaves the keyboard where it was; pressed from the keyboard, it gives the terminal the keyboard back
+as the bar goes. The second click of a double click on it acts on nothing (as on 12.7's Restore
+and Not now), so a double Ctrl+click on a link the bar then covers opens nothing. Open is the
+page's button (`card-button`) without room above and below its text, so a bar of one line is no
+higher than with the × alone; Open's width leaves less for the text, which a long target already
+wraps over more lines, as before. No other bar has it.
 The server opens a URL only when it is at most 2,048 characters, parses as a URL with scheme `http`
 or `https`, and is still at most 2,048 characters once the WHATWG URL parser has re-serialised it
 (so it cannot start with `-`; percent-encoding can make it several times longer, and the
@@ -7552,6 +7565,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W58 | The owner's own login shell and its real startup files, and a real Update now (issue #234): no bar and no `doctor` line at first; a line appended to the shell's main startup file raises the bar within a minute, with that file's name, the date the environment was taken and the command, and `doctor`'s line after its environment line; closed, a new line and a new session at once bring it back before the minute, and the new session lacks the variable; closed, it stays closed over a reload, in a second window and over Update now, after which `doctor`'s environment line still gives the time the environment was taken; `skydeck window --restart` from a NEW terminal takes it away with no click, and the next session has the variable; the switch in Settings takes it away and brings it back at once. The check copies the startup file aside first and gives it back at the end. | #234 | 5.2, 12.1, 12.13, 16.3, 16.5 |
 | W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
 | W60 | **Real login shell**, a throwaway session (issue #235): a server started from a terminal without a variable; a terminal that has it gets `doctor`'s `this terminal has 1 variable …` line and `skydeck window`'s line once, a second run silent; a variable added to the startup file is named inside the window by `doctor`'s `a fresh shell has …` line within 10 s, from a session and from its shell, whose terminal keeps its foreground; a startup file that waits gives the names or the "did not finish" line, never a hang, and leaves no process; `server.log` holds no value; after the startup file is restored and the server restarted, no line (manual-checks.md, "The variables the window's server lacks"). | #235 | 5.1, 5.2, 15.5, 16.3 |
+| W61 | The owner's own login shell in a throwaway session's shell (9.6): a link whose text differs printed on the terminal's first row; its first Ctrl+click shows the bar over it with `Open` before the ×, in the look of the page's other buttons, and the bar no higher than before; a click on Open opens the link once where links open (W12), the bar goes and the keyboard stays in the shell; the next Ctrl+click shows the bar again; with two links, Open opens the one the bar names; the × opens nothing (manual-checks.md, "A link's bar and its Open"). | the link's Open | 9.6, 12.6 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's
