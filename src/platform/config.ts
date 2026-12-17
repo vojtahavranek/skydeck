@@ -20,6 +20,9 @@ export interface WindowConfig {
   port: number; // 1..65535 (A6)
   edge: string; // absolute path
   profileDir: string | null; // an absolute Windows path, `<letter>:\…`
+  /** S2 5.3: the id of skydeck installed as an Edge app in the window's profile; `skydeck window`
+   *  then opens that app, which may draw one title bar (12.12). null: the plain app window. */
+  appId: string | null;
   keepAlive: 'wsl' | 'off';
   /** S2 9.6: where a link the window opens goes — the Windows default browser, or `edge`. */
   links: 'default' | 'edge';
@@ -91,6 +94,7 @@ export const DEFAULT_CONFIG: Config = {
     port: 47613,
     edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     profileDir: null,
+    appId: null,
     keepAlive: 'wsl',
     links: 'default',
     updateCheck: 'hourly',
@@ -242,6 +246,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * `claudeCommand` empty; `ticketUrl` that isTicketUrl refuses (S2 16.4); `ticketStatus` that
  * readStatusRules refuses and `ticketRefreshMinutes` not a whole number from 1 to 1440 (F19); in `window` (S2 16.4): an
  * unknown key, `port` outside 1–65535, `edge` not absolute, `profileDir` neither null nor an absolute Windows path,
+ * `appId` neither null nor 32 letters from a to p,
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
@@ -376,6 +381,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.profileDir" must be an absolute Windows path (C:\\…) or null');
               }
               config.window.profileDir = item;
+              break;
+            case 'appId':
+              if (item !== null && (typeof item !== 'string' || !/^[a-p]{32}$/.test(item))) {
+                fail('"window.appId" must be an Edge app id (32 letters a to p) or null');
+              }
+              config.window.appId = item;
               break;
             case 'keepAlive':
               if (item !== 'wsl' && item !== 'off') {

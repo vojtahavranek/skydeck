@@ -233,6 +233,15 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     ...TEXT,
     applies: 'commands',
   },
+  'window.appId': {
+    group: 'The window',
+    meaning:
+      'The id of skydeck installed as an Edge app in the window’s profile: skydeck window opens that app, which can draw one title bar. null: the plain window.',
+    kind: 'show',
+    names: 'program',
+    ...TEXT,
+    applies: 'commands',
+  },
   // AFTER THE WINDOW RESTARTS: the keep-alive is made from it at the server's start, and a running
   // one keeps running until the window restarts (nothing is stopped or started by a change).
   'window.keepAlive': {

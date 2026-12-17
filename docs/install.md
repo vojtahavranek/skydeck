@@ -560,7 +560,7 @@ is one", in "Updating"). A value the file's rules refuse is refused beside it in
 (`"ticketUrl" must be null or an http or https address with {key} once, after its host`), and the
 file stays as it was.
 
-Every other key is under **Advanced (14 more settings)**, closed until you open it: there each key
+Every other key is under **Advanced (15 more settings)**, closed until you open it: there each key
 shows its value, its default and whether the file sets it. The keys marked `change` below are
 changed there (those marked `change, first` in the first part instead, as above), one at a time:
 `Save` (or Enter in its field), or `Default` to remove the key from the file. A key marked `shown`
@@ -948,6 +948,26 @@ that cannot be read out. `skydeck doctor` prints the folder:
 ok       the window's Edge profile folder: C:\Users\you\AppData\Local\skydeck\edge-profile (derived)
 ```
 
+### One title bar: skydeck as an Edge app
+
+Edge draws its own title bar above the window's, and gives the page that place only when skydeck
+is installed as an app. To get one bar:
+
+1. Open a tab of the window's profile: Win+R, then
+   `msedge --user-data-dir="<profile folder>" --new-window http://127.0.0.1:47613/` (your port if
+   `window.port` is set). The tab shows your sessions, with no `this window has no key` line.
+2. In that tab, install it from the `⋯` menu: Apps → Install this site as an app (in the Edge tried
+   here, under More tools). If Edge asks about elevated privileges first, answer Yes (below).
+3. Take the app's id: the folder that is new under
+   `<profile folder>\Default\Web Applications\Manifest Resources` (32 letters from a to p).
+4. Set `window.appId` to it (below). From then on `skydeck window` opens the app.
+
+The app must be in the window's profile, not your own: in your profile the page has no key, and
+your extensions would run on it. When Edge says an existing instance runs with elevated
+privileges, answer Yes: the window's Edge restarts, and the sessions keep running. If the app is
+removed, set `window.appId` back to `null` (what Edge does with the id of a removed app was not
+tried).
+
 ### The `window` keys
 
 In `config.json` ("Configuration" above), all optional; "In the window" and "Applies" as there:
@@ -957,6 +977,7 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.port` | `47613` | shown | after the window restarts | The server's port on `127.0.0.1`: a whole number from 1 to 65535. Keep it unchanged once windows were opened: a window keeps its key per port, so after a change the old windows cannot connect (close them) and `skydeck window` opens a new one. |
 | `window.edge` | `"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"` | shown | after the window restarts | The Edge program: an absolute path in WSL. With `window.links` `"edge"` the links the window opens open with it too, in your own Edge profile. |
 | `window.profileDir` | `null` | shown | `skydeck window`, at its next run | The window's Edge profile folder: an absolute Windows path (`C:\…`, every backslash doubled in JSON). `null`: found as above. |
+| `window.appId` | `null` | shown | `skydeck window`, at its next run | The id of skydeck installed as an Edge app in the window's profile ("One title bar" above): 32 letters from a to p. `skydeck window` then opens that app, which draws one title bar. `null`: the plain window. |
 | `window.keepAlive` | `"wsl"` | change, first | after the window restarts | `"wsl"`: the server keeps WSL running while the window has anything running (below). `"off"`: it does not; for use with `instanceIdleTimeout=-1`: without it, WSL stops 15 seconds after its last Windows terminal closes, ending every session in the window. |
 | `window.links` | `"default"` | change, first | at once | Where the links the window opens go — a Ctrl+click on an address in a terminal, a pull request in the list or the header, the ticket chip. `"default"`: your Windows default browser, where you are logged in (skydeck runs `rundll32.exe url.dll,FileProtocolHandler <address>`). `"edge"`: your own Edge profile (`window.edge`). Anything else: `<file>: "window.links" must be "default" or "edge"`. When `rundll32.exe` cannot be started from WSL at all (the file is missing, interop is off), the key bar says `the link could not be opened: the default browser could not be started (window.links "edge" opens links in Edge)`; when Windows stops it afterwards (privilege management), nothing opens and nothing is said: then set `"edge"`. With `"default"` each link is one start of `rundll32.exe url.dll,FileProtocolHandler`, which a managed PC's security monitoring may record; with `"edge"` skydeck starts Edge itself and does not use that program. |
 | `window.updateCheck` | `"hourly"` | change, first | at once | How often the window's server looks for a newer skydeck by itself, with a `git fetch` of skydeck's own checkout; the title bar says `Update available` while one is known ("Updating" below), and nothing is applied without a click. `"hourly"`: when it starts, then an hour after its last check; `"15min"`: every 15 minutes; `"daily"`: once a day (each also an hour after a check that failed, 15 minutes with `"15min"`). `"off"`: it does not look by itself; Check now in Settings still does. A file that says `"daily"` or `"off"` keeps it. Anything else: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |

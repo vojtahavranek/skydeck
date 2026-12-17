@@ -620,3 +620,22 @@ kbd {
   font-size: var(--term-font-size);
   line-height: normal;
 }
+
+/* One title bar (manifest `display_override`): where Edge gives the page the place of its own
+   title bar, the page's takes it, beside the window's buttons, and the empty part of it moves the
+   window. Elsewhere none of this applies. */
+@media (display-mode: window-controls-overlay) {
+  .titlebar {
+    align-self: flex-start;
+    box-sizing: border-box;
+    margin-left: env(titlebar-area-x, 0);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 34px);
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .titlebar > :not(.spacer) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}

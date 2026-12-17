@@ -96,10 +96,18 @@ export function deriveProfileDirUnder(
   };
 }
 
-/** S2 5.3: the arguments for msedge.exe. */
-export function edgeArgs(port: number, token: string, profileDir: string): string[] {
+/** S2 5.3: the arguments for msedge.exe; with `appId`, the installed app at the same address. */
+export function edgeArgs(
+  port: number,
+  token: string,
+  profileDir: string,
+  appId: string | null = null,
+): string[] {
+  const address = `http://127.0.0.1:${port}/#t=${token}`;
   return [
-    `--app=http://127.0.0.1:${port}/#t=${token}`,
+    ...(appId === null
+      ? [`--app=${address}`]
+      : [`--app-id=${appId}`, `--app-launch-url-for-shortcuts-menu-item=${address}`]),
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
     '--no-default-browser-check',

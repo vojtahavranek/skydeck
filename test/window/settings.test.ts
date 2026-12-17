@@ -58,6 +58,7 @@ const SHOWN_ONLY = [
   'ticketStatus',
   'window.edge',
   'window.profileDir',
+  'window.appId',
   'window.port',
 ];
 /** The keys the running server uses from their next use after a change (G4). */
