@@ -2909,6 +2909,7 @@ function render() {
   );
   state.pane = pane;
   renderShell(pane);
+  dom.rightZone.dataset.header = state.list?.oneLineHeader === true ? 'line' : 'lines';
   // F22: the right side's line while nothing is shown there and the list holds no session at all.
   const blank = pane.kind === 'none' && holdsNoSession(state.list, state.view.filter);
   if (dom.rightNone.hidden === blank) {

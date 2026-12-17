@@ -28,6 +28,8 @@ export interface WindowConfig {
   /** Issue #184 (S2 9.5): a selection the user ends with the mouse in the window's terminal is
    *  written to the clipboard at once, as Ctrl+Shift+C writes it. */
   copyOnSelect: boolean;
+  /** The session's header in one line (web/app.js sets `data-header`, web/cards.css draws it). */
+  oneLineHeader: boolean;
   /** S2 7.4: how Claude Code prints a web address in the window's terminals — `links`: the program
    *  is started with FORCE_HYPERLINK=1 (unless the server's environment has one), so it draws OSC 8
    *  links; `text`: FORCE_HYPERLINK is left as the server's environment has it. */
@@ -95,6 +97,7 @@ export const DEFAULT_CONFIG: Config = {
     links: 'default',
     updateCheck: 'hourly',
     copyOnSelect: true,
+    oneLineHeader: false,
     webAddresses: 'links',
     envHint: 'on',
     sessionHint: 'on',
@@ -243,7 +246,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * readStatusRules refuses and `ticketRefreshMinutes` not a whole number from 1 to 1440 (F19); in `window` (S2 16.4): an
  * unknown key, `port` outside 1–65535, `edge` not absolute, `profileDir` neither null nor an absolute Windows path,
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
- * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
+ * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` (issue #184) or `oneLineHeader` neither true nor false,
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
  * `sessionHint` neither "on" nor "off" (S2 7.4).
  *
@@ -400,6 +403,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.copyOnSelect" must be true or false');
               }
               config.window.copyOnSelect = item;
+              break;
+            case 'oneLineHeader':
+              if (typeof item !== 'boolean') {
+                fail('"window.oneLineHeader" must be true or false');
+              }
+              config.window.oneLineHeader = item;
               break;
             case 'webAddresses':
               if (item !== 'links' && item !== 'text') {

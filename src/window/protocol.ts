@@ -628,6 +628,9 @@ export interface ListMessage {
    *  for the reader: absent (a scripted list of the test helpers) is false — the page holds no
    *  default of its own. */
   copyOnSelect?: boolean;
+  /** `window.oneLineHeader` as the running server uses it: the session's header is one line.
+   *  Absent is false. */
+  oneLineHeader?: boolean;
   /** E13: the row of the session view.selected names, as the sections would carry it (its
    *  `stack` null), also when they leave it out; null when the view selects none or a session
    *  the view model does not list even with done ones shown. The page uses it only when its id

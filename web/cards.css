@@ -853,3 +853,76 @@
 .help-note {
   margin: 6px 0;
 }
+
+/* The session's header in one line, with config.json `window.oneLineHeader` (web/app.js sets
+   `data-header`): the four lines' parts become items of one row (display: contents), the buttons
+   last; the times, where the title comes from and the flags are left out, and so are the hints of
+   an empty note and of no pull request. The directory and the title give way first. Its height is
+   fixed, as the four lines' is. */
+.right-zone[data-header='line'] .card-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding-top: 0;
+  padding-bottom: 0;
+  overflow: clip;
+  white-space: nowrap;
+}
+.right-zone[data-header='line'] :is(.header-top, .header-sub, .header-prs, .header-note) {
+  display: contents;
+}
+.right-zone[data-header='line']
+  :is(
+    .header-times,
+    .header-source,
+    .header-flags,
+    .header-prs-none,
+    .header-note-text[data-empty='true']
+  ) {
+  display: none;
+}
+.right-zone[data-header='line']
+  :is(.header-title, .header-dir, .header-note-text, .header-pr-items) {
+  flex: 0 1 auto;
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.right-zone[data-header='line'] .header-dir {
+  flex: 1 1 0;
+  font-size: 12px;
+  color: var(--dim);
+}
+.right-zone[data-header='line'] .header-state {
+  flex: none;
+}
+.right-zone[data-header='line'] .header-note-text {
+  max-width: 24ch;
+  font-size: 12px;
+}
+/* The short id, the buttons and + ticket / + PR stand together at the end, a line between them. */
+.right-zone[data-header='line'] .header-id {
+  order: 1;
+  flex: none;
+}
+.right-zone[data-header='line'] .header-actions {
+  order: 2;
+  flex: none;
+  margin-left: 0;
+}
+.right-zone[data-header='line'] .header-actions::before,
+.right-zone[data-header='line'] .header-actions::after {
+  content: '';
+  align-self: stretch;
+  margin: 2px 4px;
+  border-left: 1px solid var(--line);
+}
+.right-zone[data-header='line'] :is(.header-ticket-button, .header-prs-button) {
+  order: 3;
+  flex: none;
+  margin-left: 0;
+}
+.right-zone[data-header='line'] .header-pr-items:empty {
+  display: none;
+}
