@@ -84,10 +84,11 @@
   white-space: nowrap;
 }
 .header-top {
-  /* A grid, not a row of flex items: when the line is short of room, the title, the group chip and
-     the state get an equal share of it, each up to what it needs (the chip and the state, short
-     and bounded, are cut only after the title, and the title is never cut away whole); ✎ or
-     `+ group` and Note and Done keep their width. */
+  /* A grid, not a row of flex items: when the line is short of room, the title (with the state's
+     dot before it, never cut) and the group chip get an equal share of it, each up to what it needs
+     (the chip, short and bounded, is cut only after the title, and the title is never cut away
+     whole); ✎ or `+ group` and Note and Done keep their width. The state's column holds its pill,
+     which is not drawn. */
   display: grid;
   grid-template-columns:
     minmax(0, max-content) minmax(0, max-content) auto minmax(0, max-content)
@@ -125,6 +126,18 @@
   text-overflow: ellipsis;
   min-width: 0;
   cursor: pointer;
+}
+/* The session's state as the list's dot before the title (12.5): its words are the dot's tooltip
+   and accessible name; the state's pill keeps them but is not drawn. */
+.header-title-box {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.header-state-icon {
+  flex: none;
 }
 .header-group {
   grid-column: 2;
@@ -165,7 +178,7 @@
 .header-state {
   grid-column: 4;
   justify-self: start;
-  display: flex;
+  display: none;
   max-width: calc(100% - 8px);
   margin-left: 8px;
   min-width: 0;

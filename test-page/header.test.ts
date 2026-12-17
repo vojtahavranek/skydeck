@@ -257,7 +257,7 @@ interface Measured {
   /** Each open pull request of line 3: shown whole inside the items' box, inside it with an
    *  ellipsis (one wider than the box alone), left out of it, or cut by its edge. */
   items: ('whole' | 'ellipsis' | 'out' | 'cut')[];
-  /** The widths of the title, the group chip and the state on line 1. */
+  /** The widths of the title, the group chip and the state's dot on line 1. */
   widths: { title: number; group: number; state: number };
 }
 async function measure(page: Page): Promise<Measured> {
@@ -302,7 +302,7 @@ async function measure(page: Page): Promise<Measured> {
       widths: {
         title: width('.header-title'),
         group: width('.header-group'),
-        state: width('.header-state'),
+        state: width('.header-state-icon'),
       },
       height: box.height,
       lines: [...head.children].map((line) => ({
@@ -562,10 +562,10 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
             `${where}: only a first item wider than the line alone ends in an ellipsis`,
           );
           if (m.items.length > 0) assert.notEqual(m.items[0], 'out', `${where}: the first item`);
-          // Line 1 short of room: the title, the chip and the state each keep a share.
+          // Line 1 short of room: the title and the chip each keep a share, the state's dot whole.
           for (const [part, px] of Object.entries(m.widths)) {
             if (part !== 'group' || shown['group'] !== null) {
-              assert.ok(px >= 40, `${where}: the ${part} keeps ${px} px`);
+              assert.ok(px >= (part === 'state' ? 14 : 40), `${where}: the ${part} keeps ${px} px`);
             }
           }
         }
@@ -642,6 +642,11 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
       assert.deepEqual(await texts(page, '#cards .header-group-edit'), ['✎']);
       assert.deepEqual(await texts(page, '#cards .header-group-add'), []);
       assert.deepEqual(await texts(page, '#cards .header-state'), ['running']);
+      // The state is drawn as the list's dot before the title, its words its tooltip and name.
+      assert.equal(await page.getAttribute('#cards .header-state-icon', 'data-icon'), 'running');
+      assert.equal(await tipOf(page, '#cards .header-state-icon'), 'running');
+      assert.equal(await page.getAttribute('#cards .header-state-icon', 'aria-label'), 'running');
+      assert.equal(await page.getAttribute('#cards .header-state-icon', 'role'), 'img');
       assert.deepEqual(await texts(page, '#cards .header-note-button'), ['Note']);
       assert.deepEqual(await texts(page, '#cards .header-done'), ['Done']);
       assert.deepEqual(await texts(page, '#cards .header-dir'), ['/home/u/project']);
