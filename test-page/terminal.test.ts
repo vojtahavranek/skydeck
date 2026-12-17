@@ -1018,6 +1018,40 @@ test('the terminal view', async (t) => {
   );
 
   await t.test(
+    'links: under the program’s mouse reporting a Ctrl+click on a link opens it and is not reported to the program, a plain click is',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/mouse');
+      await page.waitForSelector('#terminal .tv-term:not([hidden]) .xterm.enable-mouse-events', {
+        state: 'attached',
+        timeout: PAGE_WAIT_MS,
+      });
+      await typeLine(page, '/link https://example.com/same https://example.com/same');
+      await untilScreen(page, /^https:\/\/example\.com\/same$/m);
+      const link = await whereIs(page, 'https://example.com/same');
+      const calls = d.edgeCalls().length;
+      const before = inputOf(d.record, S1).length;
+      await clickAt(page, link, true);
+      await untilOpened(d, 'https://example.com/same');
+      await clickAt(page, link, false);
+      await until(
+        () => inputOf(d.record, S1).slice(before).includes(hexOf('\x1b[<0;')),
+        'the plain click reported',
+      );
+      assert.equal(d.edgeCalls().length, calls + 1, 'opened once');
+      assert.ok(
+        !inputOf(d.record, S1).slice(before).includes(hexOf('\x1b[<16;')),
+        'the Ctrl+click not reported',
+      );
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
     'links: an OSC 8 link whose text is its target opens at the first Ctrl+click and shows no bar',
     async (t) => {
       const l = await launched(t, chromium);

@@ -296,6 +296,21 @@ export function createTerminalView(root, deps) {
     });
     xterm.onBinary((data) => sendInput(t, data, true));
     xterm.open(screen);
+    const linkLayer = xterm.element?.querySelector('.xterm-screen');
+    linkLayer?.addEventListener('mousedown', (event) => {
+      if (
+        event instanceof MouseEvent &&
+        event.button === 0 &&
+        event.ctrlKey &&
+        !event.shiftKey &&
+        xterm.modes.mouseTrackingMode !== 'none' &&
+        linkLayer.classList.contains('xterm-cursor-pointer')
+      ) {
+        event.stopPropagation();
+        event.preventDefault();
+        xterm.focus();
+      }
+    });
     // Issue #184: a press that starts a selection, and where the selection was before it. In the
     // capture phase: before xterm.js's own listeners (one of which stops the event when Shift
     // forces a selection under the program's mouse reporting).
