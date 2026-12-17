@@ -87,7 +87,7 @@
   /* A grid, not a row of flex items: when the line is short of room, the title, the group chip and
      the state get an equal share of it, each up to what it needs (the chip and the state, short
      and bounded, are cut only after the title, and the title is never cut away whole); ✎ or
-     `+ group` and Note and Done keep their width. */
+     `+G` and Note and Done keep their width. */
   display: grid;
   grid-template-columns:
     minmax(0, max-content) minmax(0, max-content) auto minmax(0, max-content)

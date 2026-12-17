@@ -148,13 +148,13 @@ anything.
 
 Select the session. With the keyboard in the list, press `l` for its label, `g` for its group and
 `n` for its note. Or use the session's header, at the top of the right side: click the title, the
-✎ beside the group (**+ group** when it has none), or **Note**. Enter saves (in a note,
+✎ beside the group (**+G** when it has none), or **Note**. Enter saves (in a note,
 Ctrl+Enter), Esc closes; an empty field clears the label or the group.
 
 The label is shown as the session's title, and Claude Code gets it as the session's name at its
 next start. The group is, by default, the ticket key at the start of the title, such as `ABC-123`.
 
-![The header of one session: its title, group, state, folder and short id, a ticket status and a pull-request chip, the first line of its note, and the buttons Note, Done, + ticket and Pull requests.](img/header.png)
+![The header of one session: its title, group, state, folder and short id, a ticket status and a pull-request chip, the first line of its note, and the buttons Note, Done, + ticket and PRs.](img/header.png)
 
 ### Mark it done, and find it again
 
@@ -183,7 +183,7 @@ for 5 seconds. Send it a prompt and it comes back under Open by itself; `k` on i
 ### Attach a pull request and a ticket
 
 The pull requests a session touched are attached by themselves. To attach one yourself, press `p` in
-the list (`Focus: list`; or **+ PR**, or **Pull requests**, in the header), paste its whole link,
+the list (`Focus: list`; or **+ PR**, or **PRs**, in the header), paste its whole link,
 such as `https://github.com/example/shop/pull/42`, and press **Attach**. The chip shows the status,
 read with `gh`: `PR · failing`, `PR · review`, `PR · approved` and so on.
 

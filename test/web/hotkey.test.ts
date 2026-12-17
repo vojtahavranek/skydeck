@@ -17,8 +17,8 @@ const LABELS: ReadonlyArray<readonly [label: string, key: string, before: string
   ['+ ticket', 't', '+ '],
   ['Ticket', 't', ''],
   ['+ PR', 'p', '+ '],
-  ['Pull requests', 'p', ''],
-  ['+ group', 'g', '+ '],
+  ['PRs', 'p', ''],
+  ['+G', 'g', '+'],
   ['Carry over', 'c', ''],
 ];
 

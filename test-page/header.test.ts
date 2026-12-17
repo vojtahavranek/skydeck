@@ -610,7 +610,7 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
   // --- what the header shows ----------------------------------------------------------------------
 
   await t.test(
-    "the header's four lines: the title, the group chip, ✎, the state, Note and Done; the directory, the times, the title's source and the short id; the chip, the open pull requests and `Pull requests`; the note's first line",
+    "the header's four lines: the title, the group chip, ✎, the state, Note and Done; the directory, the times, the title's source and the short id; the chip, the open pull requests and `PRs`; the note's first line",
     async (t) => {
       const prs = [pr(7, 'checks-failing'), pr(8, 'review-required'), pr(9, 'merged')];
       const s = await scripted(t, chromium, {
@@ -662,7 +662,7 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
         'acme/web #7 · checks failing · checked 4m ago\nPull request 7',
       );
       assert.deepEqual(await texts(page, '#cards .header-prs-none'), []);
-      assert.deepEqual(await texts(page, '#cards .header-prs-button'), ['Pull requests']);
+      assert.deepEqual(await texts(page, '#cards .header-prs-button'), ['PRs']);
       assert.deepEqual(await texts(page, '#cards .header-note-text'), ['first line …']);
 
       // With the ticket address: the key and ↗, underlined, the address as its tooltip.
@@ -700,21 +700,21 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
       );
 
       // Only merged ones attached: none is open, but some are attached — the chip `2 merged`,
-      // the button `Pull requests`, no hint.
+      // the button `PRs`, no hint.
       await clickRow(page, S3);
       await showsText(page, '#cards .header-title', /^only merged$/);
       assert.deepEqual(await texts(page, '#cards .header-chip'), ['2 merged']);
       assert.deepEqual(await texts(page, '#cards .header-pr'), []);
       assert.deepEqual(await texts(page, '#cards .header-prs-none'), []);
-      assert.deepEqual(await texts(page, '#cards .header-prs-button'), ['Pull requests']);
+      assert.deepEqual(await texts(page, '#cards .header-prs-button'), ['PRs']);
 
-      // A session not running, without a group, pull requests or a note: no `opened`, `+ group`,
+      // A session not running, without a group, pull requests or a note: no `opened`, `+G`,
       // `no pull request` with `+ PR`, and `no note`.
       await clickRow(page, S2);
       await showsText(page, '#cards .header-title', /^plain$/);
       assert.deepEqual(await texts(page, '#cards .header-group'), []);
       assert.deepEqual(await texts(page, '#cards .header-group-edit'), []);
-      assert.deepEqual(await texts(page, '#cards .header-group-add'), ['+ group']);
+      assert.deepEqual(await texts(page, '#cards .header-group-add'), ['+G']);
       assert.match((await texts(page, '#cards .header-times'))[0] ?? '', /^last active \d+s$/);
       assert.deepEqual(await texts(page, '#cards .header-source'), [
         "title: Claude Code's summary",
@@ -1465,7 +1465,7 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
   );
 
   await t.test(
-    'the real server without `ticketUrl`: the chip is plain text and only ✎ edits; with no group `+ group` opens the group dialog; the note’s line shows its first line sanitised and its click opens the dialog with the whole note',
+    'the real server without `ticketUrl`: the chip is plain text and only ✎ edits; with no group `+G` opens the group dialog; the note’s line shows its first line sanitised and its click opens the dialog with the whole note',
     async (t) => {
       const l = await withGh(t, chromium);
       l.d.resumable(S1);
@@ -1487,7 +1487,7 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
 
       await clickRow(l.page, S2);
       await showsText(l.page, '#cards .header-note-text', /^first red line …$/);
-      assert.deepEqual(await texts(l.page, '#cards .header-group-add'), ['+ group']);
+      assert.deepEqual(await texts(l.page, '#cards .header-group-add'), ['+G']);
       await l.page.locator('#cards .header-group-add').click();
       await dialogShown(l.page, true);
       assert.match((await dialog(l.page)).heading, /^Group — /);

@@ -1045,14 +1045,14 @@ Setup:
   moves to the next row, which may be a real session: click `Undo` in the toast before the next
   key.
 - Each check starts from a throwaway session with no label, group, note or pull request of yours
-  (the header shows `+ group`, `no pull request` and `no note`), sets what it needs, and clears it
+  (the header shows `+G`, `no pull request` and `no note`), sets what it needs, and clears it
   again at its end, so that the checks can run in any order.
 
 ## W27. The group chip opens your ticket
 
 Setup: one of your ticket keys (`ABC-123` below: with the default `groupPattern` capital letters
 and digits, a hyphen and a number) and your ticket system's address for a ticket, with `{key}`
-where the key goes. The throwaway session has no group of its own: its header shows `+ group`.
+where the key goes. The throwaway session has no group of its own: its header shows `+G`.
 
 **Your configuration comes first.** The paths below are the default ones: with `XDG_CONFIG_HOME`
 set, the file is under that folder (install.md, "Places"); with `SKYDECK_HOME` set, it is
@@ -1148,7 +1148,7 @@ skydeck window --restart
    key bar says `Focus: list` (a click on a running row gives the keyboard to its terminal, and
    these keys would reach Claude Code), then `l`; once the dialog is open (the cursor in its
    field), Backspace (the field holds the label, selected) and Enter. Expected: the title is the
-   one it had before step 1, the header shows `+ group`, and `skydeck show <short id>` prints
+   one it had before step 1, the header shows `+G`, and `skydeck show <short id>` prints
    `label:     -`.
 
 Write down: where the ticket opened, and whether you were logged in there; whether the chip was a
@@ -1168,13 +1168,13 @@ select the throwaway session: the header's third line says `no pull request` and
    seconds the line shows its state read now, through your `gh` (`… · checks pending · checked
    2s ago`, `… · approved, green · checked 2s ago`, …). Its tooltip is the pull request's title.
 2. Esc. Expected: the header's third line shows the chip (`PR · pending`, …), the item
-   `<owner>/<repo> #<n> · pending` (the same state) and `Pull requests`; the session's row in the
+   `<owner>/<repo> #<n> · pending` (the same state) and `PRs`; the session's row in the
    list has the same chip.
 3. In W: `skydeck show <short id>`. Expected: a `pr:` line with the same state, in the command
    line's words (`checks-pending`, `approved-green`, …).
 4. Click the item on the header's third line. Expected: the pull request opens where links open
    (W12: your default browser, or your own Edge with `window.links` `"edge"`).
-5. `Pull requests`, then `↻`. Expected: within seconds the line's `checked … ago` starts again
+5. `PRs`, then `↻`. Expected: within seconds the line's `checked … ago` starts again
    from a few seconds.
 6. Open the pull request's page on GitHub and read what it says above the merge button (checks
    failing, changes requested, approvals still required, checks pending, conversations to resolve,
@@ -1242,7 +1242,7 @@ instead of opening its dialog; type nothing then, and press the key again.
    key bar saying `Focus: list` (Ctrl+Shift+L until it does), each key only once its dialog is
    open: `l`, Backspace (the field holds the label, selected), Enter; `g`, Backspace, Enter; `n`,
    Ctrl+A, Backspace, Ctrl+Enter. Expected:
-   the header shows the title it had before step 1, `+ group` and `no note`; `skydeck show <short
+   the header shows the title it had before step 1, `+G` and `no note`; `skydeck show <short
    id>` in W prints `label:     -` and `group:     -`, and no `note:`.
 
 Write down, per layout: every key that did something else than described here, or nothing; in
@@ -2387,7 +2387,7 @@ open, with the throwaway session in it. Click the throwaway session's row in the
 the header's short id: it must be the throwaway session's (`skydeck ls` in W prints the short ids
 as the last column); write it down. **Before every key and every click below, look at it again.**
 The header's third line starts with `no pull request` (or the pull requests' chip) and ends in
-`+ ticket` and `+ PR` (`Pull requests` when the session has one); when it starts with a ticket's chip instead (an earlier run left one), go on:
+`+ ticket` and `+ PR` (`PRs` when the session has one); when it starts with a ticket's chip instead (an earlier run left one), go on:
 step 6 removes it. **Type text only into an open dialog**: after `t` or a click on `+ ticket` /
 `Ticket`, look that a dialog is there whose heading reads `Ticket — <the throwaway session's
 title>` and whose field has the keyboard (the cursor blinks in it); when the key bar says `the
@@ -2404,7 +2404,7 @@ to the throwaway session's prompt.
    or `a link, or a key like ABC-123` when your `config.json` sets `ticketUrl`: write down which.
    Only while that dialog shows, type `https://example.com/browse/TRY-1` and press Enter.
    Expected: the dialog closes; the header's third line starts with `TRY-1 ↗` (underlined, in the
-   links' colour), the rest of the line as before, and the button before `+ PR` (`Pull requests`)
+   links' colour), the rest of the line as before, and the button before `+ PR` (`PRs`)
    reads `Ticket`.
    Point at `TRY-1 ↗`: its tooltip is `https://example.com/browse/TRY-1`.
 2. **Open it.** Click `TRY-1 ↗`. Expected: your default browser (or Edge, with `window.links`

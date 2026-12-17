@@ -1216,10 +1216,10 @@ header:
 | Edit | In the list | In the header |
 |---|---|---|
 | the label | `l` or F2 | a click on the title |
-| the group | `g` | ✎ beside the group chip, or `+ group` while there is none |
+| the group | `g` | ✎ beside the group chip, or `+G` while there is none |
 | the note | `n` | `Note`, or a click on the note's line |
-| the ticket | `t` | `Ticket` (`+ ticket` while none is set), beside `Pull requests` |
-| the pull requests | `p` | `Pull requests` (`+ PR` while none is attached) |
+| the ticket | `t` | `Ticket` (`+ ticket` while none is set), beside `PRs` |
+| the pull requests | `p` | `PRs` (`+ PR` while none is attached) |
 | done, undone | `d` | `Done` (`Undone` for a session marked done) |
 | park, unpark | `k` | `Park` (`Unpark` for a parked session) |
 | unread, read ("Which sessions need you") | `e` | `Unread` (`Read` for a session marked unread, finished or ended) |
@@ -1235,7 +1235,7 @@ letters also need the list to show the selected session: while a filter hides it
 **The header** has four lines, the same height for every session and every window width; each
 is one line, cut with an ellipsis when it is long:
 
-1. the title, the group chip with its ✎ (or `+ group`), the state, `Note`, `Restart` (only for a
+1. the title, the group chip with its ✎ (or `+G`), the state, `Note`, `Restart` (only for a
    session running in a terminal of the window that is not marked done; see below), `Done`,
    `Park` and `Unread` (or `Read`). In a narrow right side the buttons give way rather than being
    cut: with the list 400 px wide, a window up to about 878 px wide shows no `Restart`, one up to
@@ -1260,7 +1260,7 @@ is one line, cut with an ellipsis when it is long:
    that status alone, in its colour, the group chip naming the ticket —; then the pull
    requests: the window's chip (below), the open ones side by side as far as they fit
    (`acme/web #7 · failing`; a click opens one in your default browser), and at the right end
-   `+ ticket` (`Ticket` while one is set) and `Pull requests`; while none is attached, `no pull
+   `+ ticket` (`Ticket` while one is set) and `PRs`; while none is attached, `no pull
    request` and `+ PR`. When the line is short of room the pull requests give way before the
    ticket;
 4. the note's first line, with ` …` after it when there is more, or `no note`.
@@ -1429,7 +1429,7 @@ start). `r` on any other session says in a toast why it cannot be restarted
 (not running in this window, marked done, a terminal skydeck cannot end). There is no `skydeck
 restart` command: in a terminal of your own, end `claude` and run `skydeck resume`.
 
-**The pull-request dialog** (`p` in the list, `Pull requests` or `+ PR`) lists every attached pull
+**The pull-request dialog** (`p` in the list, `PRs` or `+ PR`) lists every attached pull
 request on a line of its own: `acme/web #7 · approved, green · checked 4m ago` (or `checks failing`,
 `changes requested`, `checks pending`, `review required`, `unresolved comments`, `draft`, `blocked`,
 `checks passing`, `open`; `not fetched` until it is first read). They say what GitHub waits for
