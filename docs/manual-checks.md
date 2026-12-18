@@ -1695,8 +1695,8 @@ chip on and `Show done` off (a click on it when its box has a ✓). Write down h
    Backspace twice (4 characters left): still listed. Backspace once more (3 characters): the id
    no longer counts, only the fields do; mostly `No session matches the filter.` Press Esc.
 3. **The chips.** Look at the key bar's `Focus: …` and keep it in mind. Under the field are four
-   chips, `Running`, `Open PR`, `Has note` and `Done`, and at the right end of their row the switch
-   `Show done`, a small box with its label. With `Show done` off, click `Running`. Expected: the
+   chips, `Running`, `Open PR`, `Has note` and `Done`, and right after them the switch `Show done`,
+   a small box without words (hovering it shows its name). With `Show done` off, click `Running`. Expected: the
    chip is drawn pressed, only the sessions under Open are listed, and `Focus: …` did not change.
    Click it again: it is off, the list as before. The same with `Open PR` (only the sessions with a
    pull request that is not merged or closed) and `Has note` (only those with a note, and no done

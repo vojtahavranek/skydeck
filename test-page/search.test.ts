@@ -656,7 +656,7 @@ async function clickChip(page: Page, name: string): Promise<void> {
     .click();
 }
 
-/** The switch `Show done` at the end of the chips' row (F35): checked, dimmed, its tooltip. */
+/** The switch `Show done` right after the chips (F35): its name, checked, dimmed, its tooltip. */
 async function showDoneSwitch(
   page: Page,
 ): Promise<{ text: string; role: string; checked: string; dimmed: string; tip: string }> {
@@ -665,7 +665,7 @@ async function showDoneSwitch(
     () => {
       const toggle = document.querySelector('#list .list-chiprow > .list-switch');
       return {
-        text: toggle?.textContent ?? '',
+        text: toggle?.getAttribute('aria-label') ?? '',
         role: toggle?.getAttribute('role') ?? '',
         checked: toggle?.getAttribute('aria-checked') ?? '',
         dimmed: toggle instanceof HTMLElement ? (toggle.dataset['dimmed'] ?? '') : '',
@@ -901,7 +901,7 @@ test('search and stacks in the list', async (t) => {
   );
 
   await t.test(
-    'the chips: Running, Open PR, Has note and Done under the filter field, the switch Show done at the end of their row (F35); each chip pressed → aria-pressed and the rows the server sent, every chip set holding, the keyboard where it was; a chip that matches nothing → `No session matches the filter.`; a chip lists no done session, folds nothing and unfolds nothing, and Earlier folds and unfolds under it',
+    'the chips: Running, Open PR, Has note and Done under the filter field, the switch Show done right after them (F35); each chip pressed → aria-pressed and the rows the server sent, every chip set holding, the keyboard where it was; a chip that matches nothing → `No session matches the filter.`; a chip lists no done session, folds nothing and unfolds nothing, and Earlier folds and unfolds under it',
     async (t) => {
       const l = await launchedWithViews(t, chromium);
       const { page, d } = l;
@@ -1028,7 +1028,7 @@ test('search and stacks in the list', async (t) => {
   );
 
   await t.test(
-    "`Show done`, the list key `a` and the footer's `show` are one state: each turns the others on, and off; the switch is a labelled check box, checked while done sessions are shown",
+    "`Show done`, the list key `a` and the footer's `show` are one state: each turns the others on, and off; the switch is a check box named Show done, checked while done sessions are shown",
     async (t) => {
       const l = await launchedWithViews(t, chromium);
       const { page, d } = l;
@@ -1418,7 +1418,7 @@ test('search and stacks in the list', async (t) => {
   );
 
   await t.test(
-    'the chips and the switch from the keyboard (F35): Tab from the filter field reaches Running, Open PR, Has note, Done, then Show done; Enter and Space press each, no list key acts while one has the keyboard; in a narrow list the row wraps inside it, the switch on a line of its own at the right',
+    'the chips and the switch from the keyboard (F35): Tab from the filter field reaches Running, Open PR, Has note, Done, then Show done; Enter and Space press each, no list key acts while one has the keyboard; in a narrow list the row wraps inside it',
     async (t) => {
       const l = await launchedWithViews(t, chromium);
       const { page, d } = l;
@@ -1476,7 +1476,13 @@ test('search and stacks in the list', async (t) => {
               const found = document.querySelector(selector)?.getBoundingClientRect();
               return found === undefined
                 ? null
-                : { left: found.left, right: found.right, top: found.top };
+                : {
+                    left: found.left,
+                    right: found.right,
+                    top: found.top,
+                    width: found.width,
+                    height: found.height,
+                  };
             };
             const chips = [...document.querySelectorAll('#list .list-chips .list-chip')].map(
               (chip) => chip.getBoundingClientRect(),
@@ -1495,14 +1501,21 @@ test('search and stacks in the list', async (t) => {
       assert.ok(wide.list !== null && wide.row !== null && wide.toggle !== null);
       assert.equal(new Set(wide.chipTops).size, 1, 'the chips on one line');
       assert.ok(Math.abs(wide.toggle.top - (wide.chipTops[0] ?? 0)) < 4, 'the switch on it too');
-      assert.ok(wide.toggle.left > wide.chipRight + 8, 'apart from the chips');
-      assert.ok(Math.abs(wide.toggle.right - wide.row.right) < 1, 'at the end of the row');
+      assert.ok(wide.toggle.left > wide.chipRight, 'after the chips');
+      assert.ok(wide.toggle.left < wide.chipRight + 12, 'right after Done, not at the row’s end');
+      assert.ok(
+        wide.toggle.width >= 24 && wide.toggle.height >= 24,
+        `a hit area of at least 24 px square: ${wide.toggle.width} x ${wide.toggle.height}`,
+      );
       await page.addStyleTag({ content: '.main { grid-template-columns: 200px 1fr !important; }' });
       await sleep(100);
       const narrow = await place();
       assert.ok(narrow.list !== null && narrow.row !== null && narrow.toggle !== null);
-      assert.ok(narrow.toggle.top > Math.min(...narrow.chipTops) + 4, 'the switch below');
-      assert.ok(Math.abs(narrow.toggle.right - narrow.row.right) < 1, 'at the right');
+      assert.ok(
+        narrow.toggle.top >= Math.max(...narrow.chipTops) - 4,
+        'the switch follows the last chip, not above it',
+      );
+      assert.ok(narrow.toggle.right <= narrow.row.right + 0.5, 'the switch inside the row');
       assert.ok(narrow.row.right <= narrow.list.right, 'inside the list');
       assert.ok(narrow.chipRight <= narrow.row.right, 'the chips wrap inside the list');
       await healthy(page, l.problems);

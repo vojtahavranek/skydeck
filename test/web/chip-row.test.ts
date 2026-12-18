@@ -1,5 +1,5 @@
 // The row under the list's filter field (S2 12.8, follow-up F35): the chips Running, Open PR, Has
-// note and Done, and the switch Show done at its end. Their words and tooltips (web/chips.js), and
+// note and Done, and the switch Show done right after them. Their words and tooltips (web/chips.js), and
 // that each of their texts is read at least 4.5 : 1 (WCAG 2) on the ground it stands on — the
 // list's --panel, a pressed chip's --sel — in each colour scheme and each colour theme
 // (test/web/colour-schemes.ts), the dimmed switch too: it stays a control, so it keeps the rule.
@@ -73,12 +73,16 @@ describe('the chip row (F35): four filters and the switch Show done', () => {
     });
   });
 
-  test('the rules name their colours: the chips as before, the switch at the row’s end', () => {
+  test('the rules name their colours: the chips as before, the switch right after Done', () => {
     assert.equal(variable(rule(CHIP), 'color'), '--dim');
     assert.equal(variable(rule(PRESSED), 'color'), '--text');
     assert.equal(variable(rule(PRESSED), 'background'), '--sel');
     assert.equal(variable(rule(SWITCH), 'color'), '--text');
-    assert.match(rule(SWITCH), /\bmargin-left:\s*auto;/, 'apart from the chips, at the end');
+    assert.doesNotMatch(
+      rule(SWITCH),
+      /\bmargin-left:\s*auto;/,
+      'beside Done, not pushed to the end',
+    );
     assert.match(rule(SWITCH), /\bbackground:\s*none;/, 'on the list’s own ground');
     assert.match(rule('.list-chiprow'), /\bflex-wrap:\s*wrap;/, 'the row wraps in a narrow list');
     assert.match(rule('.list-chips'), /\bflex-wrap:\s*wrap;/, 'and so do the chips');

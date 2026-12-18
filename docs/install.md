@@ -2099,14 +2099,14 @@ while the chip hides the selected session in it opens again when the chip is cle
 that holds the selected session does). Esc clears the words, not the chips: a chip stays on until it
 is clicked again, the page reloads, or the switcher (below) clears it to show a session it hides.
 
-**Show done**, at the right end of the chips' row, is a switch: a small box, with a ✓ while it is
-on. It adds the done sessions to the list, each with its `done` mark, and it is the same switch as
-the list key `a` and the footer's `show` (`done sessions shown · hide`): each turns the others on
-and off. While `Done` is on it is drawn dimmed and keeps its state (its tooltip says `the Done
-filter lists done sessions by itself`); a click still turns it on or off, for when `Done` is off
-again. The chips and the switch are buttons: Tab from the field reaches the four chips and then
-`Show done`, Enter or Space presses the one that has the keyboard, and while one has it no list
-key acts.
+**Show done**, right after the chips, is a switch: a small box without words (its tooltip names
+it), with a ✓ while it is on. It adds the done sessions to the list, each with its `done` mark, and
+it is the same switch as the list key `a` and the footer's `show` (`done sessions shown · hide`):
+each turns the others on and off. While `Done` is on it is drawn dimmed and keeps its state (its
+tooltip says `the Done filter lists done sessions by itself`); a click still turns it on or off,
+for when `Done` is off again. The chips and the switch are buttons: Tab from the field reaches the
+four chips and then `Show done`, Enter or Space presses the one that has the keyboard, and while
+one has it no list key acts.
 
 **Blocks.** In every section — Open, Recent and Earlier —, each on its own, the sessions of one
 group sit together as a block when there are at least two: under Open only running ones, under

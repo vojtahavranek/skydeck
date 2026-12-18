@@ -4,14 +4,14 @@
    so that a page whose list is another module (the page shell's pinned one) looks as before. */
 
 /* The row under the field (F35): the chips Running, Open PR, Has note and Done, a pressed one
-   drawn as selected; and at its end, apart from them, the switch Show done, a labelled check box.
-   In a narrow list the chips wrap, and the switch goes to a line of its own, at the right. */
+   drawn as selected; and right after them the switch Show done, a check box without words to save
+   room (its accessible name and tooltip say it), its hit area 24 px square without growing the row.
+   In a narrow list they wrap. */
 .list-chiprow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 5px 12px;
+  gap: 5px;
   margin-top: 6px;
 }
 .list-chips {
@@ -40,9 +40,11 @@
 .list-switch {
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin-left: auto;
-  padding: 1px 2px;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: -4px;
+  padding: 0;
   border: 0;
   border-radius: 4px;
   background: none;
@@ -70,7 +72,7 @@
   content: '✓';
 }
 /* While the chip Done is on the switch keeps its state and is drawn dimmed (its tooltip says why):
-   its text and its check as an unpressed chip's text, its box's edge in the quiet line colour. */
+   its check as an unpressed chip's text, its box's edge in the quiet line colour. */
 .list-switch[data-dimmed='true'] {
   color: var(--dim);
 }

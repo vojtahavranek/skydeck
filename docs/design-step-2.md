@@ -4698,8 +4698,8 @@ Enter does.
   (ruled by the plan owner, plan task 27); chips alone that leave no row while done sessions they
   match are hidden say `Only done sessions match the filter.`, the footer under it counting them
   (follow-up F35, ruled).
-- Chips: Running, Open PR, Has note, Done; at the end of their row, apart from them, the switch
-  Show done (follow-up F35).
+- Chips: Running, Open PR, Has note, Done; right after them, the switch Show done (follow-up F35),
+  a box without words.
 - Ctrl+Shift+P opens the quick switcher over all sessions, ranked: needs you, open (in Open's
   order, 12.1), parked (follow-up F44: Parked's order, the most recently parked first), not
   running (most recent first), done. Enter switches to a running one and resumes
@@ -4742,14 +4742,15 @@ One rule matches for the filter and for the switcher:
   footer is shown, since no done session is hidden.
 - **Show done** is the view's `showDone`, the same state as the list key `a` and the footer's
   `show`. It adds sessions where the chips narrow, so since follow-up F35 it is no chip: it is a
-  switch at the end of the chips' row, apart from them, drawn as a labelled check box (a button with
-  `role="checkbox"` and `aria-checked`, its ✓ in the accent colour). The tooltips: `Done`, `only
+  switch right after the chips, outside their group, drawn as a check box without words to save
+  room (a button with `role="checkbox"`, `aria-checked` and the accessible name `Show done`, its ✓
+  in the accent colour). The tooltips: `Done`, `only
   sessions marked done`; `Show done`, `also list sessions marked done (a)`. While Done is set the
-  switch keeps its state, is drawn dimmed — its text and its ✓ in `--dim`, its box's edge in
+  switch keeps its state, is drawn dimmed — its ✓ in `--dim`, its box's edge in
   `--line2` — and its tooltip says `the Done filter lists done sessions by itself`; a click still
   turns it on and off, for when Done is cleared. Every text of the row, the dimmed switch's too, has
   at least 4.5 : 1 against its ground in every scheme and colour theme. The row wraps in a narrow
-  list, the switch then on a line of its own at the right.
+  list, the switch staying after the last chip.
 - **Filtering** is a word or a chip (`list.filtering`: the page draws its empty line); **a typed
   search** is a word (`list.searching`, follow-up F35). During a typed search, done sessions are
   listed (with their `done` mark), every section is unfolded, no block is formed (12.2) and the
@@ -5155,7 +5156,7 @@ Ctrl+Shift+J, the switcher, a notification's click and a resume are as before: t
 of a hidden session first, now also when it is the block's first. During a typed search (a word in
 the filter, 12.8) nothing folds and no block is formed, so ← and → do nothing; under chips alone
 they fold and close as without them (follow-up F35). The chips under the filter field and the
-switch `Show done` at the end of their row (12.8) take no keyboard on a click: the keyboard stays
+switch `Show done` right after them (12.8) take no keyboard on a click: the keyboard stays
 where it was (in the field, on the list, in the terminal). They are buttons: Tab from the filter
 field reaches the four chips, then the switch, Enter or Space presses one, and while one has the
 keyboard no list key acts, as on any button of the list zone. The selection is never on a row the
