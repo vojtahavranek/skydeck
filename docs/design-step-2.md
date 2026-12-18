@@ -7468,9 +7468,10 @@ each page's storage (follow-up F41, 12.14) unless a case asks for a context with
 - The workflow CI checks; one other workflow writes: `Version` (`.github/workflows/version.yml`),
   the one that makes the version tags (design 8, the version line). It runs at every push to `main`
   and when the owner starts it by hand (Actions > Version > Run workflow, on `main`, with `bump`
-  `minor` or `major`); never for a pull request, and only in this repository (a fork that turns
-  Actions on makes no version tags of its own, which would clash with this repository's when the
-  fork fetches them). One job on Ubuntu 24.04 with Node 24, the same
+  `minor` or `major`); never for a pull request, and never in a fork (a fork that turns Actions on
+  makes no version tags of its own, which would clash with this repository's when the fork fetches
+  them; the job asks whether the repository is a fork, not what it is called, so it keeps running
+  when the repository is renamed or moved). One job on Ubuntu 24.04 with Node 24, the same
   pinned `actions/checkout` (the whole history and the tags) and `actions/setup-node` as CI, no
   cache, no secret but the job's own token, `permissions: contents: write` and nothing else, in a
   concurrency group of its own that cancels nothing (GitHub keeps one run waiting: a push that
