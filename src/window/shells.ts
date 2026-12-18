@@ -139,55 +139,61 @@ function exitText(exit: KeeperExit): string {
   return exit.signal !== null ? `signal ${exit.signal}` : `status ${exit.code ?? 0}`;
 }
 
+/**
+ * After G: the program's start, then a short wait for an end at once (S2 7.10). `find` gives the
+ * terminal while it is listed, `texts` the words.
+ */
+function waitForStart(
+  deps: { clock: Platform['clock']; endedAtOnceMs: number; onChange: Registry['onChange'] },
+  find: () => { program: unknown } | undefined,
+  ended: Promise<KeeperExit>,
+  texts: { what: string; didNotStart: string; notWithin: string },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { clock } = deps;
+  return new Promise((resolve) => {
+    let done = false;
+    const cleanups: (() => void)[] = [];
+    const finish = (answer: { ok: true } | { ok: false; error: string }): void => {
+      if (done) return;
+      done = true;
+      for (const cleanup of cleanups) cleanup();
+      resolve(answer);
+    };
+    void ended.then((exit) => {
+      finish({
+        ok: false,
+        error:
+          exit.notStarted === null
+            ? `the ${texts.what} ended at once (${exitText(exit)})`
+            : texts.didNotStart,
+      });
+    });
+    let started = false;
+    const check = (): void => {
+      if (done || started) return;
+      const one = find();
+      if (one === undefined) {
+        // Gone before its T: the exit (told to `ended`) says how, at once.
+        clock.after(0, () => finish({ ok: false, error: texts.didNotStart }));
+        return;
+      }
+      if (one.program === null) return;
+      started = true;
+      cleanups.push(clock.after(deps.endedAtOnceMs, () => finish({ ok: true })));
+    };
+    cleanups.push(deps.onChange(check));
+    cleanups.push(
+      clock.after(START_WAIT_MS, () => {
+        if (!started) finish({ ok: false, error: texts.notWithin });
+      }),
+    );
+    check();
+  });
+}
+
 export function createShells(deps: ShellsDeps): Shells {
   const { registry, platform } = deps;
   const clock = platform.clock;
-
-  /** After G: the program's start, then a short wait for an end at once. */
-  function waitForShell(
-    id: string,
-    ended: Promise<KeeperExit>,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
-    return new Promise((resolve) => {
-      let done = false;
-      const cleanups: (() => void)[] = [];
-      const finish = (answer: { ok: true } | { ok: false; error: string }): void => {
-        if (done) return;
-        done = true;
-        for (const cleanup of cleanups) cleanup();
-        resolve(answer);
-      };
-      void ended.then((exit) => {
-        finish({
-          ok: false,
-          error:
-            exit.notStarted === null
-              ? `the shell ended at once (${exitText(exit)})`
-              : SHELL_OPEN_TEXTS.didNotStart,
-        });
-      });
-      let started = false;
-      const check = (): void => {
-        if (done || started) return;
-        const shell = registry.shells().find((one) => one.id === id);
-        if (shell === undefined) {
-          // Gone from the shells before its T: the exit (told to `ended`) says how, at once.
-          clock.after(0, () => finish({ ok: false, error: SHELL_OPEN_TEXTS.didNotStart }));
-          return;
-        }
-        if (shell.program === null) return;
-        started = true;
-        cleanups.push(clock.after(deps.endedAtOnceMs, () => finish({ ok: true })));
-      };
-      cleanups.push(registry.onChange(check));
-      cleanups.push(
-        clock.after(START_WAIT_MS, () => {
-          if (!started) finish({ ok: false, error: SHELL_OPEN_TEXTS.notWithin });
-        }),
-      );
-      check();
-    });
-  }
 
   return {
     async open(termId, size) {
@@ -244,7 +250,12 @@ export function createShells(deps: ShellsDeps): Shells {
       }
       deps.log(`terminal ${id}: a shell is opened under terminal ${termId}`);
       registry.start(id);
-      const answer = await waitForShell(id, ended);
+      const answer = await waitForStart(
+        { clock, endedAtOnceMs: deps.endedAtOnceMs, onChange: registry.onChange },
+        () => registry.shells().find((one) => one.id === id),
+        ended,
+        { what: 'shell', ...SHELL_OPEN_TEXTS },
+      );
       if (!answer.ok) deps.log(`terminal ${id}: the shell did not open (${answer.error})`);
       return answer;
     },
