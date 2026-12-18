@@ -179,9 +179,9 @@ test('every key is a changeable one of the server’s table, named once, its con
   ]);
 });
 
-test('Advanced holds every other key of the server’s table: 14 today, counted on its button', () => {
+test('Advanced holds every other key of the server’s table: 15 today, counted on its button', () => {
   const rest = Object.keys(SETTINGS).filter((key) => !SHORT_KEYS.has(key));
-  assert.equal(rest.length, 14);
+  assert.equal(rest.length, 15);
   assert.ok(rest.includes('groupPattern'), 'the group pattern went to Advanced');
   assert.equal(advancedText(14), 'Advanced (14 more settings)');
   assert.equal(advancedText(1), 'Advanced (1 more setting)');

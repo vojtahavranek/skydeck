@@ -509,6 +509,54 @@ describe('what the server wires together', () => {
     assert.equal(realpathSync(d.files.interop), socket.path);
   });
 
+  test('a stop asked for during the first tick of the start leaves no status button timer', async (t) => {
+    const d = serverSandbox(t, {
+      env: { WSL_DISTRO_NAME: 'Test' },
+      window: { keepAlive: 'wsl' },
+      config: { buttons: [{ name: 'B', command: ['/bin/sh', '-c', ':'], every: 7 }] },
+    });
+    let open = (): void => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reach = (): void => {};
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const live = new Set<object>();
+    const starting = d.start({
+      platform: (p) => ({
+        ...p,
+        clock: {
+          ...p.clock,
+          every(ms, fn) {
+            const stop = p.clock.every(ms, fn);
+            if (ms !== 7000) return stop;
+            const timer = {};
+            live.add(timer);
+            return () => {
+              live.delete(timer);
+              stop();
+            };
+          },
+        },
+        processes: {
+          startDetached(command, args, options) {
+            if (command !== WSL_EXE) return p.processes.startDetached(command, args, options);
+            reach(); // the first tick waits here, inside the start
+            return gate.then(() => ({ pid: 2147483646, exited: new Promise<never>(() => {}) }));
+          },
+          signal: () => false,
+        },
+      }),
+    });
+    try {
+      await within(reached, 'the first tick at the keep-alive', WAIT_MS);
+      await controlClient(d.platform.net, d.files.serverSock).shutdown();
+    } finally {
+      open();
+    }
+    const test = await starting;
+    assert.equal(await within(test.server.done, 'the stop', WAIT_MS), 0);
+    assert.equal(live.size, 0, 'no status button timer is left');
+  });
+
   test('the interop link is pointed again when a terminal opens (S2 6.4)', async (t) => {
     const d = serverSandbox(t);
     const path = join(d.s.root, 'interop-socket');
