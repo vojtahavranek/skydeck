@@ -13,7 +13,7 @@ import type { TestContext } from 'node:test';
 import type { Page } from 'playwright';
 
 import { prepareResumeById } from '../src/sessions/resume-by-id.ts';
-import { sleep } from '../test/helpers/keeper.ts';
+import { sleep, until } from '../test/helpers/keeper.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { readRecords } from '../test/helpers/standin.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
@@ -680,7 +680,7 @@ test('the right side', async (t) => {
   );
 
   await t.test(
-    'a session running in another terminal shows its pid, its terminal device, its directory and that it cannot be shown here',
+    'a session running in another terminal shows its pid, its terminal device, its directory, that skydeck never types into it, and Watch',
     async (t) => {
       const s = await scripted(t, chromium);
       s.serve(
@@ -700,8 +700,75 @@ test('the right side', async (t) => {
       assert.match(text, /pid 4321/);
       assert.match(text, /\/dev\/pts\/7/);
       assert.match(text, /\/home\/u\/far/);
-      assert.match(text, /cannot be shown here/);
-      assert.equal(await s.page.locator('#cards .card button').count(), 0, 'nothing to press');
+      assert.match(text, /never types into it/);
+      assert.deepEqual(await texts(s.page, '.card button'), ['Watch (read-only)']);
+    },
+  );
+
+  await t.test(
+    'S2 7.11: Watch asks for a watch; a listed one shows its terminal under a bar, Stop ends it, and without it the card is back; no Watch without a terminal device',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const W = 'abcdefabcdef';
+      const serve = (tty: string | null, watched: boolean): void => {
+        s.serve(
+          listWith([[{ id: S1, terminal: null, slot: null }], []], {
+            rows: {
+              [S1]: { state: 'running', dir: '/u', elsewhere: { pid: 4321, tty, dir: '/u' } },
+            },
+            list: watched
+              ? {
+                  watches: [
+                    {
+                      id: W,
+                      sessionId: S1,
+                      target: 'work:0.0',
+                      state: 'running',
+                      cols: 80,
+                      rows: 24,
+                      ownsSize: false,
+                    },
+                  ],
+                }
+              : {},
+          }),
+        );
+      };
+      const acts = (): Row[] => s.sent.filter((message) => message['t'] === 'act');
+      serve('/dev/pts/7', false);
+      await clickRow(s.page, S1);
+      await s.page.click('#cards .card button:has-text("Watch (read-only)")');
+      await until(() => acts().length > 0, 'the watch act');
+      assert.deepEqual(
+        acts().map(({ kind, sessionId }) => ({ kind, sessionId })),
+        [{ kind: 'watch', sessionId: S1 }],
+      );
+      serve('/dev/pts/7', true);
+      await showsText(s.page, '#cards .card', /Watching work:0\.0, read-only/);
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane'), 'watch');
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane-term'), W);
+      assert.ok(await s.page.locator('#terminal').isVisible(), 'the terminal is shown');
+      await s.page.click('#cards .card button:has-text("Stop")');
+      await until(() => acts().length > 1, 'the unwatch act');
+      assert.deepEqual(acts().at(-1), {
+        t: 'act',
+        id: acts().at(-1)?.['id'],
+        kind: 'unwatch',
+        term: W,
+      });
+      serve('/dev/pts/7', false);
+      await showsText(s.page, '#cards .card', /Running in another terminal/);
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane'), 'elsewhere');
+      for (const tty of [null, '/dev/null']) {
+        serve('/dev/pts/7', false);
+        await s.page.waitForFunction(
+          () => document.querySelector('#cards .card button')?.hasAttribute('hidden') === false,
+        );
+        serve(tty, false);
+        await s.page.waitForFunction(
+          () => document.querySelector('#cards .card button')?.hasAttribute('hidden') === true,
+        );
+      }
     },
   );
 
@@ -741,10 +808,10 @@ test('the right side', async (t) => {
         title: ['Running in another terminal'],
         facts: ['Processpid 4321 · /dev/pts/7', 'Directory/home/u/far'],
         why: [
-          'It cannot be shown here: its terminal belongs to another program, and skydeck never takes it over. Once it has ended it can be resumed in the window.',
+          'Its terminal belongs to another program, and skydeck never types into it. When it runs in tmux, Watch shows it here, read-only. Once it has ended it can be resumed in the window.',
         ],
         code: [],
-        buttons: 0,
+        buttons: 1,
       };
       serve(true);
       await clickRow(s.page, S1);
@@ -1784,7 +1851,7 @@ async function realServerCases(
         0,
         'no stale button on the card',
       );
-      assert.match(await shownText(l.page, '#cards .card'), /cannot be shown here/);
+      assert.match(await shownText(l.page, '#cards .card'), /never types into it/);
 
       await clickRow(l.page, S1);
       await l.page.locator('#cards button', { hasText: 'Resume here' }).click();

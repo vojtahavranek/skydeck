@@ -15,7 +15,9 @@ PROTOCOL = 1
 # terminal, a session's shell (S2 7.10): its meta is of kind "shell" and names the session terminal
 # it was opened under ("of"), and its spec alone carries "file", the program to run with the spec's
 # argv (so that argv[0] can be "-<name>", a login shell); a session's meta may name its shell
-# ("shell"). It writes only its own errors to stderr, one line each,
+# ("shell"). A third kind, a watch of a session in tmux (S2 7.11), runs its "file" as a shell does:
+# its meta is of kind "watch" and names the session and the tmux target it shows. It writes only its
+# own errors to stderr, one line each,
 # "keeper <id>: <kind>": never output, input, or a message that could quote them (S2 2).
 #
 # Standard library only, nothing newer than python3 3.9. For tests only (plan A31):
@@ -155,10 +157,34 @@ def is_shell_meta(meta):
     )
 
 
+WATCH_META_FIELDS = ("kind", "sessionId", "target", "openedNs", "build", "dir")
+
+
+def is_watch_meta(meta):
+    """A watch's meta (S2 7.11): exactly kind "watch", the session it shows, its tmux target,
+    openedNs, build and dir."""
+    return (
+        type(meta) is dict
+        and set(meta) == set(WATCH_META_FIELDS)
+        and meta.get("kind") == "watch"
+        and is_session_id(meta.get("sessionId"))
+        and is_text(meta.get("target"))
+        and is_ns(meta.get("openedNs"))
+        and is_text(meta.get("build"))
+        and is_text(meta.get("dir"))
+    )
+
+
+def runs_file(meta):
+    """A shell's or a watch's meta: the spec names the program, holds no lock, and the terminal
+    holds no slot."""
+    return is_shell_meta(meta) or is_watch_meta(meta)
+
+
 def is_meta(meta):
     """What the codec accepts as a hello's meta (contract 2.3): the keeper echoes it there. A
     session terminal's, with its shell's id when a restart moved one to it, or a shell's."""
-    return is_shell_meta(meta) or (
+    return runs_file(meta) or (
         type(meta) is dict
         and is_session_id(meta.get("sessionId"))
         and meta.get("kind") in ("resume", "new")
@@ -177,6 +203,8 @@ def meta_fields(meta):
     """The names of the meta's fields the hello echoes: those of its form."""
     if is_shell_meta(meta):
         return SHELL_META_FIELDS
+    if is_watch_meta(meta):
+        return WATCH_META_FIELDS
     return META_FIELDS + (("shell",) if "shell" in meta else ())
 
 
@@ -220,7 +248,7 @@ def read_spec():
         and is_meta(spec.get("meta"))
     )
     # A shell's spec names the program to run, and holds no lock; a session's never names one.
-    if valid and is_shell_meta(spec["meta"]):
+    if valid and runs_file(spec["meta"]):
         valid = is_path(spec.get("file")) and spec["lock"] is None
     elif valid:
         valid = "file" not in spec
@@ -367,7 +395,7 @@ class Keeper:
 
     # The pid line (S2 4.2), through a temporary name and a rename.
     def write_pid_line(self, started):
-        shell = " shell" if is_shell_meta(self.spec["meta"]) else ""
+        shell = " shell" if runs_file(self.spec["meta"]) else ""
         line = "%s %s %d%s\n" % (self.line_head, KEEPER_VERSION, 1 if started else 0, shell)
         tmp = os.path.join(os.path.dirname(self.pid_path), ".%s.%d.tmp" % (_tag, os.getpid()))
         try:

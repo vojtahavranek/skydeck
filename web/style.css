@@ -555,7 +555,7 @@ kbd {
   padding: 12px 16px;
   color: var(--dim);
 }
-.right-zone:not([data-pane='terminal']) .cards {
+.right-zone:not([data-pane='terminal'], [data-pane='watch']) .cards {
   flex: 1;
   overflow: auto;
 }
@@ -565,7 +565,7 @@ kbd {
   color: var(--term-fg);
   background: var(--term-bg);
 }
-.right-zone:not([data-pane='terminal']) .terminal {
+.right-zone:not([data-pane='terminal'], [data-pane='watch']) .terminal {
   display: none;
 }
 

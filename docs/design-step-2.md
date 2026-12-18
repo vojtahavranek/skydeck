@@ -226,6 +226,7 @@ Added to design 11:
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
+| `src/window/watches.ts` | 7.11: watching a session that runs in another terminal's tmux pane — the refusals and their words, the pane found from the session's terminal device (`paneOfTty`), the tmux client's arguments (`watchArgv`), the spec, the wait for its start, the end rule (`settle`). | platform, `env.ts`, `frames.ts`, `runtime.ts`, `shells.ts`, `terminals.ts` |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
 | `src/window/view/` | The page's view model as pure functions: sections, rows, the window's pull-request chip (12.3), attention, and through `search/` the blocks (the code's stacks), the switcher's ranking and the filter (12); from follow-up F37 the move of a session of Open by hand and the slots it gives out (`slot-moves.ts`, 12.9, 7.6); from follow-up F42 Open's order once a move made it the server's, the freeze and the places held after `/clear` (`open-sequence.ts`, 12.1); from follow-up F40 the parts of the offer to carry fields over after `/clear` (`carry-over.ts`, design 7.1: it imports no value). | sessions (types, and the pure `isListed` of `src/sessions/list.ts`), text, and design 7.3's order of the pull-request states, `CHIP_ORDER` of `src/github.ts`, so that the order has one place (stage D, plan D4); design 7.4's `matchesFilter` stays for `ls` and the interactive list, and the window's filter is 12.8's (stage E, plan E1) |
@@ -1728,8 +1729,10 @@ process the window ends without being asked each time (design 2, principle 6).
 A session whose holder belongs to no terminal of the window runs in another terminal. The window
 lists it with the mark "running in another terminal" and, when selected, shows a card with the
 holder's pid, its terminal device (from `/proc/<pid>/fd/0`, when readable) and the project
-directory. It cannot be shown or typed into: the pty belongs to the other terminal, and taking it
-over would need `ptrace` or stealing input (section 21). It is never taken over. The resume guard
+directory. It cannot be typed into: the pty belongs to the other terminal, and taking it over would
+need `ptrace` or stealing input (section 21). It is never taken over. When that terminal is a tmux
+pane, the card's `Watch (read-only)` shows it in the window without typing into it (7.11); the
+button shows only for a terminal device (`/dev/pts/…`, `/dev/tty…`). The resume guard
 (design 7.6) is unchanged, so the window's Resume refuses it while it runs, with the guard's own
 message. Once it has ended it is a session like any other and can be resumed into the window.
 
@@ -1940,6 +1943,37 @@ nothing. Any keeper that may live unheld keeps a found shell whose owner is in d
 running for as long: nothing ends it, and each server start looks again. After WSL stops a shell is
 gone and is not restored. A switch back to a build before shells leaves them running and unseen
 (7.7).
+
+### 7.11 Watching a session in tmux
+
+A session started in a tmux pane outside the window can be watched in it. A **watch** is a third kind of keeper (`src/window/watches.ts`): its program is a tmux client,
+read-only, on that pane's window.
+
+- **The pane.** `act watch` names the session only. The server takes the session's terminal device
+  from 7.9 and runs `tmux list-panes -a -F '#{pane_tty}:#{session_id}:#{window_index}:#{pane_index}:#{session_name}'`
+  (`:` parts the fields: no session name holds one, and tmux prints a tab as `_` without a UTF-8
+  locale). Sessions named `skydeck-watch-…` are skipped. Not in tmux, no tmux on `PATH`, no device:
+  a refusal in plain words. Only the default tmux server is reached (the environment of 7.4, which
+  drops `TMUX` and `TMUX_PANE`).
+- **The client.** `tmux new-session -t <$session_id> -s skydeck-watch-<id> -f read-only,ignore-size ; set-option -t =skydeck-watch-<id>: destroy-unattached on ; select-window -t =skydeck-watch-<id>:<window>`:
+  a session grouped with the pane's shares its windows but has its own current window, so the
+  developer's clients stay on theirs; `read-only` makes tmux ignore keys; `ignore-size` leaves the
+  window its size while another client is attached (with none, tmux sizes it to the watch until a
+  client comes back); `destroy-unattached` removes the grouped session with the client. No pane is
+  selected: the active pane is the window's, shared. Its session's id, not its name, is the target:
+  a name matches as a prefix.
+- **The keeper.** Its meta is `{ kind: "watch", sessionId, target, openedNs, build, dir }`; its spec
+  names the program (`file`, tmux's absolute path) and holds no lock, as a shell's (7.10); its pid
+  line carries ` shell`, so it holds no slot. The registry keeps it as a shell without an owner:
+  never in `list()` or `shells()`, no end rule of 7.10; input to it is dropped (a second guard
+  after `read-only`). After a server restart it is found again and listed.
+- **The end.** Stop on its bar (`act unwatch`), its tmux client ending (its `skydeck-watch-<id>`
+  session killed, or the tmux server gone), or its session not running in another terminal at two refreshes in a row (the first after a restart may not tell
+  yet) hang it up as a shell is ended. A switch back to a build before watches refuses a watch
+  keeper's hello and keeps it as an unseen shell keeper, so no shell opens until it ends: `tmux
+  kill-session -t skydeck-watch-<id>` ends it.
+  After it the pane's tmux session can stay in a group of one (`tmux ls` says `(group …)`); a
+  session killed while watched keeps its windows in the grouped one until Stop.
 
 ## 8. Protocols
 
@@ -2262,6 +2296,8 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `env-hint-seen` | — | Issue #234, 5.2: the × of the bar of a changed startup file: the server stores the modification time of the file it shows (`kv window_env_hint_dismissed`, 10.2) and every page gets `env-hint` null; the bar shows again only for a file modified later. It names nothing — no path, no time: what is dismissed is what the server shows. With nothing shown it changes nothing and answers `ok`; a busy store is the busy refusal, and the bar stays. |
 | `carry-over` | `sessionId` (the new session), `rev` (16 lower-case hexadecimal digits: the offer as drawn, `list.selected.carryOver.rev`), `fields` (0 to 5 distinct names of `label`, `group`, `ticket`, `note`, `prs`: the ticked ones), `done` (a boolean: `mark the old one done` ticked) | Follow-up F40, 12.6, design 7.1: in one transaction the server computes the offer again from the store and copies the ticked fields from the old session to the new one and, with `done`, marks the old one done; every page's `list` follows. Refused, nothing written, with the words as the result's error: a session the store does not know; `this offer was answered or dismissed already`; `there is nothing to carry over to this session any more` (no `clear` link from after the first start with F40, or nothing left to carry); `the sessions changed since this offer was drawn; look at it again` (`rev` is not the offer's now, or a name or `done` that the offer does not offer); `nothing is ticked: tick what to carry over, or close the offer with ×`; `cleanLabel`'s and `cleanGroup`'s refusals; a busy store. |
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
+| `watch` | `sessionId` | 7.11: a read-only watch of a session that runs in another terminal's tmux pane; `ok` once its tmux client runs, or when one runs already, else the refusal's words. The pane, the program and its arguments are the server's. The list's `watches` (`id`, `sessionId`, `target`, `state`, `cols`, `rows`, `ownsSize`) names each; its stream is attached by id. |
+| `unwatch` | `term` | 7.11: ends that watch; `ok` also for an id that is no watch. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and

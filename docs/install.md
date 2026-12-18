@@ -731,6 +731,8 @@ is.
   `window.links` `"edge"` they open with `msedge.exe` instead) and `wsl.exe` (the keep-alive). It
   writes nothing on the Windows side; Edge writes its profile folder (below).
 
+- **tmux 3.2 or newer**, optional: only to watch a session that runs in a tmux pane.
+
 Nothing is fetched or installed for the window. xterm.js, the terminal in the page, and its addons
 are committed in the repository under `vendor/`, with their licences and a list of their hashes
 (`vendor/MANIFEST.json`, which `doctor` checks). `npm ci` is still for development only. An
@@ -1064,8 +1066,11 @@ effect.
 - **A running session** of the window: a click shows its terminal; `r` in the list (or `Restart`
   in the header) ends `claude` and resumes it in its place, with the same flags or other ones
   ("Restarting a session" below). A session that runs in another
-  terminal shows a card instead: it cannot be shown in the window. Once you `/exit` it there, it
-  can be resumed here. A session in Claude Code's background has no terminal at all. For one sent
+  terminal shows a card instead. When that terminal is a tmux pane, `Watch (read-only)` on the card
+  shows it here: nothing you type reaches it, and your tmux window keeps its size while you are
+  attached to it. `Stop` ends the watch. While it runs, `tmux ls` also lists a `skydeck-watch-…`
+  session grouped with yours. Once you `/exit` it there, it can be resumed here. A session in
+  Claude Code's background has no terminal at all. For one sent
   there with ←, its row (once it is listed: an empty copy is not, see the next point) says
   `running in Claude Code's background`, and its card says to run `claude agents` in a terminal to
   see it or end it. The same is expected for the other ways into the background (`/bg`, `claude

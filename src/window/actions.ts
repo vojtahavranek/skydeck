@@ -70,6 +70,7 @@ import type { ActMessage, ResultMessage, SettingsPayload } from './protocol.ts';
 import type { Settings } from './settings.ts';
 import type { Updates } from './updates.ts';
 import type { DropPlace } from './view/slot-moves.ts';
+import type { Watches } from './watches.ts';
 import { linkToOpen } from './windows.ts';
 
 export interface ActionDeps {
@@ -134,6 +135,9 @@ export interface ActionDeps {
   /** Issue #199 (S2 7.10): `act shell`, a shell under the session terminal the act names
    *  (shells.ts, one per server). Absent: the kind answers "skydeck cannot do that action". */
   shells?: Pick<Shells, 'open'>;
+  /** S2 7.11: `act watch` and `unwatch` (watches.ts, one per server). Absent: both answer
+   *  "skydeck cannot do that action". */
+  watches?: Pick<Watches, 'open' | 'stop'>;
 }
 
 /** A result without its `t` and `id`, which `act` adds. */
@@ -657,6 +661,14 @@ export function createActions(deps: ActionDeps): ActionHandler {
         return deps.shells === undefined
           ? refusal(NOT_AN_ACTION)
           : answered(await deps.shells.open(action.term, { cols: action.cols, rows: action.rows }));
+      case 'watch':
+        return deps.watches === undefined
+          ? refusal(NOT_AN_ACTION)
+          : answered(await deps.watches.open(action.sessionId));
+      case 'unwatch':
+        if (deps.watches === undefined) return refusal(NOT_AN_ACTION);
+        deps.watches.stop(action.term);
+        return DONE;
     }
   }
 
