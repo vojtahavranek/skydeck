@@ -34,6 +34,7 @@ import type { Attention } from './attention.ts';
 import { httpHandler, loadAssets } from './assets.ts';
 import { createTokens, ensureSecret, failureKind, raiseAlarm } from './auth.ts';
 import { isBusy } from './busy.ts';
+import { createButtons } from './buttons.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
@@ -838,6 +839,17 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       if (after === 'refresh') fill.refreshed();
       else if (after === 'parked' || !parkedSyncing) fill.run();
     };
+    // The title bar's status buttons (buttons.ts): each one's state is read once the start has
+    // succeeded, and every `every` s after (stopButtons is filled there): a failed start runs none.
+    const buttons = createButtons({
+      rules: deck.config.buttons,
+      runner: platform.runner,
+      clock: platform.clock,
+      homeDir: platform.homeDir,
+      env: environment.env,
+      log: quietLog,
+    });
+    const stopButtons: (() => void)[] = [];
     const acting = createActions({
       deck,
       hub: created,
@@ -871,6 +883,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         attending.attention.clearUnread(sessionId);
       },
       shells,
+      buttons,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
     // the area the page that had focus last reported, read when the terminal is opened.
@@ -980,6 +993,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         // Issue #184: the value the running server uses (AT ONCE: a change in the settings screen
         // is put into deck.config, and its `changed()` sends every page its next list).
         copyOnSelect: deck.config.window.copyOnSelect,
+        statusButtons: deck.config.buttons.length,
         terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
@@ -1259,6 +1273,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     const orderlyStop = async (reason: string): Promise<void> => {
       stopBegun = true;
       log('server: stopping');
+      for (const stopButton of stopButtons) stopButton();
+      buttons.stop();
       // Plan C20 (ruled 13:28Z): the mark once more as the pages are, before they are told bye —
       // a page that connected since the last refresh is recorded, one that went is not; a write
       // that fails is logged by kind. A server that dies leaves it as its last refresh did.
@@ -1293,6 +1309,16 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     };
 
     await startedTick.start();
+    // No program and no timer once a stop was asked for: during the tick's start it already ran
+    // stopButtons; an earlier one is kept in `asked` and made below.
+    if (!stopBegun && askedBefore() === null) {
+      deck.config.buttons.forEach((rule, index) => {
+        void buttons.refresh(index);
+        stopButtons.push(
+          deck.platform.clock.every(rule.every * 1000, () => void buttons.refresh(index)),
+        );
+      });
+    }
     // F40: the answers of sessions that can no longer be shown go (S2 10.2).
     try {
       carryOver.sweep(startedTick.rows());

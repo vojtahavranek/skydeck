@@ -201,7 +201,7 @@ const EXPECTED: Value = {
   jobs: {
     tag: {
       name: 'tag',
-      if: "github.repository == 'vojtahavranek/skydeck' && github.ref == 'refs/heads/main'",
+      if: "github.event.repository.fork == false && github.ref == 'refs/heads/main'",
       'runs-on': 'ubuntu-24.04',
       'timeout-minutes': '5',
       steps: [
@@ -240,6 +240,11 @@ describe("the workflow Version, held exactly (D4')", () => {
       ['jobs.tag.steps[2].env.BUMP', '${{ inputs.bump }}'],
       ['jobs.tag.steps[3].env.TAG', '${{ steps.next.outputs.tag }}'],
     ]);
+  });
+
+  test('the job names no repository: it keeps running when the repository is renamed or moved', () => {
+    assert.doesNotMatch(VERSION, /github\.repository/);
+    assert.doesNotMatch(VERSION, /repository\.(?!fork\b)\w/);
   });
 
   test('the actions are the ones ci.yml pins, by full commit id', () => {

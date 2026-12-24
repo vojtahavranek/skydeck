@@ -1,0 +1,93 @@
+/* The title bar's status buttons (web/buttons.js): a dot in the colour the program says, and the
+   panel a click opens, with the program's lines and actions. */
+.status-button {
+  min-width: 0;
+  max-width: 200px;
+}
+.status-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dim);
+}
+.status-dot[data-colour='green'] {
+  background: #2ea043;
+}
+.status-dot[data-colour='yellow'] {
+  background: #d29922;
+}
+.status-dot[data-colour='red'] {
+  background: #e5534b;
+}
+.status-dot[data-colour='none'] {
+  visibility: hidden;
+}
+.status-panel {
+  position: fixed;
+  z-index: 50;
+  width: 320px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line2);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+}
+.status-panel[hidden] {
+  display: none;
+}
+.status-panel-head {
+  margin-bottom: 8px;
+  font-weight: 650;
+}
+.status-panel-busy {
+  font-weight: 400;
+  color: var(--dim);
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 0;
+}
+.status-line-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.status-line-note {
+  color: var(--dim);
+  font-size: 12px;
+}
+.status-line[data-colour='red'] .status-line-note {
+  color: #e5534b;
+}
+.status-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.status-action {
+  font: inherit;
+  padding: 3px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--kbd);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.status-action[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

@@ -81,6 +81,7 @@
 import { nextNeeding, UNREAD_TEXTS, unreadAct, windowTitle } from './attention-text.js';
 import { decodeKey, loadKey, takeToken } from './auth.js';
 import { createBanner } from './banner.js';
+import { createStatusButtons } from './buttons.js';
 import { createCarryOver } from './carry-over.js';
 import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
@@ -468,6 +469,10 @@ const help = createHelp(dom.help, {
   },
 });
 const toast = createToast(dom.toast);
+const statusButtons = createStatusButtons(dom.switchButton, {
+  act: (action) => act(action),
+  tell: (text) => toast.show(text, null),
+});
 const editor = createEditor(dom.editor, {
   act: (action) => act(action),
   toast: (text, undo) => toast.show(text, undo),
@@ -2373,6 +2378,7 @@ function shownTerminal() {
  * @param {Date | null} lostSince
  */
 function welcomed(welcome, change, lostSince) {
+  statusButtons.server(welcome.serverId);
   liftUpdateLock(); // F38: the server's `update` after `start` says what holds now
   dom.gone.hidden = true;
   dom.problem.hidden = true;
@@ -2415,6 +2421,7 @@ function received(message) {
     case 'list': {
       const before = state.list;
       state.list = message;
+      statusButtons.configured(message.statusButtons ?? 0);
       // F40 (S2 12.9): the selection follows the terminal that showed it to its new session (after
       // `/clear`), so that the same terminal stays shown under the new session's header.
       const followed = state.caption === null ? movedWith(before, message, state.selected) : null;
