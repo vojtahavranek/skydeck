@@ -186,6 +186,29 @@ export async function showsText(
   }
 }
 
+/** Waits until the header's state dot is named `words` and, when `icon` is given, drawn as it. */
+export async function showsState(
+  page: Page,
+  words: string,
+  icon?: string,
+  timeout = PAGE_WAIT_MS,
+): Promise<void> {
+  const deadline = performance.now() + timeout;
+  for (;;) {
+    const [label, drawn] = await page.evaluate(() => {
+      const dot = document.querySelector('#cards .header-state-icon');
+      return [dot?.getAttribute('aria-label') ?? null, dot?.getAttribute('data-icon') ?? null];
+    });
+    if (label === words && (icon === undefined || drawn === icon)) return;
+    if (performance.now() > deadline) {
+      assert.fail(
+        `the state's dot is ${JSON.stringify(label)} (${String(drawn)}), not ${JSON.stringify(words)} (${icon ?? 'any icon'})`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+}
+
 /** Everything that went wrong in the page: console errors, uncaught errors, failed loads. */
 export function problemsOf(page: Page): string[] {
   const problems: string[] = [];

@@ -1235,8 +1235,9 @@ letters also need the list to show the selected session: while a filter hides it
 **The header** has four lines, the same height for every session and every window width; each
 is one line, cut with an ellipsis when it is long:
 
-1. the title, the group chip with its ✎ (or `+G`), the state, `Note`, `Restart` (only for a
-   session running in a terminal of the window that is not marked done; see below), `Done`,
+1. the state's dot (the list's; point at it for its words), the title, the group chip with its ✎
+   (or `+G`), `Note`, `Restart` (only for a session running in a terminal of the window that
+   is not marked done; see below), `Done`,
    `Park` and `Unread` (or `Read`). In a narrow right side the buttons give way rather than being
    cut: with the list 400 px wide, a window up to about 878 px wide shows no `Restart`, one up to
    about 810 px no `Unread` or `Read`, and one up to about 718 px no `Park` or `Unpark`; `r`, `e`,

@@ -4032,9 +4032,11 @@ and no mark.
 
 ### 12.5 The header
 
-For the selected session: the title (a click edits the label, stage D), the group chip (dashed
-`+G` when none; its tooltip says when the group comes from the title; a ✎ beside it edits
-it), the state pill, the project directory, "opened <time> · last active <age>", the short id (a
+For the selected session: the state, as the list's dot (a row's state icon, 12.2; `starting` while a restart
+holds the terminal) before the title, its words the dot's tooltip and accessible name (an image
+named by them; the state pill that held the words is no longer drawn), the title (a click edits the
+label, stage D), the group chip (dashed `+G` when none; its tooltip says when the group comes
+from the title; a ✎ beside it edits it), the project directory, "opened <time> · last active <age>", the short id (a
 click copies the whole id), where the title comes from, from follow-up F16 the flags the session
 was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
 `endable` and not marked done), Done / Undone and, from follow-up F44, Park / Unpark (12.15:

@@ -30,6 +30,7 @@ import {
   PAGE_WAIT_MS,
   scriptedList,
   shownText,
+  showsState,
   showsText,
   standinServer,
   storeKey,
@@ -191,7 +192,7 @@ test('the right side', async (t) => {
         (await s.page.getAttribute('#cards .header-group', 'title')) ?? '',
         /from the title/,
       );
-      assert.deepEqual(await texts(s.page, '.card-header .header-state'), ['not running']);
+      await showsState(s.page, 'not running', 'not-running');
       assert.deepEqual(await texts(s.page, '.card-header .header-dir'), ['/home/u/a <b>dir</b>']);
       assert.deepEqual(await texts(s.page, '.card-header .header-id'), [S1.slice(0, 8)]);
       // S2 12.5 (plan D task 38): the chip is on the pull requests' line.
@@ -233,7 +234,7 @@ test('the right side', async (t) => {
             rows: { [S1]: { group: null, groupSource: null, chip: null, ...fields } },
           }),
         );
-        await showsText(s.page, '#cards .header-state', new RegExp(`^${escape(state)}$`));
+        await showsState(s.page, state, 'starting' in fields ? 'starting' : fields.state);
         assert.deepEqual(await texts(s.page, '.card-header .header-chip'), [chip]);
         assert.deepEqual(await texts(s.page, '.card-header .header-group'), ['']);
       }
@@ -456,7 +457,7 @@ test('the right side', async (t) => {
         s.page.evaluate(() => getSelection()?.toString().trim() ?? '');
       assert.equal(await selected(), '/home/u/selectable');
       s.serve(list('running')); // the state changes, the directory does not
-      await showsText(s.page, '#cards .header-state', /^running$/);
+      await showsState(s.page, 'running', 'running');
       assert.equal(await selected(), '/home/u/selectable', 'the selection is kept');
     },
   );
