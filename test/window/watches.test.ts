@@ -3,8 +3,7 @@
 // the server writes, the end rule; then a real watch on a tmux server of the test's own (its
 // TMUX_TMPDIR inside the sandbox, never the developer's), with real keepers.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
@@ -23,6 +22,7 @@ import type { WatchesDeps } from '../../src/window/watches.ts';
 import { SESSION, until } from '../helpers/keeper.ts';
 import { fakeRunner, runResult, testPlatform } from '../helpers/platform.ts';
 import { attachMirror, registrySandbox } from '../helpers/registry.ts';
+import { hasTmux, testTmux, tmuxTests } from '../helpers/tmux.ts';
 
 const TTY = '/dev/pts/14';
 const LINE = `${TTY}:$3:0:0:work`;
@@ -230,27 +230,23 @@ test('settle ends a watch whose session is not elsewhere at two settles in a row
   assert.deepEqual(s.ended, [['bbbbbbbbbbbb', WATCH_OPEN_TEXTS.gone]]);
 });
 
-const TMUX = ['/usr/bin/tmux', '/bin/tmux'].find((path) => existsSync(path));
+test('the tests on a real tmux: run with one, skipped without, failed without on CI', () => {
+  assert.equal(tmuxTests(true, 'true'), 'run');
+  assert.equal(tmuxTests(true, undefined), 'run');
+  assert.equal(tmuxTests(false, undefined), 'skip');
+  assert.equal(tmuxTests(false, 'false'), 'skip');
+  assert.equal(tmuxTests(false, 'true'), 'fail');
+  assert.equal(tmuxTests(false, '1'), 'fail');
+});
 
-describe('a real watch, on a tmux server of the test', { skip: TMUX === undefined }, () => {
+describe('a real watch, on a tmux server of the test', () => {
   test('it shows the pane, read-only and ignoring size, leaves the session on its window, drops input, is found again after a restart, and Stop removes its tmux session', async (t) => {
+    if (!hasTmux(t)) return;
+    const server = testTmux(t);
     const box = await registrySandbox(t);
-    box.s.link('tmux', 'sh', 'cat');
-    const tmuxDir = join(box.s.root, 'tmux');
-    mkdirSync(tmuxDir);
-    const env = box.s.env({ TMUX_TMPDIR: tmuxDir, SHELL: join(box.s.bin, 'sh') });
-    const tmux = (...args: string[]): string =>
-      execFileSync(join(box.s.bin, 'tmux'), ['-f', '/dev/null', ...args], {
-        env,
-        encoding: 'utf8',
-      }).trim();
-    t.after(() => {
-      try {
-        tmux('kill-server');
-      } catch {
-        return;
-      }
-    });
+    server.use(box.s);
+    const env = box.s.env(server.env());
+    const tmux = server.run;
     tmux('new-session', '-d', '-s', 'dev', '-x', '200', '-y', '50', 'cat');
     tmux('new-window', '-d', '-t', 'dev:1', 'cat');
     const tty = tmux('display', '-p', '-t', 'dev:1.0', '#{pane_tty}');
