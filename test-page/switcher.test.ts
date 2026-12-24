@@ -1769,6 +1769,27 @@ async function scriptedPickCases(t: TestContext, chromium: Browser): Promise<voi
   );
 
   await t.test(
+    "an item's state icon says its state, for a session that ended unexpectedly in the list's words",
+    async (t) => {
+      const crashed = row(S1, { title: 'gone', marks: ['ended-unexpectedly'] });
+      const { page } = await world(t, chromium, {
+        sections: { open: [crashed, row(S2, { title: 'resting' })] },
+        entries: [
+          { id: S1, title: 'gone', rank: 'not-running', row: crashed },
+          { id: S2, title: 'resting', rank: 'not-running' },
+        ],
+      });
+      await openSwitcher(page);
+      await untilSwitcher(page, (v) => v.items.length === 2, 'both sessions');
+      const tips = (selector: string): Promise<(string | null)[]> =>
+        page.locator(selector).evaluateAll((all) => all.map((one) => one.getAttribute('title')));
+      const words = ['not running: it ended unexpectedly', 'not-running'];
+      assert.deepEqual(await tips('#switcher .switcher-icon'), words);
+      assert.deepEqual(await tips('#list .row-icon'), words, "the list's say the same");
+    },
+  );
+
+  await t.test(
     'a click on the restore offer sends nothing and the switcher stays; Enter on it restores (E12: Enter only, ruled on review 1)',
     async (t) => {
       const lastActivityNs = String(BigInt(Date.now() - 3_600_000) * 1_000_000n);

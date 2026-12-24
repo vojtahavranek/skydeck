@@ -99,6 +99,15 @@ const MARKS = /** @type {const} */ ([
 ]);
 const KNOWN_MARKS = new Set([...MARKS.map(([mark]) => mark), 'was-working', 'empty-copy']);
 
+/**
+ * What the tooltip of a state icon says, in the list, the switcher and the header (S2 12.2, 12.5).
+ * @param {RowIcon} icon
+ * @returns {string}
+ */
+export function iconTip(icon) {
+  return icon === 'crashed' ? 'not running: it ended unexpectedly' : icon;
+}
+
 /** A session id's short form (design 7.4: its first 8 characters). */
 const SHORT_ID_LENGTH = 8;
 

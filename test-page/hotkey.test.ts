@@ -201,7 +201,7 @@ const PLAIN: Expected = {
   'header-unread': ['Unread', 3],
   'header-ticket-button': ['+ ticket', 2],
   'header-prs-button': ['+ PR', 2],
-  'header-group-add': ['+ group', 2],
+  'header-group-add': ['+G', 1],
   'carry-apply': ['Carry over', 0],
 };
 
@@ -276,7 +276,7 @@ test('issue #228: the key of a button, underlined in its label while the list ha
   const chromium = await browser(t);
 
   await t.test(
-    'only with the keyboard on the list: each of Note, Restart, Done, Park, Unread, + ticket, + PR, + group and Carry over has its one letter underlined, nothing moves; none in the terminal, in the filter, under a dialog or the switcher; Shell and ✎ never',
+    'only with the keyboard on the list: each of Note, Restart, Done, Park, Unread, + ticket, + PR, +G and Carry over has its one letter underlined, nothing moves; none in the terminal, in the filter, under a dialog or the switcher; Shell and ✎ never',
     async (t) => {
       const { page } = await world(t, chromium);
       await clickRow(page, NEW);
@@ -296,6 +296,14 @@ test('issue #228: the key of a button, underlined in its label while the list ha
           `the accessible name is the label: ${name}`,
         );
       }
+      assert.equal(
+        await page
+          .locator('#cards')
+          .getByRole('button', { name: 'Set a group', exact: true })
+          .count(),
+        1,
+        '+G is named in full',
+      );
 
       // The filter's field has the keyboard: the letters are text there.
       await page.keyboard.press('/');
@@ -341,7 +349,7 @@ test('issue #228: the key of a button, underlined in its label while the list ha
       await underlines(page, PLAIN, true, 'before');
       const rest = without(PLAIN, 'header-restart', 'header-group-add');
 
-      // Done: Undone, Restart gone (a done session is not restarted), and a group: ✎, no + group.
+      // Done: Undone, Restart gone (a done session is not restarted), and a group: ✎, no +G.
       set({ done: true, group: 'backend', groupSource: 'label' });
       await until(
         async () => (await page.locator('#cards .header-done').textContent()) === 'Undone',
@@ -372,7 +380,7 @@ test('issue #228: the key of a button, underlined in its label while the list ha
         true,
         'Unpark and Read',
       );
-      // A ticket set and a pull request attached: Ticket and Pull requests keep the T and the P.
+      // A ticket set and a pull request attached: Ticket and PRs keep the T and the P.
       const prs = [
         {
           url: 'https://github.com/acme/web/pull/7',
@@ -392,26 +400,44 @@ test('issue #228: the key of a button, underlined in its label while the list ha
         'Ticket shown',
       );
       await until(
-        async () =>
-          (await page.locator('#cards .header-prs-button').textContent()) === 'Pull requests',
-        'Pull requests shown',
+        async () => (await page.locator('#cards .header-prs-button').textContent()) === 'PRs',
+        'PRs shown',
+      );
+      assert.equal(
+        await page
+          .locator('#cards')
+          .getByRole('button', { name: 'Pull requests', exact: true })
+          .count(),
+        1,
+        'PRs is named in full',
       );
       await underlines(
         page,
         {
           ...PLAIN,
           'header-ticket-button': ['Ticket', 0],
-          'header-prs-button': ['Pull requests', 0],
+          'header-prs-button': ['PRs', 0],
         },
         true,
-        'Ticket and Pull requests',
+        'Ticket and PRs',
       );
       set({});
       await until(
-        async () => (await page.locator('#cards .header-park').textContent()) === 'Park',
-        'Park shown again',
+        async () => (await page.locator('#cards .header-prs-button').textContent()) === '+ PR',
+        '+ PR shown again',
       );
       await underlines(page, PLAIN, true, 'Park, Unread, + ticket and + PR again');
+      // `+ PR` has no name but its label again.
+      for (const [name, count] of [
+        ['+ PR', 1],
+        ['Pull requests', 0],
+      ] as const) {
+        assert.equal(
+          await page.locator('#cards').getByRole('button', { name, exact: true }).count(),
+          count,
+          `the buttons named ${name}`,
+        );
+      }
       await toZone(page, 'terminal');
       await underlines(page, PLAIN, false, 'the terminal has the keyboard');
     },

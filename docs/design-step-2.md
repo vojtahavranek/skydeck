@@ -4082,11 +4082,13 @@ and no mark.
 
 ### 12.5 The header
 
-For the selected session: the title (a click edits the label, stage D), the group chip (dashed
-`+ group` when none; its tooltip says when the group comes from the title; a ✎ beside it edits
-it), the state pill, the project directory, "opened <time> · last active <age>", the short id (a
-click copies the whole id), where the title comes from, from follow-up F16 the flags the session
-was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
+For the selected session: the state, as the list's dot (a row's state icon, 12.2; `starting` while a
+restart holds the terminal) before the title, its words the dot's tooltip and accessible name (an
+image named by them; for a session that ended unexpectedly the words of the list's icon), the title
+(a click edits the label, stage D), the group chip (dashed `+G` when none; its tooltip says when the
+group comes from the title; a ✎ beside it edits it), the project directory, "opened <time> · last
+active <age>", the short id (a click copies the whole id), where the title comes from, from
+follow-up F16 the flags the session was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
 `endable` and not marked done), Done / Undone and, from follow-up F44, Park / Unpark (12.15:
 tooltips `park it: it waits under Parked (k)` and `back under Open (k)`), and last `Unread` /
 `Read` (12.4: `Read` while the session has a mark seeing clears — ended, finished or unread —,
@@ -4095,13 +4097,12 @@ it (e)`; the act and the toast are those of `e`, 12.9). From issue #228 the lett
 list key is underlined in its label while the list's keys work (12.9). The buttons give way, none is cut (ruled
 for #166): Restart is not shown while the header is 450 px wide inside or less, Unread / Read while
 it is 382 px or less, and Park / Unpark while it is 290 px or less (measured in the suite's font:
-with Restart, Unpark and Unread a button is cut below 372 px and the state lies under Note below
-403 px; with Unpark and Unread, below 306 and 338 px; with Unpark alone, below 241 and 272 px; the
-rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
+with Restart, Unpark and Unread a button is cut below 364 px and the group chip lies under its ✎
+below 379 px; with Unpark and Unread, below 299 and 314 px; with Unpark alone, below 234 and 248 px;
+the rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
 shows no Restart, one up to about 810 px no Unread / Read and one up to about 718 px no Park /
-Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain. A done row at the narrowest windows (below about
-650 px, with the list at 400 px) is the one case where the state may lie under Note (`Undone` is
-wider than `Done`); no button is cut there. From issue #199 a button **Shell** stands before
+Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain.
+From issue #199 a button **Shell** stands before
 Restart (before Done without it) while the pane is a terminal of the window that is not ended
 (7.10): a click opens the session's shell, shows a hidden one, or hides a shown one, and takes no
 keyboard itself (12.9): a shell it opens or shows gets the keyboard, as the key's does, since the
@@ -4112,8 +4113,8 @@ shell is open: show it (Ctrl+Shift+S)` and `hide the shell: what runs in it keep
 its word, `Shell ●` (its tooltip and label `a shell is open`): the header's only mark of a shell,
 nothing is on the list's row. Shell needs about 60 px more of the line, so while it is there
 Restart gives way at 520 px inside, Unread / Read at 452 px and Park / Unpark at 360 px, and Shell
-itself, which carries the mark, last, at 290 px (measured as above: no button cut and the state
-never under Note down to 232 px); `Ctrl+Shift+S` remains. Then
+itself, which carries the mark, last, at 290 px (measured as above: no button cut and the chip
+never under its ✎ down to 249 px); `Ctrl+Shift+S` remains. Then
 two lines, ruled by the lead on 2026-11-15 (the user may change it), so that the header keeps one
 height from stage D on (the next paragraph): **one line for the pull requests** — from follow-up
 F18 the session's ticket first (below, with its status from F19), then the window's chip (12.3),
@@ -4200,7 +4201,7 @@ the address, and a click on it that selected no text opens it where any link ope
 open-link`, which the server checks again; the default browser, or Edge with `window.links`
 `"edge"`). Without a link the chip is plain text.
 The chip never edits: the ✎ beside it and `g` edit the group, with and without a link, and while
-there is no group the dashed `+ group` sets one. So nothing a program wrote into a title can add a
+there is no group the dashed `+G` sets one. So nothing a program wrote into a title can add a
 host, a path or a query: the key holds no `/`, `?`, `#`, `@`, `:`, `%` or white space, and the URL
 parser, not the text, decides that `{key}` stands after the host (16.4). The address reaches the
 page as a string of `list` and is shown only as text; it never becomes markup. skydeck itself reads
@@ -4238,9 +4239,10 @@ open pull requests give way, whole, before the chip loses a pixel (it takes its 
 that it is the room of the chip, the pull requests' chip and the two buttons that counts, measured
 in the page suite's Chromium with the list 400 px wide and three open pull requests: the ticket's
 chip is whole down to a window of about 760 px, then cut with an ellipsis (at 720 px its arrow
-alone, at 700 px an empty pill); `Pull requests` is whole down to about 700 px with a ticket and
-about 690 px without one (on `main` before F18, about 620 px: the new button takes about 70 px of
-every session's line), and narrower the line is clipped at its end. The header's four lines and
+alone, at 700 px an empty pill); the pull-request button is whole down to about 700 px with a
+ticket and about 690 px without one (on `main` before F18, about 620 px: the new button takes about 70 px of
+every session's line), and narrower the line is clipped at its end. These widths were measured
+with the longer label `Pull requests`; `PRs` needs less. The header's four lines and
 their heights never change, at any width (ruled by the lead: no layout change in F18; a narrower
 button or another place for it is the owner's later choice). The name is one part of the
 chip, so that a status can stand beside it (follow-up F19, below; those widths are F18's, of a
@@ -4969,8 +4971,8 @@ list key of each button of the header (12.5) and of the carry-over bar's `Carry 
 letter of the button's label, and the page underlines it there, at the first place the letter
 stands, whatever its case: the N of `Note` (`n`), the R of `Restart` (`r`), the D of `Done` and the
 d of `Undone` (`d`), the k of `Park` and `Unpark` (`k`), the e of `Unread` and `Read` (`e`), the t
-of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `Pull requests` (`p`), the g of
-`+ group` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
+of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `PRs` (`p`), the g of
+`+G` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
 letter. The underline shows only while the list's keys work, by the rule the page acts on them
 by: the list zone, the keyboard on the list itself (not in the filter's field, not on a control),
 and no dialog, switcher or tour shown (the key help is none of them); with the keyboard anywhere
@@ -4981,7 +4983,8 @@ say `no session selected` there, so its buttons show none until the row is liste
 over` keeps its underline then, since `c` acts on a hidden selection's bar too. An underline
 takes no room: its coming and going moves nothing. The letter is wrapped in an element of its own
 (`web/hotkey.js`) and no character is added, so the button's text and its accessible name stay
-the label; the tooltips still name the key in brackets. `Shell` (its key is a chord,
+the label (but `+G` and `PRs`, too short to be names: theirs are `Set a group` and `Pull
+requests`); the tooltips still name the key in brackets. `Shell` (its key is a chord,
 Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and every other button
 of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
 were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
@@ -7363,8 +7366,9 @@ In the browser suite, besides those:
   underlined, its key's, read from the computed style; none with the keyboard in the terminal or
   the filter, under a dialog or the switcher (also with the keyboard on nothing there), on
   `Shell`, on ✎ or on a disabled `Carry over`, and none in the header while a filter hides the
-  selected row (`Carry over` keeps its); the text and the accessible name are the plain label,
-  nothing moves, and `Undone`, `Unpark`, `Read`, `Ticket` and `Pull requests` keep their letter;
+  selected row (`Carry over` keeps its); the text and the accessible name are the plain label
+  (`+G` and `PRs` are named `Set a group` and `Pull requests`), nothing moves, and `Undone`,
+  `Unpark`, `Read`, `Ticket` and `PRs` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the
