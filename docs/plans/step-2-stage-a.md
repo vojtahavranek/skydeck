@@ -589,8 +589,8 @@ nothing else. It is the contract between task 3 and the tests of tasks 9, 16, 21
   stays, as after a crash. `/clear` — `SessionEnd` `clear`, a new session id, `SessionStart` `clear`, the live file
   names the new id (and no `-n` name any more). `/busy`, `/idle`, `/waiting <what>` — the live
   file's status (and `waitingFor`, removed by `/busy` and `/idle`). `/alt`, `/main` — enter and
-  leave the alternate screen, drawing a box around the whole screen on it. `/mouse` — modes 1000
-  and 1006 on. `/hide-cursor` — mode 25 off. `/cursor <n>` — DECSCUSR `n`. `/red <text>` — the
+  leave the alternate screen, drawing a box around the whole screen on it. `/mouse [<mode>]` — mode
+  1000 (or 1002 or 1003, when given) and mode 1006 on. `/hide-cursor` — mode 25 off. `/cursor <n>` — DECSCUSR `n`. `/red <text>` — the
   text in SGR 31. `/lines <n>` — `n` numbered lines (`line 1` …). `/flood <bytes>` — that many
   bytes of numbered lines as fast as it can (bytes the program writes; the terminal sees one more
   CR per line). `/stall <s>` — reads no input for `s` seconds (`stalling <s> s` on the screen;

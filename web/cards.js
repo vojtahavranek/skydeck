@@ -1,7 +1,7 @@
 // The right side's header and cards (S2 7.8, 7.9, 12.5, 12.6; plan task 29, plan D task 38): the
 // header of stage D (S2 12.5, D11–D15, D17) in four lines of one line each, so that it has one
-// height for every session and window width (D12) — the title, the group chip, its ✎ or `+ group`,
-// the state, Note and Done; the directory, "opened <time> · last active <age>", where the title
+// height for every session and window width (D12) — the state's dot, the title, the group chip,
+// its ✎ or `+G`, Note and Done; the directory, "opened <time> · last active <age>", where the title
 // comes from, the short id and (F16) the flags the session was started with; (F18) the ticket's
 // chip, the window's chip (S2 12.3), the open pull requests and the buttons of the ticket's and
 // the pull-request dialogs; the note's first line —, the resume card (issue #188: with its
@@ -31,6 +31,7 @@
 
 /** @import { ElsewherePayload, ExitMessage, ResultMessage, RowPayload, SelectedPayload, TerminalPayload } from '../src/window/protocol.ts' */
 /** @import { EditWhat } from './keys.js' */
+/** @import { RowIcon } from './list-text.js' */
 /** @import { NewFormDefaults } from './new-form-text.js' */
 import { chipWords, flagsText as flagsFieldText } from './favourite-text.js';
 import { flagsControls } from './flags-line.js';
@@ -45,9 +46,10 @@ import {
   timesText,
   titleSourceText,
 } from './header-text.js';
+import { createHeaderFit } from './header-fit.js';
 import { unreadAct } from './attention-text.js';
 import { setHotkeyLabel } from './hotkey.js';
-import { elsewhereText, rowText } from './list-text.js';
+import { elsewhereText, iconTip, rowText } from './list-text.js';
 import { offersRestart, RESTART_TEXTS, RESTART_TIP } from './restart-text.js';
 import { groupCardText } from './search-text.js';
 import { SHELL_TEXTS, shellControl } from './shell-panel-text.js';
@@ -66,6 +68,8 @@ import { SHELL_TEXTS, shellControl } from './shell-panel-text.js';
  *   toast is app.js's
  * @property {(sessionId: string) => void} unread S2 12.4: mark unread, or read a row with a mark
  *   seeing clears; the act and the toast are app.js's
+ * @property {() => void} keepKeyboard gives the keyboard to the zone when what had it is no longer
+ *   seen (a header button that left the one-line row as the window got narrower)
  * @property {(sessionId: string) => 'unread' | 'read' | null} unreadAnswered S2 12.4: this page's
  *   act on the session the server took that no list shows yet (`unreadAct`'s `answered`)
  * @property {(sessionId: string) => void} shell issue #199: the header's Shell, which opens, shows
@@ -203,12 +207,17 @@ function exitTimeOf(ns) {
 }
 
 /**
- * The header's state pill (S2 19: states only until stage B): "starting…", "running in another
- * terminal" (or F34's "running in Claude Code's background": `elsewhereText`), or the row's state
- * with its detail in brackets (design 7.4).
+ * The words of the header's state dot (S2 19: states only until stage B): the list's own for a
+ * session that ended unexpectedly (its diamond), "starting…", "running in another terminal" (or
+ * F34's "running in Claude Code's background": `elsewhereText`), or the row's state with its detail
+ * in brackets (design 7.4).
  * @param {RowPayload} row
+ * @param {RowIcon} icon the row's icon in the list
  */
-function stateOf(row) {
+function stateOf(row, icon) {
+  if (icon === 'crashed') {
+    return iconTip(icon);
+  }
   if (row.starting) {
     return 'starting…';
   }
@@ -392,9 +401,11 @@ export function createCards(root, deps) {
     });
   };
 
-  // Line 1: the title (a click edits the label), the group chip (D14: it opens the ticket when it
-  // is a link, else it is plain text; it never edits), ✎ or `+ group`, the state, Note, Done and
-  // (F44) Park.
+  // Line 1: the state as the list's dot (its words are its tooltip and name), the title (a click
+  // edits the label), the group chip (D14: it opens the ticket when it is a link, else it is plain
+  // text; it never edits), ✎ or `+G`, Note, Done and (F44) Park.
+  const stateIcon = element('span', 'row-icon header-state-icon');
+  stateIcon.setAttribute('role', 'img');
   const title = element('span', 'header-title');
   title.title = 'the label (l)';
   const group = element('span', 'header-group');
@@ -406,14 +417,13 @@ export function createCards(root, deps) {
   );
   const groupAdd = headerButton(
     'header-group-add',
-    '+ group',
+    '+G',
     'set a group (g)',
     () => editHere('group'),
     'g',
   );
-  const state = element('span', 'header-state');
-  const stateText = element('span', 'header-state-text');
-  state.append(stateText);
+  // Its two characters are no name for a screen reader: it gets the full words.
+  groupAdd.setAttribute('aria-label', 'Set a group');
   const noteButton = headerButton(
     'header-note-button',
     'Note',
@@ -516,7 +526,7 @@ export function createCards(root, deps) {
     }
   };
   const top = element('div', 'header-top');
-  top.append(title, group, groupEdit, groupAdd, state, actions);
+  top.append(stateIcon, title, group, groupEdit, groupAdd, actions);
   title.addEventListener('click', () => {
     if (!textSelected()) {
       editHere('label');
@@ -614,22 +624,48 @@ export function createCards(root, deps) {
   });
 
   head.append(top, sub, prsLine, noteLineOf);
+  // One line (cards.css): the parts whose words or presence change what the row needs.
+  const rowParts = [title, group, dir, noteText, ticketItem, chip, items, shortId, shellMark];
+  rowParts.push(actions, ticketButton, prsButton);
+  const fitHeader = createHeaderFit(
+    head,
+    prsButton,
+    () =>
+      JSON.stringify([
+        noteText.dataset['empty'],
+        ...rowParts.map((part) => (part.hidden ? null : part.textContent)),
+      ]),
+    deps.keepKeyboard,
+  );
   /** @type {ReturnType<typeof setTimeout> | null} */
   let copiedTimer = null;
+  /**
+   * What the last click on the short id did, '' for nothing: after the id, and in one line over it
+   * (cards.css draws the id's `data-said` there).
+   * @param {string} text
+   */
+  const sayCopied = (text) => {
+    setText(copied, text);
+    if (text === '') {
+      delete shortId.dataset['said'];
+    } else {
+      setData(shortId, 'said', text);
+    }
+  };
   // A click copies; it takes no keyboard, so that the terminal or the list keeps it.
   shortId.addEventListener('mousedown', (event) => event.preventDefault());
   shortId.addEventListener('click', () => {
     const id = headId;
     /** @param {string} text */
     const say = (text) => {
-      copied.textContent = text;
+      sayCopied(text);
       if (copiedTimer !== null) {
         clearTimeout(copiedTimer);
       }
       copiedTimer = setTimeout(() => {
         // Late or not, it clears only its own line (header() clears it for another session).
         copiedTimer = null;
-        if (copied.textContent === text) copied.textContent = '';
+        if (copied.textContent === text) sayCopied('');
       }, COPIED_MS);
     };
     const clipboard = /** @type {Clipboard | undefined} */ (navigator.clipboard);
@@ -1207,7 +1243,7 @@ export function createCards(root, deps) {
         // "id copied" was about the session shown before.
         if (copiedTimer !== null) clearTimeout(copiedTimer);
         copiedTimer = null;
-        setText(copied, '');
+        sayCopied('');
       }
       headId = row.id;
       shownHead = { row, term, now, selected };
@@ -1226,7 +1262,14 @@ export function createCards(root, deps) {
       setData(group, 'link', String(address !== null));
       setTip(group, address ?? (row.groupSource === 'title' ? 'group (from the title)' : 'group'));
       // Issue #166: while a restart holds the shown terminal, the state says so.
-      setText(stateText, term?.restarting === true ? RESTART_TEXTS.state : stateOf(row));
+      const restarting = term?.restarting === true;
+      const icon = restarting ? 'starting' : rowText(row, now(), term).icon;
+      const stateWords = restarting ? RESTART_TEXTS.state : stateOf(row, icon);
+      setData(stateIcon, 'icon', icon);
+      setTip(stateIcon, stateWords);
+      if (stateIcon.getAttribute('aria-label') !== stateWords) {
+        stateIcon.setAttribute('aria-label', stateWords);
+      }
       showRestart(offersRestart(row));
       showShell(shell);
       setHotkeyLabel(doneButton, row.done ? 'Undone' : 'Done', 'd');
@@ -1283,7 +1326,9 @@ export function createCards(root, deps) {
       // None attached exactly when there is no chip (S2 12.3).
       const none = row.chip === null;
       setHidden(prsNone, !none);
-      setHotkeyLabel(prsButton, none ? '+ PR' : 'Pull requests', 'p');
+      setHotkeyLabel(prsButton, none ? '+ PR' : 'PRs', 'p');
+      if (none) prsButton.removeAttribute('aria-label');
+      else prsButton.setAttribute('aria-label', 'Pull requests');
       const open = splitPrs(Array.isArray(row.prs) ? row.prs : []).open;
       const key = open.map((pr) => pr.url).join('\n');
       if (key !== itemsKey) {
@@ -1317,6 +1362,7 @@ export function createCards(root, deps) {
       setData(noteText, 'empty', String(note.empty));
       paintAges();
       setHidden(head, false);
+      fitHeader();
     },
     /**
      * @param {RowPayload} row

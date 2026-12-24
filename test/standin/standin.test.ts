@@ -820,6 +820,7 @@ describe('stand-in: drawing commands', () => {
     const cases: [string, string][] = [
       ['/red hi there', '\x1b[31mhi there\x1b[0m'],
       ['/mouse', '\x1b[?1000h\x1b[?1006h'],
+      ['/mouse 1003', '\x1b[?1003h\x1b[?1006h'],
       ['/hide-cursor', '\x1b[?25l'],
       ['/cursor 4', '\x1b[4 q'],
       ['/lines 3', 'line 1\r\nline 2\r\nline 3\r\n'],

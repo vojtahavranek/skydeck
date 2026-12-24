@@ -464,7 +464,7 @@ function command(text: string): void {
       draw(`${ESC}[?1049l`);
       break;
     case '/mouse':
-      draw(`${ESC}[?1000h${ESC}[?1006h`);
+      draw(`${ESC}[?${/^100[023]$/.test(rest) ? rest : '1000'}h${ESC}[?1006h`);
       break;
     case '/hide-cursor':
       draw(`${ESC}[?25l`);

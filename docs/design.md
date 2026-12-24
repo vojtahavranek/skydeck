@@ -1310,7 +1310,7 @@ Configuration keys, all optional: `terminal` (`here` or `wezterm`, and since ste
 design-step-2.md 16.4; default `here`), `wezterm.domain`, `groupPattern`, `firstRunDoneAfterDays`,
 `prRefreshMinutes`, `restoreBatch`, `restoreMinFreeMb`, `restoreStartTimeoutSeconds`,
 `claudeHome`, `claudeCommand`, `ticketUrl` (design-step-2.md 16.4), `ticketStatus` and
-`ticketRefreshMinutes` (follow-up F19, 7.3; design-step-2.md 16.4).
+`ticketRefreshMinutes` (follow-up F19, 7.3; design-step-2.md 16.4), `buttons` (design-step-2.md 12.1, 16.4).
 Unknown keys are an error. The file is the user's, written by hand, or from follow-up F36 by the
 window's settings screen one plain key at a time (design-step-2.md 12.13; `config.json.skydeck-backup`
 beside it is that screen's copy, kept the first time a server writes over the file); every command reads it at each run.

@@ -186,6 +186,9 @@ const VALID: Record<string, PageMessage> = {
   theme: { t: 'theme', theme: { fg: '#24292f', bg: '#fbfbf9' } },
   // Issue #199: a shell under the session terminal `term`, with its first size.
   'act shell': { t: 'act', id: 18, kind: 'shell', term: TERM, cols: 120, rows: 13 },
+  // The status buttons: their last answers, and one action of the first.
+  'act buttons': { t: 'act', id: 22, kind: 'buttons' },
+  'act button-action': { t: 'act', id: 23, kind: 'button-action', index: 0, action: 'retunnel' },
 };
 
 /** The stage D act kinds that name a session (plan D 2.2), one valid message of each. */
@@ -444,7 +447,7 @@ describe('parsePageMessage: what is refused', () => {
 
   test("every act's id is a whole number from 0 (stage A's, stage D's and F18's kinds alike)", () => {
     const acts = Object.entries(VALID).filter(([, message]) => message.t === 'act');
-    assert.equal(acts.length, 23); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell
+    assert.equal(acts.length, 25); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell, the status buttons' two
     for (const [name, message] of acts) {
       for (const id of [-1, 1.5, 2 ** 53]) {
         refused(page({ ...message, id }));

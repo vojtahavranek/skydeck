@@ -225,6 +225,7 @@ Added to design 11:
 | `src/window/env-compare.ts` | Issue #235 (5.2): what is compared between a shell's environment and the window's server's copy — THE skip list (what skydeck itself removes or sets, 7.4, and what differs in every terminal for no reason; a test ties it to `env.ts` both ways), the environment as a server would copy it without the skipped names (`comparableEnvironment`), the keyed hashes of the route `POST /env-digest` (8.3), and the one comparison, which gives names only. Pure; used by the server and by the commands alike. | `env.ts`, `src/claude/terminal.ts`'s `CLAUDE_CHILD_VARIABLES`, `node:crypto`'s HMAC, and `protocol.ts`'s types |
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
+| `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
@@ -234,6 +235,7 @@ Added to design 11:
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
+| `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
@@ -2274,6 +2276,8 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `env-hint-seen` | — | Issue #234, 5.2: the × of the bar of a changed startup file: the server stores the modification time of the file it shows (`kv window_env_hint_dismissed`, 10.2) and every page gets `env-hint` null; the bar shows again only for a file modified later. It names nothing — no path, no time: what is dismissed is what the server shows. With nothing shown it changes nothing and answers `ok`; a busy store is the busy refusal, and the bar stays. |
 | `carry-over` | `sessionId` (the new session), `rev` (16 lower-case hexadecimal digits: the offer as drawn, `list.selected.carryOver.rev`), `fields` (0 to 5 distinct names of `label`, `group`, `ticket`, `note`, `prs`: the ticked ones), `done` (a boolean: `mark the old one done` ticked) | Follow-up F40, 12.6, design 7.1: in one transaction the server computes the offer again from the store and copies the ticked fields from the old session to the new one and, with `done`, marks the old one done; every page's `list` follows. Refused, nothing written, with the words as the result's error: a session the store does not know; `this offer was answered or dismissed already`; `there is nothing to carry over to this session any more` (no `clear` link from after the first start with F40, or nothing left to carry); `the sessions changed since this offer was drawn; look at it again` (`rev` is not the offer's now, or a name or `done` that the offer does not offer); `nothing is ticked: tick what to carry over, or close the offer with ×`; `cleanLabel`'s and `cleanGroup`'s refusals; a busy store. |
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
+| `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last texts to tell (`notices`, oldest first, at most 4 and none older than 5 minutes; `seq` counts up over all buttons of a server) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
+| `button-action` | `index`, `action` | Starts the action `action` of the button at `index`: its program is run with `action <action>` (at most 180 s), then `status` again; answered at once, refused for an unknown button or action, or while the button runs one. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and
@@ -2674,6 +2678,15 @@ page's button (`card-button`) without room above and below its text, so a bar of
 higher than with the × alone. Open takes about 65 px of the bar's width from its text, so a
 target of middling length wraps onto a second line, and covers one more row, a little earlier than
 before Open (a long target wraps either way). No other bar has it.
+
+While the program has turned on mouse reporting, a Ctrl+click on a link is the page's alone: it is
+not reported to the program. Claude Code with `"tui": "fullscreen"` reports clicks and opens a
+clicked link itself, so a reported Ctrl+click opened every link twice. A plain click, and a
+Ctrl+click off a link, still reach the program. So does a Ctrl+click on a link while another mouse
+button is down: the program was told of that button's press, and gets the whole click rather than a
+release without its press. A Ctrl+click on an OSC 8 link longer than the 2,048 characters below
+does nothing: the page does not open it, and the program is not told.
+
 The server opens a URL only when it is at most 2,048 characters, parses as a URL with scheme `http`
 or `https`, and is still at most 2,048 characters once the WHATWG URL parser has re-serialised it
 (so it cannot start with `-`; percent-encoding can make it several times longer, and the
@@ -3417,6 +3430,43 @@ accessible name and the tooltip `Settings`; a click on it takes no keyboard (12.
 screen opens. The title bar holds no switch of the theme any more: the theme is chosen in the
 screen's Appearance (below, 12.13).
 
+**Status buttons** (configuration `buttons`, 16.4; `src/window/buttons.ts`, `web/buttons.js`):
+right before `Switch…`, one button per configured program, in the file's order, with a dot in the
+colour the program says (`green`, `yellow`, `red`; `grey` for anything else) and its label, cut
+with an ellipsis where it does not fit (whole in the tooltip).
+skydeck knows nothing of what a program watches. The server runs `<command> status` once its start
+has succeeded (a start that fails, or during which a stop was asked for, runs none) and every
+`every` seconds, and `<command> action <id>` on a click of one of its actions, then `status`
+again; each run as a ticket's status command is (12.5): a list of words without a shell, stdin
+closed, the home folder, the server's environment, at most 10 s for `status` and 180 s for an
+action, at most 16 KiB of output read. At that limit, and when the server stops, a program that has not ended and
+all of its process group get SIGKILL at once, with no time to clean up; what it started in a
+session of its own (`setsid`) runs on. A run ends when its output is closed: a program that leaves
+something running must redirect that one's output (`>/dev/null 2>&1`), else the button stays busy
+until the limit.
+
+The program prints one JSON line: `label`, `color`, `lines` (each `text`, optional `color` and
+`note`), `actions` (each `id` and `label`) and an optional `notify`, a text the page shows as a
+toast. A read that repeats the last read's `notify` tells nothing; an action's is always told. An
+action that prints no `notify` tells nothing when it ends with code 0, else `<label>: failed` (also
+at the limit, and when the program cannot be started). Each window tells a text once, also after a
+reload; a new server's texts are always new. The server keeps a text for 5 minutes, so that a
+window opened later does not tell an old one; a window that was told nothing yet by this server
+tells each button's last kept one. Texts that come together share one toast. Every text is
+sanitised and cut to 200 characters (never inside a character), at most 40 lines and 6 actions;
+when the last line printed is no JSON object, the button is grey with the line
+`cannot read the state` and no action.
+
+A click on the button opens a panel under it with its lines and its actions, which do nothing
+while its first read or an action runs; a second click, a click elsewhere or Esc closes it. By
+keyboard: Tab goes from the button into its panel, Esc in either closes it and gives the keyboard
+to the button, and a redraw leaves the keyboard on the same action, or on the button when that
+action is gone. A mouse click leaves the keyboard where it was, as in the rest of the title bar.
+For a screen reader the button is named by its name, label, colour and the action that runs, and
+says whether its panel is open; the panel has the button's name, and a line's dot its colour. The
+page asks for the last answers (`buttons`, 8.2.3) every 3 seconds, and only while the list's
+`statusButtons` is above 0; a list with none stops the asking and takes the buttons away.
+
 **Update available** (follow-up F38, 16.5): right before `Switch…` and the gear, on every page, shown exactly while the server's last look says that a newer skydeck is known
 (`update`, 8.2.3: `check.state` is `available`, also after a check whose fetch failed) and hidden
 otherwise. A click, through the gate of a window chord (12.9), opens a dialog of stage D's kind
@@ -4044,11 +4094,13 @@ and no mark.
 
 ### 12.5 The header
 
-For the selected session: the title (a click edits the label, stage D), the group chip (dashed
-`+ group` when none; its tooltip says when the group comes from the title; a ✎ beside it edits
-it), the state pill, the project directory, "opened <time> · last active <age>", the short id (a
-click copies the whole id), where the title comes from, from follow-up F16 the flags the session
-was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
+For the selected session: the state, as the list's dot (a row's state icon, 12.2; `starting` while a
+restart holds the terminal) before the title, its words the dot's tooltip and accessible name (an
+image named by them; for a session that ended unexpectedly the words of the list's icon), the title
+(a click edits the label, stage D), the group chip (dashed `+G` when none; its tooltip says when the
+group comes from the title; a ✎ beside it edits it), the project directory, "opened <time> · last
+active <age>", the short id (a click copies the whole id), where the title comes from, from
+follow-up F16 the flags the session was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
 `endable` and not marked done), Done / Undone and, from follow-up F44, Park / Unpark (12.15:
 tooltips `park it: it waits under Parked (k)` and `back under Open (k)`), and last `Unread` /
 `Read` (12.4: `Read` while the session has a mark seeing clears — ended, finished or unread —,
@@ -4057,13 +4109,12 @@ it (e)`; the act and the toast are those of `e`, 12.9). From issue #228 the lett
 list key is underlined in its label while the list's keys work (12.9). The buttons give way, none is cut (ruled
 for #166): Restart is not shown while the header is 450 px wide inside or less, Unread / Read while
 it is 382 px or less, and Park / Unpark while it is 290 px or less (measured in the suite's font:
-with Restart, Unpark and Unread a button is cut below 372 px and the state lies under Note below
-403 px; with Unpark and Unread, below 306 and 338 px; with Unpark alone, below 241 and 272 px; the
-rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
+with Restart, Unpark and Unread a button is cut below 364 px and the group chip lies under its ✎
+below 379 px; with Unpark and Unread, below 299 and 314 px; with Unpark alone, below 234 and 248 px;
+the rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
 shows no Restart, one up to about 810 px no Unread / Read and one up to about 718 px no Park /
-Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain. A done row at the narrowest windows (below about
-650 px, with the list at 400 px) is the one case where the state may lie under Note (`Undone` is
-wider than `Done`); no button is cut there. From issue #199 a button **Shell** stands before
+Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain.
+From issue #199 a button **Shell** stands before
 Restart (before Done without it) while the pane is a terminal of the window that is not ended
 (7.10): a click opens the session's shell, shows a hidden one, or hides a shown one, and takes no
 keyboard itself (12.9): a shell it opens or shows gets the keyboard, as the key's does, since the
@@ -4074,8 +4125,8 @@ shell is open: show it (Ctrl+Shift+S)` and `hide the shell: what runs in it keep
 its word, `Shell ●` (its tooltip and label `a shell is open`): the header's only mark of a shell,
 nothing is on the list's row. Shell needs about 60 px more of the line, so while it is there
 Restart gives way at 520 px inside, Unread / Read at 452 px and Park / Unpark at 360 px, and Shell
-itself, which carries the mark, last, at 290 px (measured as above: no button cut and the state
-never under Note down to 232 px); `Ctrl+Shift+S` remains. Then
+itself, which carries the mark, last, at 290 px (measured as above: no button cut and the chip
+never under its ✎ down to 249 px); `Ctrl+Shift+S` remains. Then
 two lines, ruled by the lead on 2026-11-15 (the user may change it), so that the header keeps one
 height from stage D on (the next paragraph): **one line for the pull requests** — from follow-up
 F18 the session's ticket first (below, with its status from F19), then the window's chip (12.3),
@@ -4095,6 +4146,27 @@ area under it does not jump between sessions and the page knows its size before 
 shown: the directory is one line, cut with an ellipsis when it is long (the whole path stays in
 the page, is selected and copied whole, and is its tooltip); the short id is never cut (ruled by
 the plan owner, review of plan task 29).
+
+**One line instead of four** (`window.oneLineHeader`, 16.4; off by default). The four lines' parts
+become one row, 36 px high for every session: the state's dot, the title, the group with its ✎ (or
+`+G`), the directory, the note, the ticket's chip, the pull requests' chip and the open ones; at the
+right end the short id, the buttons, and the ticket's and the pull requests' buttons, a thin line
+between them. Left out: the times, where the title comes from, the flags, and the hints of an empty
+note and of no pull request. The names for a screen reader and the order of Tab are those of four
+lines. The title keeps room for about 16 characters (less when it is shorter). When the row is short
+of room, parts leave whole, in this order: the directory, the note, the short id, the open pull
+requests, then the buttons in the order above — Restart, Unread / Read, Park / Unpark, Shell — (a
+button that leaves with the keyboard on it gives it back to the zone); what a click on the short id
+says stands over the id for its moment and moves nothing; the
+three chips stay and are cut with an ellipsis, none under 60 px unless it is shorter. The page
+measures which leave (`web/header-fit.js`): as few as let the title keep its room and every other
+part its least width, so a session with a short title keeps what one with a long title loses, and a
+wider window brings the parts back. It lays the row out for that only when what the row shows or its
+width changed; the number of steps taken is the header's `data-left`, and cards.css has the rule of
+each. Below 720 px of the right side (a window of 1,120 px with the
+list 400 px wide) the header is the four lines, as without the setting. That is asked of the width
+alone, never of the session, so a change of session or of what is known about it never resizes the
+terminal; the switch, or a window made narrower than that, does, once.
 
 **The flags it was started with** (follow-up F16; the details
 ruled by the lead and on its reviews). The last item of the second line, after the short
@@ -4162,7 +4234,7 @@ the address, and a click on it that selected no text opens it where any link ope
 open-link`, which the server checks again; the default browser, or Edge with `window.links`
 `"edge"`). Without a link the chip is plain text.
 The chip never edits: the ✎ beside it and `g` edit the group, with and without a link, and while
-there is no group the dashed `+ group` sets one. So nothing a program wrote into a title can add a
+there is no group the dashed `+G` sets one. So nothing a program wrote into a title can add a
 host, a path or a query: the key holds no `/`, `?`, `#`, `@`, `:`, `%` or white space, and the URL
 parser, not the text, decides that `{key}` stands after the host (16.4). The address reaches the
 page as a string of `list` and is shown only as text; it never becomes markup. skydeck itself reads
@@ -4200,9 +4272,10 @@ open pull requests give way, whole, before the chip loses a pixel (it takes its 
 that it is the room of the chip, the pull requests' chip and the two buttons that counts, measured
 in the page suite's Chromium with the list 400 px wide and three open pull requests: the ticket's
 chip is whole down to a window of about 760 px, then cut with an ellipsis (at 720 px its arrow
-alone, at 700 px an empty pill); `Pull requests` is whole down to about 700 px with a ticket and
-about 690 px without one (on `main` before F18, about 620 px: the new button takes about 70 px of
-every session's line), and narrower the line is clipped at its end. The header's four lines and
+alone, at 700 px an empty pill); the pull-request button is whole down to about 700 px with a
+ticket and about 690 px without one (on `main` before F18, about 620 px: the new button takes about 70 px of
+every session's line), and narrower the line is clipped at its end. These widths were measured
+with the longer label `Pull requests`; `PRs` needs less. The header's four lines and
 their heights never change, at any width (ruled by the lead: no layout change in F18; a narrower
 button or another place for it is the owner's later choice). The name is one part of the
 chip, so that a status can stand beside it (follow-up F19, below; those widths are F18's, of a
@@ -4931,8 +5004,8 @@ list key of each button of the header (12.5) and of the carry-over bar's `Carry 
 letter of the button's label, and the page underlines it there, at the first place the letter
 stands, whatever its case: the N of `Note` (`n`), the R of `Restart` (`r`), the D of `Done` and the
 d of `Undone` (`d`), the k of `Park` and `Unpark` (`k`), the e of `Unread` and `Read` (`e`), the t
-of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `Pull requests` (`p`), the g of
-`+ group` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
+of `+ ticket` and the T of `Ticket` (`t`), the P of `+ PR` and `PRs` (`p`), the g of
+`+G` (`g`) and the C of `Carry over` (`c`). A label that changes keeps the underline on its
 letter. The underline shows only while the list's keys work, by the rule the page acts on them
 by: the list zone, the keyboard on the list itself (not in the filter's field, not on a control),
 and no dialog, switcher or tour shown (the key help is none of them); with the keyboard anywhere
@@ -4943,7 +5016,8 @@ say `no session selected` there, so its buttons show none until the row is liste
 over` keeps its underline then, since `c` acts on a hidden selection's bar too. An underline
 takes no room: its coming and going moves nothing. The letter is wrapped in an element of its own
 (`web/hotkey.js`) and no character is added, so the button's text and its accessible name stay
-the label; the tooltips still name the key in brackets. `Shell` (its key is a chord,
+the label (but `+G` and `PRs`, too short to be names: theirs are `Set a group` and `Pull
+requests`); the tooltips still name the key in brackets. `Shell` (its key is a chord,
 Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and every other button
 of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
 were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
@@ -5690,8 +5764,9 @@ screen's describe Advanced, which keeps F36's screen whole.
     WezTerm tab`, `The window`; hint `skydeck resume, new and restore, typed in a terminal.`) and,
     from issue #184, `Copy on select` (`window.copyOnSelect`: a switch, on `true`, off `false`; hint
     `In a session’s terminal; Ctrl+Shift+C copies either way.`, since the label alone could be read
-    as the group's whole window, whose list and header text it does not copy, 9.5) and, from issue
-    #234, `Shell startup file hint` (`window.envHint`: a switch, on `on`, off `off`; hint `A bar
+    as the group's whole window, whose list and header text it does not copy, 9.5), `One-line
+    header` (`window.oneLineHeader`: a switch, on `true`, off `false`; hint `The session’s header in
+    one line.`) and, from issue #234, `Shell startup file hint` (`window.envHint`: a switch, on `on`, off `off`; hint `A bar
     when one is newer than the window's environment.`, 5.2: newer than the environment, not than
     the server, since after Update now the server is younger than its environment) and, from
     issue #236, `Tell sessions about skydeck doctor` (`window.sessionHint`: a switch, on `on`, off
@@ -5731,7 +5806,7 @@ screen's describe Advanced, which keeps F36's screen whole.
   (`settings`, 8.2.3), a text being typed keeping its text. Until an opening's answer comes, the
   rows show the values the last opening drew, and can be used; a text typed meanwhile is kept when
   the answer is drawn.
-- **Advanced.** The screen ends with a closed section, a button `Advanced (15 more settings)` (the
+- **Advanced.** The screen ends with a closed section, a button `Advanced (16 more settings)` (the
   count of the server's table's keys the short screen does not show), closed again at each opening
   of the screen and opened and closed by a click, Enter or Space. Opened, it holds F36's screen of
   those settings, as the bullets below say.
@@ -5773,10 +5848,10 @@ screen's describe Advanced, which keeps F36's screen whole.
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
   `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
-  holds 15).
+  holds 16).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
-  folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `window.port`,
-  `window.edge`, `window.profileDir`, `window.appId`.
+  folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `buttons`,
+  `window.port`, `window.edge`, `window.profileDir`, `window.appId`.
 - **When a change applies.** At once — the running server reads it at each use, and the change is
   put into its configuration: `groupPattern` and `ticketUrl` (the rows are loaded again at once: the
   next list, the next link, the next ticket set, the next read of a status), `prRefreshMinutes` and
@@ -6506,9 +6581,11 @@ New keys, all optional:
 | `window.links` | `"default"` | Ruled by the lead. Where the links the window opens go (9.6): `"default"`, the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler <url>`), or `"edge"`, `window.edge` in the user's own Edge profile. Anything else is refused as every key of the file is: `<file>: "window.links" must be "default" or "edge"`. |
 | `window.updateCheck` | `"hourly"` | Follow-up F38. `"15min"`, `"hourly"`, `"daily"`: the window's server looks for a newer skydeck when it starts, then 15 minutes, an hour or a day after its last check, and an hour after one that failed (15 minutes with `"15min"`) (16.5, "The window's check": a `git fetch` of skydeck's own checkout; nothing is applied without a click); `"off"`: only Check now in the settings screen looks (12.13). A file without the key checks every hour; one that says `"daily"` or `"off"` keeps it (the owner's decision of 2026-11-24). Read at each tick, so a change in the settings screen applies at once. Anything else is refused as every key of the file is: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
 | `window.copyOnSelect` | `true` | Issue #184 (the owner's decisions of 2026-11-23: on by default, a switch in Settings). `true`: a selection the user ends with the mouse in the shown terminal is copied to the clipboard at its release, as Ctrl+Shift+C copies it (9.5); `false`: only Ctrl+Shift+C copies. Every list carries the value the server uses, so a change in the settings screen applies at once, to the next selection of every page (12.13). `true` or `false` only; anything else is refused as every key of the file is: `<file>: "window.copyOnSelect" must be true or false`. |
+| `window.oneLineHeader` | `false` | `true`: the session's header is one line (12.5's four lines as the parts of one row, the short id and the buttons last; the times, where the title comes from, the start flags and the hints of an empty note and of no pull request left out; four lines while the right side is narrower than 720 px, 12.5); `false`: four lines. A switch in Settings, used at once (the page reads it from each `list`). |
 | `window.webAddresses` | `"links"` | The owner's suggestion of 2026-11-25 on #216 (issue #219): a choice in Settings, links by default. How Claude Code shows a web address in the window's terminals (7.4): `"links"`, a program the window terminal starts gets `FORCE_HYPERLINK=1`, and Claude Code draws a URL in blue as an OSC 8 link and a Markdown link as its text alone; `"text"`, `FORCE_HYPERLINK` is left as the server's environment has it, and Claude Code prints them as plain text. A `FORCE_HYPERLINK` in the server's environment wins either way. Read at each program's start, so a change in the settings screen applies to the next session started; a running one keeps its environment (12.13). `"links"` or `"text"` only: `<file>: "window.webAddresses" must be "links" or "text"`. |
 | `window.envHint` | `"on"` | Issue #234. `"on"`: the window shows a bar when a startup file of the user's login shell was modified after the window's server took its environment, and says how to apply the change (5.2); `"off"`: no bar, and the window makes no check for it (`doctor`'s line, 16.3, does not follow the setting). Read at each check, and a change in the settings screen checks at once: `off` takes a shown bar away, `on` looks again (12.13). `"on"` or `"off"` only: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | Issue #236. `"on"`: a program a window terminal starts and a session's shell get `SKYDECK_WINDOW=1`, so that the hook gives a session that starts there one constant line of context: its environment is a copy, and `skydeck doctor` says why a command fails only there (design.md 5.1); `"off"`: they get `SKYDECK_WINDOW=quiet`, and the hook says nothing (7.4). Read when a program or shell is started: one that runs keeps the value it got (12.13). The line reaches a session only through the `SessionStart` command `skydeck install` writes now. `"on"` or `"off"` only: `<file>: "window.sessionHint" must be "on" or "off"`. |
+| `buttons` | `[]` | The title bar's status buttons (12.1, `src/window/buttons.ts`): at most 4 `{ name, command, every }`, `name` 1 to 24 characters without a control character and each name once, `command` a list of words as `ticketStatus`'s, `every` 5 to 3600 seconds (30). `<command> status` is run once the server's start has succeeded and every `every` seconds, `<command> action <id>` on a click (the acts `buttons` and `button-action`, 8.2.3); each is run as a status command is (no shell, stdin closed, the home folder, 10 s for status and 180 s for an action, 16 KiB of output). Read at the server's start; shown only in Settings. |
 | `ticketUrl` | `null` | The details ruled by the lead. The address of a ticket, with `{key}` where its key goes (`"https://example.atlassian.net/browse/{key}"`): the group chip of the window's header opens it, and `skydeck show` prints it (12.5). `null`: no link. Accepted only with `{key}` exactly once, at most 2,048 characters, no white space, control character, `"` or backslash, and only when the URL parser, given two different keys in place of `{key}`, reads both as `http` or `https` without a user name or password (`skydeck show` would print it, and Edge's command line would carry it) and with the same host (a host the key went into would differ), and with no `%`, or `%` with one hex digit, right before `{key}` (a key would finish that escape): where the key stands among the address's parts is the parser's to decide, not the text's (`https:///{key}/x` and `https:{key}` are read with the key as the host, `https://{key}.example.net/` with it in the host, `https:///{key}@h/x` with it as the user name: all refused). Anything else is refused as every key of the file is: `<file>: "ticketUrl" must be null or an http or https address with {key} once, after its host`. |
 | `ticketStatus` | `[]` | Follow-up F19; the details ruled by the lead. The programs that read a ticket's status (12.5): a list of at most 8 rules, each exactly `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` is the start of a ticket's address takes it, before GitHub's own reading of an issue's address. `match`: an `http` or `https` address, printable ASCII with no white space, at most 2,048 characters, with no user name or password, that starts with `<scheme>://<host>/` exactly as the URL parser writes them — scheme and host in lower case, a default port left out —, so that `https://tickets.example.com/` never takes `https://tickets.example.com.other.net/…` and a rule whose scheme or host could never match a stored address is refused instead of silently doing nothing (the rest of its path is not checked). `command`: 1 to 16 non-empty strings without control characters; `command[0]` is the program (a name on `PATH` or a path; a relative path is relative to the home directory), and in the other words every `{url}` becomes the address and every `{key}` the ticket's key (12.5; a rule whose command uses `{key}` is not run for an address that gives none); the program is run without a shell. No credential or token belongs in a rule: a program reads its secret from a file its owner keeps. Anything else is refused as every key of the file is, after `<file>: `: `"ticketStatus" must be a list of at most 8 rules`; `"ticketStatus[N]" must be an object with "match" and "command"`; `unknown key "ticketStatus[N].<key>"`; `"ticketStatus[N].match" must be the start of an http or https address, its scheme and host in lower case and followed by "/", at most 2,048 characters`; `"ticketStatus[N].command" must be a list of 1 to 16 non-empty strings without control characters`. Read at the server's start: after a change, `skydeck window --restart`. |
 | `ticketRefreshMinutes` | `10` | Follow-up F19. How long a ticket's status is left before the server reads it again (12.5, 10.1): a whole number of minutes from 1 to 1440, counted from the last attempt; a status whose category is `done` or `closed` is read again after 12 hours instead. Anything else is refused as every key of the file is: `<file>: "ticketRefreshMinutes" must be a whole number from 1 to 1440`. Read at the server's start; from follow-up F36 a change in the window's settings screen applies at once (12.13). |
@@ -7327,8 +7404,9 @@ In the browser suite, besides those:
   underlined, its key's, read from the computed style; none with the keyboard in the terminal or
   the filter, under a dialog or the switcher (also with the keyboard on nothing there), on
   `Shell`, on ✎ or on a disabled `Carry over`, and none in the header while a filter hides the
-  selected row (`Carry over` keeps its); the text and the accessible name are the plain label,
-  nothing moves, and `Undone`, `Unpark`, `Read`, `Ticket` and `Pull requests` keep their letter;
+  selected row (`Carry over` keeps its); the text and the accessible name are the plain label
+  (`+G` and `PRs` are named `Set a group` and `Pull requests`), nothing moves, and `Undone`,
+  `Unpark`, `Read`, `Ticket` and `PRs` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the
@@ -7483,9 +7561,10 @@ each page's storage (follow-up F41, 12.14) unless a case asks for a context with
 - The workflow CI checks; one other workflow writes: `Version` (`.github/workflows/version.yml`),
   the one that makes the version tags (design 8, the version line). It runs at every push to `main`
   and when the owner starts it by hand (Actions > Version > Run workflow, on `main`, with `bump`
-  `minor` or `major`); never for a pull request, and only in this repository (a fork that turns
-  Actions on makes no version tags of its own, which would clash with this repository's when the
-  fork fetches them). One job on Ubuntu 24.04 with Node 24, the same
+  `minor` or `major`); never for a pull request, and never in a fork (a fork that turns Actions on
+  makes no version tags of its own, which would clash with this repository's when the fork fetches
+  them; the job asks whether the repository is a fork, not what it is called, so it keeps running
+  when the repository is renamed or moved). One job on Ubuntu 24.04 with Node 24, the same
   pinned `actions/checkout` (the whole history and the tags) and `actions/setup-node` as CI, no
   cache, no secret but the job's own token, `permissions: contents: write` and nothing else, in a
   concurrency group of its own that cancels nothing (GitHub keeps one run waiting: a push that
@@ -7562,10 +7641,10 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W37 | A ticket on a throwaway session (follow-up F18): set by a whole link (`https://example.com/browse/TRY-1`, a host that opens nothing private), the header's third line starts with its chip `TRY-1 ↗`, its tooltip the address, a click opens it where links open (W12); set by a key only while `ticketUrl` is configured (else that step is skipped); removed with an empty text, the chip gone and `+ ticket` back; `skydeck show` prints `ticket:` while one is set. Every step checks the header's short id or the dialog's heading first; at the end the session has no ticket. | F18 | 12.5, 10.2 |
 | W38 | A ticket's status on the throwaway session (follow-up F19), asking no real tracker: a stand-in program the owner writes in a throwaway folder (`~/skydeck-try/status`, its three lines given) answers for a `ticketStatus` rule whose `match` is `https://example.com/try/`; the ticket `https://example.com/try/TRY-1` on the throwaway session shows `TRY-1 · In Progress ↗` in blue in the header and `In Progress` in the row's small chip; the answer changed to each category and ↻ pressed in the ticket dialog: `blocked` red, `review` amber, `doing` blue, `done` green, `todo` and `closed` grey; a failure (the program made not executable) keeps the old status and its tooltip says `status not read: …`; `skydeck show` prints `ticket:` with ` · <status>`. Every step checks the header's short id or the dialog's heading first; at the end the ticket is removed, `config.json` is as it was (restored from a copy), and the stand-in is deleted. | F19 | 12.5, 12.2, 12.3, 10.2 |
 | W39 | **Real claude**, a throwaway session started after the update: `d` on it while it waits shows the dialog with the keyboard on `Mark done, keep it running`, Esc changes nothing; `d`, ←, Enter ends it (`Ending the session…`, then `Ended and marked done: hidden from the list.`), the row leaves Open; with `a` it is done and not ended unexpectedly, `skydeck show` shows no such mark (so restore does not offer it); undone and resumed, its conversation is there; `d` while it works shows the warning with the keyboard on `Mark done, keep it running`, and Enter keeps it running, marked done. | F30 | 12.10, 7.7 |
-| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (15 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
+| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (16 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
 | W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑ and Shift+↓ move the selected one on a US and a Czech layout (issue #228: Shift+K and Shift+J move nothing), the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
 | W43 | The update notice. First half (nothing is applied): `Check now` in the settings screen's group Updates (the gear) gives the block's line with its age and the title bar's `Update available` exactly when new commits are there; its dialog shows what is new (the notes, the folded other changes, the bottom lines; W53), with `Update now` and `Close`; `doctor`'s `update:` line; the group's choice `Check for updates` off and back; with a remote that needs a passphrase (only where the owner has one) nothing asks; with a private https remote and the Windows credential manager (only where the owner has one) no Windows dialog opens. The remote's address is put back. Second half, on the owner's own installation and only when the dialog lists commits: `Update now`, the running form, the reload, `updated to <version>`, every session still there, no second window, `skydeck doctor` as before. | F38 | 6.3, 12.1, 12.13, 16.3, 16.5 |
-| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with nine plain labels (from issue #184 `Copy on select` in The window; `Web addresses in replies` in Links) and `Advanced (15 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
+| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (16 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
 | W45 | The tour of the window in the owner's Edge (follow-up F41): it starts by itself at the first opening after the update, over the real list; each step's region stands out and its words read well; Enter, → and ← walk it, a click on the page does nothing, Ctrl+Shift+L says `close the tour first (Esc)`; `Done` gives the keyboard back and a reload shows it no more; the key help's `Take the tour` and the switcher's `> tour` start it again and Esc ends it; an InPrivate window with `--print-url`'s address shows it by itself once, in a tab's words. | F41 | 12.9, 12.14 |
 | W46 | **Real claude**, copy on select (issue #184): a drag over text in the terminal, then Ctrl+V into Notepad, gives that text; a double click a word; `Copy on select` off in Settings, a new selection leaves the clipboard with the text copied before; on again, the next selection is copied, without a reload. | #184 | 9.5, 12.13 |
 | W47 | **Real claude**, follow-up F40: carry over after `/clear` in a window terminal — the bar without a click, a click on it leaves the keyboard in the prompt, `Carry over`, `×`, two clears, `c` from the list with the list changing under it, a session cleared outside the window, and an old cleared session that shows no bar (manual-checks.md, "Carry over after /clear"). | F40 | 12.6, 12.9, design 7.1 |

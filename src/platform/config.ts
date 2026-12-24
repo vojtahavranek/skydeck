@@ -31,6 +31,8 @@ export interface WindowConfig {
   /** Issue #184 (S2 9.5): a selection the user ends with the mouse in the window's terminal is
    *  written to the clipboard at once, as Ctrl+Shift+C writes it. */
   copyOnSelect: boolean;
+  /** The session's header in one line (web/app.js sets `data-header`, web/cards.css draws it). */
+  oneLineHeader: boolean;
   /** S2 7.4: how Claude Code prints a web address in the window's terminals — `links`: the program
    *  is started with FORCE_HYPERLINK=1 (unless the server's environment has one), so it draws OSC 8
    *  links; `text`: FORCE_HYPERLINK is left as the server's environment has it. */
@@ -54,6 +56,15 @@ export interface TicketStatusRule {
   command: string[];
 }
 
+/** A status button of the title bar (src/window/buttons.ts): its name, the program that says its
+ *  state (`<command> status`) and runs its actions (`<command> action <id>`), and how often, in
+ *  seconds, the state is read. */
+export interface ButtonRule {
+  name: string;
+  command: string[];
+  every: number;
+}
+
 export interface Config {
   /** Where `resume`, `new`, `restore` and the interactive list's `R` start a session (design 7.6
    *  "Where"; S2 11.4, 16.4: `window` sends them to the window's server). */
@@ -73,6 +84,8 @@ export interface Config {
   ticketStatus: TicketStatusRule[];
   /** F19 (S2 16.4): how often, in minutes, a ticket's status is read again (1 to 1440). */
   ticketRefreshMinutes: number;
+  /** The title bar's status buttons, in order (src/window/buttons.ts). */
+  buttons: ButtonRule[];
   window: WindowConfig;
 }
 
@@ -90,6 +103,7 @@ export const DEFAULT_CONFIG: Config = {
   ticketUrl: null,
   ticketStatus: [],
   ticketRefreshMinutes: 10,
+  buttons: [],
   window: {
     port: 47613,
     edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
@@ -99,6 +113,7 @@ export const DEFAULT_CONFIG: Config = {
     links: 'default',
     updateCheck: 'hourly',
     copyOnSelect: true,
+    oneLineHeader: false,
     webAddresses: 'links',
     envHint: 'on',
     sessionHint: 'on',
@@ -111,6 +126,7 @@ function defaults(): Config {
     ...DEFAULT_CONFIG,
     wezterm: { ...DEFAULT_CONFIG.wezterm },
     ticketStatus: [],
+    buttons: [],
     window: { ...DEFAULT_CONFIG.window },
   };
 }
@@ -238,6 +254,57 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
   });
 }
 
+const MAX_BUTTONS = 4;
+const MAX_BUTTON_NAME = 24;
+const LEAST_EVERY = 5;
+const MOST_EVERY = 3600;
+const DEFAULT_EVERY = 30;
+
+/** `buttons` read from config.json: at most 4 objects with `name` (1 to 24 characters without a
+ *  control character, each name once), `command` (isCommandWords) and an optional `every` (5 to 3600). */
+function readButtons(value: unknown, fail: (problem: string) => never): ButtonRule[] {
+  if (!Array.isArray(value) || value.length > MAX_BUTTONS) {
+    fail(`"buttons" must be a list of at most ${MAX_BUTTONS} buttons`);
+  }
+  const seen = new Map<string, number>();
+  return value.map((button: unknown, at): ButtonRule => {
+    const name = `buttons[${at}]`;
+    if (!isObject(button)) fail(`"${name}" must be an object with "name" and "command"`);
+    for (const key of Object.keys(button)) {
+      if (key !== 'name' && key !== 'command' && key !== 'every')
+        fail(`unknown key "${name}.${key}"`);
+    }
+    const { name: label, command, every = DEFAULT_EVERY } = button;
+    if (
+      typeof label !== 'string' ||
+      label === '' ||
+      label.length > MAX_BUTTON_NAME ||
+      CONTROL.test(label)
+    ) {
+      fail(`"${name}.name" must be 1 to ${MAX_BUTTON_NAME} characters without control characters`);
+    }
+    if (!isCommandWords(command)) {
+      fail(
+        `"${name}.command" must be a list of 1 to ${MAX_STATUS_WORDS} non-empty strings without control characters`,
+      );
+    }
+    if (
+      typeof every !== 'number' ||
+      !Number.isSafeInteger(every) ||
+      every < LEAST_EVERY ||
+      every > MOST_EVERY
+    ) {
+      fail(
+        `"${name}.every" must be a whole number of seconds from ${LEAST_EVERY} to ${MOST_EVERY}`,
+      );
+    }
+    const first = seen.get(label);
+    if (first !== undefined) fail(`"${name}.name" repeats the name of "buttons[${first}]"`);
+    seen.set(label, at);
+    return { name: label, command: [...command], every };
+  });
+}
+
 /**
  * Parses config.json text and merges it over DEFAULT_CONFIG. Throws ConfigError naming `source`
  * and the key on: invalid JSON; a top level that is not an object; an unknown key (also inside
@@ -248,7 +315,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * unknown key, `port` outside 1–65535, `edge` not absolute, `profileDir` neither null nor an absolute Windows path,
  * `appId` neither null nor 32 letters from a to p,
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
- * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
+ * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` (issue #184) or `oneLineHeader` neither true nor false,
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
  * `sessionHint` neither "on" nor "off" (S2 7.4).
  *
@@ -339,6 +406,9 @@ export function parseConfig(text: string, source: string): Config {
       case 'ticketStatus':
         config.ticketStatus = readStatusRules(value, fail);
         break;
+      case 'buttons':
+        config.buttons = readButtons(value, fail);
+        break;
       case 'ticketRefreshMinutes':
         if (
           typeof value !== 'number' ||
@@ -411,6 +481,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.copyOnSelect" must be true or false');
               }
               config.window.copyOnSelect = item;
+              break;
+            case 'oneLineHeader':
+              if (typeof item !== 'boolean') {
+                fail('"window.oneLineHeader" must be true or false');
+              }
+              config.window.oneLineHeader = item;
               break;
             case 'webAddresses':
               if (item !== 'links' && item !== 'text') {
