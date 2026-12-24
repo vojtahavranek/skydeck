@@ -1334,6 +1334,10 @@ export function createCards(root, deps) {
       const note = noteLine(row, selected);
       setText(noteText, note.text);
       setData(noteText, 'empty', String(note.empty));
+      // What the session brings to the one-line header, for the widths at which its parts leave the
+      // row (cards.css): the group, the ticket, the pull requests' chip, their items, Shell.
+      const brings = [hasGroup, ticketShown !== null, !none, open.length > 0, shell !== null];
+      setData(head, 'load', String(brings.filter(Boolean).length));
       paintAges();
       setHidden(head, false);
     },

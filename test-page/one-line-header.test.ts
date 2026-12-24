@@ -1,33 +1,506 @@
 // config.json `window.oneLineHeader` (web/app.js sets `data-header`, web/cards.css draws it): the
-// session's header is one line with it, four without.
+// session's header is one line with it, four without. The cases about widths run against a scripted
+// stand-in server (`editWorld`), so that the header holds exactly what the case says; the switch in
+// Settings against a real test server with two windows.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 
+import type { Browser, Page } from 'playwright';
+
+import { windowChip } from '../src/window/view/chip.ts';
+import { sleep } from '../test/helpers/keeper.ts';
 import { S1 } from '../test/helpers/platform.ts';
-import { browser } from './helpers/browser.ts';
-import { launched } from './helpers/shell.ts';
-import { promptOf, resumeHere, untilScreen } from './helpers/terminal.ts';
+import { browser, newPage } from './helpers/browser.ts';
+import {
+  clickRow,
+  connection,
+  editWorld,
+  launched,
+  PAGE_WAIT_MS,
+  pageUrl,
+  scriptedList,
+  showsText,
+  TERM_A,
+  TERM_B,
+} from './helpers/shell.ts';
+import type { EditWorld } from './helpers/shell.ts';
+import { hexOf, inputOf, promptOf, resumeHere, until, untilScreen } from './helpers/terminal.ts';
+
+type Row = Record<string, unknown>;
+
+const TICKET = 'https://tickets.example/browse/REPORTS-1234';
+const LONG = 'Export the monthly report as a spreadsheet and send it to everyone who asked for it';
+
+/** Three open pull requests and thirty merged: the widest chip and more items than fit. */
+const PRS: Row[] = [
+  ...['checks-failing', 'review-required', 'draft'].map((level, at) => pr(7 + at, level)),
+  ...Array.from({ length: 30 }, (_, at) => pr(100 + at, 'merged')),
+];
+
+function pr(number: number, level: string): Row {
+  return {
+    url: `https://github.com/acme/web/pull/${number}`,
+    repo: 'acme/web',
+    number,
+    title: `Pull request ${number}`,
+    level,
+    error: null,
+    okAtNs: '1794473760000000000',
+  };
+}
+
+/** What a session of these cases is: its row's fields, its `list.selected`, whether it runs in
+ *  the window (then with a shell open: the header's Shell with its dot, its widest, and Restart). */
+interface Session {
+  row: Row;
+  selected?: Row;
+  runs: boolean;
+}
+
+const FULL: Session = {
+  row: {
+    title: LONG,
+    group: 'REPORTS-1234',
+    groupSource: 'meta',
+    dir: '/home/u/projects/a-quite-long-name-of-a-project/web',
+    hasNote: true,
+    noteHead: ['ask about the empty rows before the merge, then tell the others'],
+    prs: PRS,
+    chip: windowChip(PRS as { level: string }[]),
+    parked: true, // Unpark is wider than Park
+  },
+  selected: {
+    note: 'ask about the empty rows before the merge, then tell the others',
+    ticket: { url: TICKET, text: 'REPORTS-1234' },
+    ticketStatus: {
+      url: TICKET,
+      name: 'REPORTS-1234',
+      stored: true,
+      status: 'Waiting for review',
+      category: 'progress',
+      error: null,
+      triedAtNs: '1794473760000000000',
+      okAtNs: '1794473760000000000',
+    },
+  },
+  runs: true,
+};
+const BARE: Session = { row: { title: 'a title' }, runs: false };
+const BARE_RUNNING: Session = { row: { title: 'a title' }, runs: true };
+
+interface World {
+  page: Page;
+  w: EditWorld;
+  /** Shows `session` as S1, the selected one, and waits until the header has it. */
+  show(session: Session, oneLine?: boolean): Promise<void>;
+}
+
+async function world(t: TestContext, chromium: Browser, first: Session): Promise<World> {
+  const page = await newPage(t, chromium);
+  const listFor = (session: Session, oneLineHeader: boolean): Row => {
+    const { runs } = session;
+    const list = scriptedList(
+      [{ id: S1, terminal: runs ? TERM_A : null, slot: runs ? 1 : null }],
+      runs ? [{ id: TERM_A, slot: 1, sessionId: S1 }] : [],
+      {
+        sessionId: S1,
+        command: `cd /home/u/project && claude --resume ${S1}`,
+        flagsKnown: true,
+        unknownFlags: [],
+        ended: 'exited',
+        expiring: false,
+        expired: false,
+        note: null,
+        noteTooLong: false,
+        ticketUrl: null,
+        ticket: null,
+        ...session.selected,
+      },
+      runs ? [{ id: TERM_B, of: TERM_A }] : [],
+    ) as { sections: { rows: Row[] }[] };
+    Object.assign(list.sections[0]?.rows[0] as Row, { endable: runs }, session.row);
+    return { ...list, oneLineHeader };
+  };
+  const w = await editWorld(t, page, () => listFor(first, true));
+  const show = async (session: Session, oneLine = true): Promise<void> => {
+    w.list(() => listFor(session, oneLine));
+    await page.waitForFunction(
+      ({ title, mode, runs }) =>
+        document.querySelector('#cards .header-title')?.textContent === title &&
+        document.getElementById('right-zone')?.dataset['header'] === mode &&
+        (document.querySelector('#cards .header-shell') !== null) === runs,
+      {
+        title: session.row['title'] as string,
+        mode: oneLine ? 'line' : 'lines',
+        runs: session.runs,
+      },
+      { timeout: PAGE_WAIT_MS },
+    );
+  };
+  await show(first);
+  return { page, w, show };
+}
+
+/** The header as laid out: its height, whether it is one row, and each part of the row that is
+ *  drawn, by its class: where it stands, and whether it is cut by an edge or lies over the next. */
+interface Drawn {
+  width: number;
+  height: number;
+  oneRow: boolean;
+  parts: string[];
+  wrong: string[];
+  /** The room of the title, and whether all of it shows. */
+  title: { px: number; whole: boolean };
+  /** The narrowest of the chips. */
+  chip: number;
+}
+async function drawn(page: Page): Promise<Drawn> {
+  return page.evaluate(() => {
+    const head = document.querySelector('#cards .card-header') as HTMLElement;
+    const box = head.getBoundingClientRect();
+    const style = getComputedStyle(head);
+    const left = box.left + parseFloat(style.paddingLeft);
+    const right = box.right - parseFloat(style.paddingRight);
+    const names = [
+      'state-icon title group group-edit group-add dir ticket chip pr-items note-text id copied',
+      'note-button shell restart done park unread ticket-button prs-button',
+      'times source flags prs-none state',
+    ]
+      .join(' ')
+      .split(' ');
+    const parts = names
+      .map((name) => ({ name, node: head.querySelector<HTMLElement>(`.header-${name}`) }))
+      .flatMap(({ name, node }) =>
+        node !== null && node.checkVisibility()
+          ? [{ name, node, r: node.getBoundingClientRect() }]
+          : [],
+      )
+      .sort((a, b) => a.r.left - b.r.left);
+    const oneRow = parts.every(
+      ({ r }) => r.top >= box.top && r.bottom <= box.bottom && box.height < 40,
+    );
+    const wrong: string[] = [];
+    parts.forEach(({ name, node, r }, at) => {
+      if (r.left < left - 0.5 || r.right > right + 0.5) wrong.push(`${name} past the edge`);
+      // A label is whole: the buttons, the dot and the short id never shorten.
+      if (/button|shell|restart|done|park|unread|edit|add|icon|^id$/.test(name)) {
+        if (r.width === 0 || node.scrollWidth > node.clientWidth) wrong.push(`${name} cut`);
+      }
+      const next = parts[at + 1];
+      if (oneRow && next !== undefined && r.right > next.r.left + 0.5) {
+        wrong.push(`${name} over ${next.name}`);
+      }
+    });
+    if (oneRow && Math.abs((parts.at(-1)?.r.right ?? 0) - right) > 0.5) {
+      wrong.push('the buttons not at the right end');
+    }
+    const title = head.querySelector('.header-title') as HTMLElement;
+    return {
+      width: innerWidth,
+      height: box.height,
+      oneRow,
+      parts: parts.map(({ name }) => name),
+      wrong,
+      title: { px: title.clientWidth, whole: title.scrollWidth <= title.clientWidth },
+      chip: Math.min(
+        ...parts.filter(({ name }) => /^(group|ticket|chip)$/.test(name)).map(({ r }) => r.width),
+      ),
+    };
+  });
+}
+
+/** The header at each window width from 640 to 1920 px, every `step`. */
+async function sweep(page: Page, step: number): Promise<Drawn[]> {
+  const all: Drawn[] = [];
+  for (let width = 640; width <= 1920; width += step) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    all.push(await drawn(page));
+  }
+  return all;
+}
+
+const only = (...keys: string[]): Row =>
+  Object.fromEntries(keys.map((key) => [key, FULL.row[key]]));
+/** The sessions the row is swept with: all a session can bring, nothing, and some of each. */
+const SESSIONS: [string, Session][] = [
+  ['everything', FULL],
+  ['bare', BARE],
+  ['bare, running here', BARE_RUNNING],
+  ['pull requests', { row: { title: LONG, ...only('prs', 'chip') }, runs: true }],
+  [
+    'a group and a ticket',
+    {
+      row: { title: LONG, ...only('group', 'groupSource') },
+      selected: FULL.selected ?? {},
+      runs: false,
+    },
+  ],
+  [
+    'a note, running here',
+    { row: { title: LONG, ...only('hasNote', 'noteHead') }, selected: { note: 'x' }, runs: true },
+  ],
+  ['done and parked', { row: { title: LONG, done: true, parked: true }, runs: false }],
+];
+/** What leaves a row short of room, the first one first. */
+const LEAVES = ['dir', 'note-text', 'id', 'pr-items', 'restart', 'unread', 'park', 'shell'];
+/** The row from left to right. */
+const ROW =
+  'state-icon title group group-add group-edit dir note-text ticket chip pr-items id note-button shell restart done park unread ticket-button prs-button'.split(
+    ' ',
+  );
+/** The narrowest window, the list 400 px wide, that shows one line (cards.css: 720 px). */
+const ONE_FROM = 1120;
 
 test('the one-line header', async (t) => {
   const chromium = await browser(t);
 
-  await t.test('with window.oneLineHeader the header is one line; without it, four', async (t) => {
-    const heights: number[] = [];
-    for (const oneLineHeader of [true, false]) {
-      const l = await launched(t, chromium, { window: { oneLineHeader } });
-      await l.page.setViewportSize({ width: 1400, height: 900 });
+  await t.test(
+    'every 8 px from 640 to 1,920 px, for a session with everything, a bare one and five between: one row of 36 px from 1,120 px on, four lines below; no button cut, nothing past the edge or over another; the title keeps its room; what leaves, leaves whole and in its order',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      for (const [what, session] of SESSIONS) {
+        await show(session);
+        const all = await sweep(page, 8);
+        const widest = all.at(-1) as Drawn;
+        const mine = LEAVES.filter((name) => widest.parts.includes(name));
+        const left = new Set<number>();
+        for (const one of all) {
+          const where = `${what} at ${one.width} px`;
+          assert.equal(one.oneRow, one.width >= ONE_FROM, `${where}: one row`);
+          if (!one.oneRow) {
+            assert.ok(one.height > 90, `${where}: four lines (${one.height} px)`);
+            continue;
+          }
+          assert.equal(one.height, 36, `${where}: the height`);
+          assert.deepEqual(one.wrong, [], where);
+          assert.deepEqual(
+            one.parts,
+            ROW.filter((name) => one.parts.includes(name)),
+            `${where}: the order from left to right`,
+          );
+          // About 16 characters of the title's font, or all of a shorter one.
+          assert.ok(one.title.whole || one.title.px >= 145, `${where}: the title ${one.title.px}`);
+          assert.ok(one.chip >= 40, `${where}: a chip of ${one.chip} px`);
+          const gone = mine.filter((name) => !one.parts.includes(name));
+          assert.deepEqual(gone, mine.slice(0, gone.length), `${where}: what left`);
+          left.add(gone.length);
+          // Nothing else leaves.
+          assert.deepEqual(
+            widest.parts.filter((name) => !one.parts.includes(name) && !gone.includes(name)),
+            [],
+            where,
+          );
+        }
+        if (session === FULL) {
+          assert.deepEqual(mine, LEAVES, 'everything is in the row at 1,920 px');
+          assert.deepEqual([...left].sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8], 'one leaves at a time');
+        }
+        if (session === BARE) {
+          // Short of room is asked of what the session brings: a bare one keeps all at 1,280 px.
+          const at = all.find((one) => one.width === 1280) as Drawn;
+          assert.deepEqual(at.parts, widest.parts, 'a bare session at 1,280 px');
+        }
+      }
+    },
+  );
+
+  await t.test(
+    'too narrow for one line, the header is the four lines as without the setting: every part at the same place, at 640 to 1,112 px; the setting off at 1,400 px: four lines with all their parts',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      const places = (): Promise<string[]> =>
+        page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('#cards .card-header, #cards .card-header *')]
+            .filter((node) => node.checkVisibility())
+            .map((node) => {
+              const r = node.getBoundingClientRect();
+              return `${node.className}: ${r.left} ${r.top} ${r.width} ${r.height}`;
+            }),
+        );
+      for (const session of [FULL, BARE]) {
+        for (const width of [640, 800, 1000, 1112]) {
+          await page.setViewportSize({ width, height: 700 });
+          await show(session, true);
+          const on = await places();
+          await show(session, false);
+          assert.ok(on.length > 20);
+          assert.deepEqual(on, await places(), `at ${width} px`);
+        }
+      }
+      await page.setViewportSize({ width: 1400, height: 700 });
+      const off = await drawn(page);
+      assert.ok(!off.oneRow && off.height > 90, `four lines: ${off.height} px`);
+      for (const part of ['times', 'source', 'prs-none', 'id', 'dir', 'note-text']) {
+        assert.ok(off.parts.includes(part), `${part} is there`);
+      }
+    },
+  );
+
+  await t.test(
+    'at one window width the header has one height for every session, and nothing known about a session resizes the terminal, with the shell panel open too',
+    async (t) => {
+      const { page, w, show } = await world(t, chromium, FULL);
+      const running = SESSIONS.map(([, session]) => session).filter(({ runs }) => runs);
+      assert.ok(running.length >= 3);
+      for (const panel of [false, true]) {
+        if (panel) {
+          await page.setViewportSize({ width: 1400, height: 900 });
+          await page.locator('#cards .header-shell').click();
+          await page.waitForSelector('#shell:not([hidden])', { timeout: PAGE_WAIT_MS });
+        }
+        for (const width of [1000, 1120, 1280, 1920]) {
+          await page.setViewportSize({ width, height: 900 });
+          await show(BARE_RUNNING);
+          await sleep(800); // the resize for the new width is the page's to send, before `from`
+          const from = w.sent.length;
+          const { height } = await drawn(page);
+          for (const session of running) {
+            await show(session);
+            const now = await drawn(page);
+            assert.equal(now.height, height, `at ${width} px`);
+            if (now.oneRow) assert.deepEqual(now.wrong, [], `at ${width} px`);
+            await sleep(300);
+          }
+          await sleep(500);
+          assert.deepEqual(
+            w.sent.slice(from).filter((message) => message['t'] === 'resize'),
+            [],
+            `at ${width} px, the panel ${panel ? 'open' : 'closed'}: no resize`,
+          );
+        }
+      }
+    },
+  );
+
+  await t.test(
+    'Tab goes through the row from left to right, and the names for a screen reader are those of four lines',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      await page.setViewportSize({ width: 1920, height: 700 });
+      const names = async (): Promise<string[]> =>
+        (await page.locator('#cards .card-header').ariaSnapshot())
+          .split('\n')
+          .filter((line) => /^\s*- (button|img)/.test(line));
+      for (const session of [FULL, BARE]) {
+        await show(session, false);
+        const four = await names();
+        await show(session, true);
+        assert.ok(four.length >= 7, four.join('\n'));
+        assert.deepEqual(await names(), four);
+      }
+      await show(FULL);
+      await page.locator('#cards .header-group-edit').focus();
+      const at: number[] = [];
+      for (;;) {
+        const left = await page.evaluate(() => {
+          const node = document.activeElement;
+          return node?.closest('.card-header') ? node.getBoundingClientRect().left : null;
+        });
+        if (left === null || at.length > 20) break;
+        at.push(left);
+        await page.keyboard.press('Tab');
+      }
+      assert.equal(at.length, 9, '✎, the six buttons, Ticket and PRs');
+      assert.deepEqual(
+        at,
+        [...at].sort((a, b) => a - b),
+      );
+    },
+  );
+
+  await t.test(
+    'a click on the short id says so beside it, with the row full: nothing cut, the same height',
+    async (t) => {
+      const { page } = await world(t, chromium, FULL);
+      for (const width of [1680, 1920]) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.locator('#cards .header-id').click();
+        await showsText(page, '#cards .header-copied', /copied|could not copy/);
+        const now = await drawn(page);
+        assert.ok(now.parts.indexOf('copied') === now.parts.indexOf('id') + 1, now.parts.join(' '));
+        assert.deepEqual([now.height, now.wrong], [36, []], `at ${width} px`);
+      }
+    },
+  );
+
+  await t.test(
+    'a new session asked for after the header went from one line to four with no new list (a narrower window) gets the rows the terminal area has',
+    async (t) => {
+      const { page, w } = await world(t, chromium, BARE_RUNNING);
+      const rows = (): unknown => w.sent.filter((message) => message['t'] === 'resize').at(-1);
+      await page.setViewportSize({ width: 1300, height: 700 });
+      await sleep(800);
+      const wide = rows() as Row;
+      await page.setViewportSize({ width: 1000, height: 700 });
+      await sleep(800);
+      const narrow = rows() as Row;
+      assert.ok((narrow['rows'] as number) < (wide['rows'] as number), 'four lines take rows');
+      await page.keyboard.press('Control+Shift+N');
+      await page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      await page.fill('input[name="directory"]', '/home/u/project');
+      await page.locator('#cards button', { hasText: 'Start' }).click();
+      const act = await w.act(1);
+      assert.deepEqual([act['kind'], act['rows']], ['new', narrow['rows']]);
+    },
+  );
+
+  await t.test(
+    'One-line header in Settings, on and off: every open window follows without a reload; the terminal gets the room, and what is typed reaches it',
+    async (t) => {
+      const l = await launched(t, chromium);
+      await l.page.setViewportSize({ width: 1400, height: 800 });
       l.d.resumable(S1);
       await resumeHere(l.page, S1);
       await untilScreen(l.page, promptOf(S1));
-      heights.push(
-        await l.page.evaluate(
-          () => document.querySelector('#cards .card-header')?.getBoundingClientRect().height ?? 0,
-        ),
+      const other = await l.page.context().newPage();
+      await other.setViewportSize({ width: 1400, height: 800 });
+      await other.goto(pageUrl(l.server.port));
+      await connection(other, 'open');
+      await clickRow(other, S1);
+      await untilScreen(other, promptOf(S1));
+      const windows = [l.page, other];
+      for (const page of windows) {
+        await page.evaluate(() => Reflect.set(globalThis, 'testLoaded', true));
+      }
+      const rowsNow = (): number =>
+        l.server.hub.list().find((one) => one.sessionId === S1)?.rows ?? 0;
+      const row = '#settings .short-setting[data-key="window.oneLineHeader"]';
+      const flip = async (to: boolean): Promise<void> => {
+        await l.page.bringToFront();
+        await l.page.locator('#settings-button').click();
+        const control = l.page.locator(`${row} input`);
+        await control.waitFor({ state: 'visible' });
+        assert.equal(await control.isChecked(), !to);
+        await control.click();
+        await showsText(l.page, `${row} .short-message`, /^Saved\.$/);
+        for (const page of windows) {
+          await until(async () => (await drawn(page)).oneRow === to, `one line: ${to}`);
+        }
+        await l.page.keyboard.press('Escape');
+      };
+      for (const page of windows) assert.equal((await drawn(page)).oneRow, false, 'off by default');
+      await sleep(1000);
+      const before = rowsNow();
+      await flip(true);
+      await until(() => rowsNow() > before, 'the terminal has more rows');
+      await l.page.locator('#terminal').click();
+      await l.page.keyboard.type('still here');
+      await until(
+        () => inputOf(l.d.record, S1).includes(hexOf('still here')),
+        'typed into the terminal',
       );
+      await flip(false);
+      await until(() => rowsNow() === before, 'the rows of four lines again');
+      for (const page of windows) {
+        assert.equal(
+          await page.evaluate(() => Reflect.get(globalThis, 'testLoaded')),
+          true,
+          'not reloaded',
+        );
+      }
       assert.deepEqual(l.problems, []);
-    }
-    const [one = 0, four = 0] = heights;
-    assert.ok(one <= 40, `one line: ${one} px`);
-    assert.ok(four > 60, `four lines: ${four} px`);
-  });
+    },
+  );
 });

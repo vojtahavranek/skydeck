@@ -2935,6 +2935,7 @@ function render() {
   dom.rightZone.dataset.pane = pane.kind;
   dom.rightZone.dataset.paneTerm = pane.kind === 'terminal' ? pane.term.id : '';
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
+  headerHeight(); // the header may have become one line, or four, since it was last drawn
   cards.hide();
   switch (pane.kind) {
     case 'terminal':

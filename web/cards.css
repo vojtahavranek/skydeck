@@ -868,74 +868,285 @@
 }
 
 /* The session's header in one line, with config.json `window.oneLineHeader` (web/app.js sets
-   `data-header`): the four lines' parts become items of one row (display: contents), the buttons
-   last; the times, where the title comes from and the flags are left out, and so are the hints of
-   an empty note and of no pull request. The directory and the title give way first. Its height is
-   fixed, as the four lines' is. */
-.right-zone[data-header='line'] .card-header {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 36px;
-  padding-top: 0;
-  padding-bottom: 0;
-  overflow: clip;
-  white-space: nowrap;
+   `data-header`): the four lines' parts become items of one row (display: contents), the short id
+   and the buttons last; the times, where the title comes from and the flags are left out, and so
+   are the hints of an empty note and of no pull request.
+   Whether there is one line or four follows the right side's width alone, never the session: a
+   change of session then never resizes the terminal. It is asked of the right side, since a
+   container's query cannot style the container itself (the header's height). */
+.right-zone[data-header='line'] {
+  container: right-zone / inline-size;
 }
-.right-zone[data-header='line'] :is(.header-top, .header-sub, .header-prs, .header-note) {
-  display: contents;
-}
-.right-zone[data-header='line']
-  :is(
+@container right-zone (min-width: 720px) {
+  .right-zone[data-header='line'] {
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding-top: 0;
+      padding-bottom: 0;
+      overflow: clip;
+      white-space: nowrap;
+    }
+    .header-top,
+    .header-sub,
+    .header-prs,
+    .header-note {
+      display: contents;
+    }
     .header-times,
     .header-source,
     .header-flags,
     .header-prs-none,
-    .header-note-text[data-empty='true']
-  ) {
-  display: none;
-}
-.right-zone[data-header='line']
-  :is(.header-title, .header-dir, .header-note-text, .header-pr-items) {
-  flex: 0 1 auto;
-  min-width: 48px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.right-zone[data-header='line'] .header-dir {
-  flex: 1 1 0;
-  font-size: 12px;
-  color: var(--dim);
-}
-.right-zone[data-header='line'] .header-state {
-  flex: none;
-}
-.right-zone[data-header='line'] .header-note-text {
-  max-width: 24ch;
-  font-size: 12px;
-}
-/* The short id, the buttons and + ticket / + PR stand together at the end, a line between them. */
-.right-zone[data-header='line'] .header-id {
-  order: 1;
-  flex: none;
-}
-.right-zone[data-header='line'] .header-actions {
-  order: 2;
-  flex: none;
-  margin-left: 0;
-}
-.right-zone[data-header='line'] .header-actions::before,
-.right-zone[data-header='line'] .header-actions::after {
-  content: '';
-  align-self: stretch;
-  margin: 2px 4px;
-  border-left: 1px solid var(--line);
-}
-.right-zone[data-header='line'] :is(.header-ticket-button, .header-prs-button) {
-  order: 3;
-  flex: none;
-  margin-left: 0;
-}
-.right-zone[data-header='line'] .header-pr-items:empty {
-  display: none;
+    .header-copied:empty,
+    .header-pr-items:empty,
+    .header-note-text[data-empty='true'] {
+      display: none;
+    }
+    /* The dot whole, then the title: room for about 16 characters before any other part has more
+       than it needs, all it needs when there is room, less only when it is shorter. */
+    .header-title-box {
+      flex: 4 1 168px;
+      max-width: max-content;
+    }
+    /* The chips stay, and shorten before the title loses any of its room. */
+    .header-group,
+    .header-ticket,
+    .header-chip,
+    .header-copied {
+      flex: 0 1000 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-group {
+      max-width: none;
+      margin-left: 0;
+    }
+    .header-group-key {
+      max-width: 10em;
+    }
+    .header-group-edit {
+      margin-left: -6px;
+    }
+    .header-group-add {
+      margin-left: 0;
+    }
+    .header-ticket {
+      max-width: 16em;
+    }
+    .header-dir,
+    .header-note-text,
+    .header-pr-items {
+      flex: 1 1000 104px;
+      max-width: max-content;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    /* The ticket and the pull requests after the note, whose line is the last in the page. */
+    .header-ticket,
+    .header-chip,
+    .header-pr-items {
+      order: 2;
+    }
+    /* The short id, the buttons and `+ ticket` / `+ PR` stand together at the end, a line between
+       them. */
+    .header-id,
+    .header-copied {
+      order: 3;
+    }
+    .card-header::before {
+      content: '';
+      order: 3;
+      margin: 0 -8px 0 auto;
+    }
+    .header-actions {
+      order: 4;
+      margin-left: 0;
+    }
+    .header-actions::before,
+    .header-actions::after {
+      content: '';
+      align-self: stretch;
+      margin: 2px;
+      border-left: 1px solid var(--line);
+    }
+    .header-ticket-button,
+    .header-prs-button {
+      order: 5;
+      margin-left: 0;
+    }
+  }
+  /* The row short of room: a part leaves whole, the directory first, then the note, the short id,
+   the pull requests' items, Restart, Unread / Read, Park / Unpark and Shell (their list keys and
+   dialogs remain). The header's own width decides, with what the session brings to the row:
+   `data-load` (web/cards.js) counts the group, the ticket's chip, the pull requests' chip, their
+   items, and Shell with Restart, each about 112 px.
+   Measured in the suite's font (wider than Segoe UI): the title's room is 168 px with the dot;
+   beside it a session with none of these needs 625 px with all its buttons, 63 more for the short
+   id, 112 more for each part it brings, for a note and for the directory. The buttons leave at the
+   width where the chips would have less than about 50 px each. */
+  @container card-header (max-width: 1472px) {
+    .right-zone[data-header='line']
+      :is(.card-header[data-load='5']:has(.header-note-text[data-empty='false']) .header-dir) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1360px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='4']:has(.header-note-text[data-empty='false']) .header-dir,
+        .card-header[data-load='5'] .header-dir,
+        .card-header[data-load='5'] .header-note-text
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1248px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='3']:has(.header-note-text[data-empty='false']) .header-dir,
+        .card-header[data-load='4'] .header-dir,
+        .card-header[data-load='4'] .header-note-text,
+        .card-header[data-load='5'] .header-id
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1185px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='5'] .header-pr-items) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1136px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='2']:has(.header-note-text[data-empty='false']) .header-dir,
+        .card-header[data-load='3'] .header-dir,
+        .card-header[data-load='3'] .header-note-text,
+        .card-header[data-load='4'] .header-id
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1073px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='4'] .header-pr-items) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 1024px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='1']:has(.header-note-text[data-empty='false']) .header-dir,
+        .card-header[data-load='2'] .header-dir,
+        .card-header[data-load='2'] .header-note-text,
+        .card-header[data-load='3'] .header-id
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 961px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-pr-items) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 934px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='4'] .header-restart,
+        .card-header[data-load='5'] .header-restart
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 912px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='0']:has(.header-note-text[data-empty='false']) .header-dir,
+        .card-header[data-load='1'] .header-dir,
+        .card-header[data-load='1'] .header-note-text,
+        .card-header[data-load='2'] .header-id
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 889px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-restart) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 869px) {
+    .right-zone[data-header='line']
+      :is(.card-header[data-load='4'] .header-unread, .card-header[data-load='5'] .header-unread) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 849px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-pr-items) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 832px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-restart) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 824px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-unread) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 804px) {
+    .right-zone[data-header='line']
+      :is(.card-header[data-load='4'] .header-park, .card-header[data-load='5'] .header-park) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 800px) {
+    .right-zone[data-header='line']
+      :is(
+        .card-header[data-load='0'] .header-dir,
+        .card-header[data-load='0'] .header-note-text,
+        .card-header[data-load='1'] .header-id
+      ) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 771px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='1'] .header-restart) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 767px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-unread) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 759px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-park) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 738px) {
+    .right-zone[data-header='line']
+      :is(.card-header[data-load='4'] .header-shell, .card-header[data-load='5'] .header-shell) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 706px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='1'] .header-unread) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 702px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-park) {
+      display: none;
+    }
+  }
+  @container card-header (max-width: 693px) {
+    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-shell) {
+      display: none;
+    }
+  }
 }
