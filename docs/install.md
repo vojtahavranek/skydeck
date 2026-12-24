@@ -915,7 +915,7 @@ Limits:
 | `--print-url` | Makes sure the server runs and prints an address for any browser, `http://127.0.0.1:<port>/#t=<token>`, valid once and for 10 minutes; starts nothing on Windows. Paste it into a browser on this PC. In a normal browser tab the browser keeps Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab and their Shift forms, so the page names Ctrl+Shift+O for the previous session and shows a `+ New` button. |
 | `--new-window` | Opens another window, also when one is open. Several windows can be open at once. |
 | `--restart` | Stops the server and starts a new one; also a server of another checkout, or one that does not answer. Sessions keep running, and open windows reconnect by themselves: `skydeck's server restarted; your sessions kept running`. |
-| `--stop` | Stops the server and starts nothing: `stopped skydeck's window server; 2 terminals in the window keep running` (or `the window's server is not running`). Sessions keep running in their keepers; open windows say that the server is not answering. |
+| `--stop` | Stops the server and starts nothing: `stopped skydeck's window server; 2 terminals in the window keep running` (or `the window's server is not running`). Sessions keep running in their keepers; a watch of a session in tmux ends (`--restart` keeps it); open windows say that the server is not answering. |
 | `--new-secret` | Replaces skydeck's key, then opens a window as without options. Windows opened before cannot connect any more and say so: close them. For when skydeck says that its key may be known to another program (below). |
 
 `--stop` goes with no other option, and `--print-url` not with `--new-window`: either is a usage

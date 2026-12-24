@@ -922,6 +922,10 @@ resume card; Enter resumes it into the window, with its conversation.
    within about ten seconds the watch is gone and the session shows the resume card; `tmux ls` lists
    neither `watch-try` nor a `skydeck-watch-…`.
 
+9. The same once more for the stop: steps 1 and 2 again, then `skydeck window --stop` in the second W.
+   Expect: its line, `tmux ls` lists `watch-try` and no `skydeck-watch-…`, and Claude Code in W goes
+   on. `skydeck window` starts the server again.
+
 Write down: what the card showed; whether the resume into the window worked; `tmux -V`; and each step
 of the watch that was not as expected.
 

@@ -4,9 +4,11 @@
 // unwatch` or once its session has ended. Each refusal reaches the page in its words. In the test
 // process on realTestPlatform.
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { controlClient } from '../../src/window/client.ts';
 import { WATCH_OPEN_TEXTS, WATCH_SESSION_PREFIX } from '../../src/window/watches.ts';
 import type { ListMessage, WatchPayload } from '../../src/window/protocol.ts';
 import { until } from '../helpers/keeper.ts';
@@ -159,5 +161,79 @@ describe('a watch through the server (S2 7.11)', () => {
     const w = await inTmux(t, 'a\u202eb');
     const { watch } = await watched(w);
     assert.equal(watch.target, 'ab:0.0');
+  });
+
+  test('POST /end-watches ends the watch, not the session or its shell, and no watch is opened after it; the port of the page has no such route; after the stop no keeper of the watch is left', async (t) => {
+    if (!hasTmux(t)) return;
+    const w = await inTmux(t);
+    const { d, page, tmux, server } = w;
+    const { watch } = await watched(w);
+    const term = w.before.terminals[0]?.id as string;
+    const shell = await page.act({ kind: 'shell', term, cols: 80, rows: 12 });
+    assert.equal(shell.ok, true, JSON.stringify(shell));
+    const kept = [term, server.server.hub.shells?.()[0]?.id as string];
+
+    // What a program without the page's key can reach: nothing there acts.
+    const answer = await fetch(`http://127.0.0.1:${server.server.port}/end-watches`, {
+      method: 'POST',
+    });
+    await answer.arrayBuffer();
+    assert.ok(answer.status >= 400, String(answer.status));
+    assert.equal(server.server.hub.watches?.().length, 1);
+
+    assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 1);
+    await page.list(noWatch, 'the watch gone from the list');
+    await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+    const refused = await page.act({ kind: 'watch', sessionId: S3 });
+    assert.equal(refused.error, WATCH_OPEN_TEXTS.stopping);
+    assert.deepEqual(
+      [...server.server.hub.list(), ...(server.server.hub.shells?.() ?? [])].map((one) => one.id),
+      kept,
+    );
+
+    await server.server.stop('the test stops it');
+    await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
+    for (const id of kept) assert.ok(existsSync(d.files.termPid(id)), 'the others run on');
+  });
+
+  test('a server stopped without it leaves its watch; POST /end-watches while the next one still looks for its keepers ends it once it is found', async (t) => {
+    if (!hasTmux(t)) return;
+    const w = await inTmux(t);
+    const { d, tmux } = w;
+    const { watch } = await watched(w);
+    await w.server.server.stop('the test stops it');
+    assert.ok(tmux.sessions().includes(`${WATCH_SESSION_PREFIX}${watch.id}`));
+
+    let open = (): void => {};
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    let reach = (): void => {};
+    const reached = new Promise<void>((resolve) => (reach = resolve));
+    const starting = d.start({
+      platform: (p) => ({
+        ...p,
+        env: { ...p.env, ...tmux.env() },
+        runner: {
+          ...p.runner,
+          // runServer's python3 check: server.sock answers, no keeper is looked for yet.
+          async run(command, args, options) {
+            if (command === 'python3') {
+              reach();
+              await gate;
+            }
+            return p.runner.run(command, args, options);
+          },
+        },
+      }),
+    });
+    try {
+      await reached;
+      assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 0);
+    } finally {
+      open();
+    }
+    const again = await starting;
+    assert.deepEqual(again.server.hub.watches?.(), []);
+    await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+    await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
   });
 });

@@ -553,6 +553,8 @@ describe('parseControlRequest', () => {
     ['GET', '/status', '', { route: 'status' }],
     ['POST', '/shutdown', '', { route: 'shutdown' }],
     ['POST', '/shutdown', '{}', { route: 'shutdown' }],
+    ['POST', '/end-watches', '', { route: 'end-watches' }],
+    ['POST', '/end-watches', '{}', { route: 'end-watches' }],
     ['POST', '/token', '{"seconds":30}', { route: 'token', seconds: 30 }],
     ['POST', '/token', '{"seconds":600}', { route: 'token', seconds: 600 }],
     ['GET', `/token/${HEX32}`, '', { route: 'token-state', id: HEX32 }],
@@ -577,6 +579,7 @@ describe('parseControlRequest', () => {
     ['GET', '/token/drop', ''],
     ['POST', '/ping', ''],
     ['GET', '/shutdown', ''],
+    ['GET', '/end-watches', ''],
     ['GET', '/token', ''],
     ['DELETE', `/token/${HEX32}`, ''],
     ['get', '/ping', ''],
@@ -608,6 +611,8 @@ describe('parseControlRequest', () => {
     ['GET', `/token/${HEX32}`, '{}'],
     ['POST', '/shutdown', '{"now":true}'],
     ['POST', '/shutdown', 'null'],
+    ['POST', '/end-watches', '{"now":true}'],
+    ['POST', '/end-watches', 'null'],
     ['POST', '/shutdown', `{"${MARKER}`],
   ];
   for (const [method, path, body] of badBody) {

@@ -470,7 +470,9 @@ Options:
   the plan owner, follow-up "server-findable"). A `server.json` whose process cannot be judged (5.5's "unknown") stops the command
   with that error: nothing is signalled or given up on it. The server is skydeck's own process
   (2); keepers and their programs are never signalled and keep running.
-- `--stop`: stop the server the same way and start nothing. Sessions in the window keep running in
+- `--stop`: stop the server the same way and start nothing. A server that answers `GET /ping` is sent
+  `POST /end-watches` (7.11, 8.3) right before `POST /shutdown`; an error, the 404 of an older server
+  or no answer within 1 second is passed over. Sessions in the window keep running in
   their keepers; windows say that the server is gone (6.3).
 - `--new-secret`: stop the server (which forgets every token), replace the secret (15.2), clear the
   alarm (8.2.2), start a server and a window. Windows opened before cannot connect any more and say
@@ -2010,6 +2012,13 @@ on that pane's window.
   session but a watch's: a session killed while it is watched would otherwise live on in the
   grouped one. A `list-panes` that fails or does not answer tells nothing. After the end the pane's
   tmux session can stay in a group of one (`tmux ls` says `(group …)`).
+- **The server's stop.** `skydeck window --stop` and `uninstall`, after which nothing would show a
+  watch, end them all: they send `POST /end-watches` (8.3) right before the stop. The server hangs
+  up every watch, and no session or shell, and opens none from then on; one that is still starting
+  does it once it has found its keepers. `--restart`, `--new-secret` and an update keep the watches
+  for the server that follows. Named limit: a server that is stopped by a signal, crashes or does not
+  answer leaves its watches running, as it leaves every terminal, until a server finds them again,
+  their session's tmux ends, or `tmux kill-session -t skydeck-watch-<id>`.
 
 ## 8. Protocols
 
@@ -2550,6 +2559,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
+| `POST /end-watches` | 7.11: `{ ok: true, ended }` once every watch is hung up, `ended` how many; from then on no watch is opened. No session's terminal or shell is touched. No body, or `{}`, as `/shutdown`. Sent right before `/shutdown` by `skydeck window --stop` and `uninstall` alone. A server before it answers 404 `route: unknown`. |
 | `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of the UTF-8 of `"skydeck env 1\nvalue\n" + NAME + "\0" + VALUE` for a variable, and of `"skydeck env 1\nentry\n" + ENTRY` for an entry of PATH (split at every `:`, an empty entry too, nothing trimmed), in base64url (`src/window/env-compare.ts`): no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
@@ -6325,7 +6335,8 @@ Windows and in WSL, of every user, and by every web page in every browser on the
 make requests to `127.0.0.1`). The terminals it serves can run any command as the user. What the
 TCP port offers is therefore small: the page's static files, which are not secret, and one
 WebSocket, which does nothing until the other side has proven that it knows the secret (8.2.2).
-Every request the command line makes goes over a unix socket instead (8.3). So:
+Every request the command line makes goes over a unix socket instead (8.3). `POST /end-watches`
+(7.11) is one of them: the port has no such route, and what it ends is watches alone. So:
 
 - **Other pages in the user's browsers.**
   - Cross-site requests: there is no HTTP request that acts, and no answer carries a CORS header,
@@ -6557,7 +6568,8 @@ Before what it does in step 1:
   stop: a server that does not answer cannot say how many it has. Keepers and their sessions are
   never stopped (2). From issue #199 `<n>` counts every keeper, a session's shell's included
   (7.10): it is a terminal in the window that keeps running too (`window --stop`, `--restart` and
-  `update` say the same words with the same count).
+  `update` say the same words with the same count). The watches (7.11) that `--stop` and `uninstall`
+  end are not in their `<n>`; `--restart` and `update` keep them, and count them.
 - it names the Edge profile folder — the configured one, or the derived one (5.4) — when that
   folder exists (Edge creates it at the window's first start): `the window's Edge profile is in
   <folder>; Edge wrote it and skydeck leaves it (delete it yourself)`.

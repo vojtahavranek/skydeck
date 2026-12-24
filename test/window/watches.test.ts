@@ -242,6 +242,35 @@ describe('opening a watch: the refusals', () => {
     assert.deepEqual(during.spawned, []);
   });
 
+  test('endAll ends every watch and says how many; from then on none is opened, one being opened neither; those found later are ended', async (t) => {
+    const refused = { ok: false, error: WATCH_OPEN_TEXTS.stopping };
+    let watches = [watchInfo(ID, SESSION), watchInfo('aaaaaaaaaaaa', OTHER)];
+    const s = scripted(t, { watches: () => watches });
+    s.watches.found();
+    assert.deepEqual(s.ended, [], 'nothing was asked for yet');
+    assert.equal(s.watches.endAll(), 2);
+    const why = WATCH_OPEN_TEXTS.stopping;
+    assert.deepEqual(s.ended, [
+      [ID, why],
+      ['aaaaaaaaaaaa', why],
+    ]);
+    assert.equal(s.watches.endAll(), 0);
+    assert.deepEqual(await s.watches.open(SESSION), refused);
+    assert.equal(s.runner.calls.length, 0);
+    watches = [watchInfo('bbbbbbbbbbbb', SESSION)];
+    s.watches.found();
+    assert.deepEqual(s.ended.at(-1), ['bbbbbbbbbbbb', why]);
+
+    const during = scripted(t, {
+      panes: () => {
+        during.watches.endAll();
+        return { stdout: LINE };
+      },
+    });
+    assert.deepEqual(await during.watches.open(SESSION), refused);
+    assert.deepEqual(during.spawned, []);
+  });
+
   test('every call of tmux has a time limit and an output limit', async (t) => {
     const s = scripted(t);
     await s.watches.open(SESSION);

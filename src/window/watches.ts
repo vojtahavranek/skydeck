@@ -6,7 +6,8 @@
  * (the client is read-only, and the registry drops a watch's input), the pane keeps its size
  * (`ignore-size`), and the developer's own clients keep their window (the grouped session has a
  * current window of its own). It ends with Stop, with its tmux session, when its session no longer
- * runs elsewhere, or when the session's pane is not in the window it shows any more (`settle`).
+ * runs elsewhere, when the session's pane is not in the window it shows any more (`settle`), or when
+ * the server is stopped for good (`endAll`).
  */
 import { delimiter, join } from 'node:path';
 
@@ -187,6 +188,13 @@ export interface Watches {
   /** Ends the watch `termId` (nothing for another id). */
   stop(termId: string): void;
   /**
+   * Ends every watch, and refuses to open one from then on (`POST /end-watches`: the server is
+   * about to stop for good). How many it ended.
+   */
+  endAll(): number;
+  /** The keepers left running are found: ends the watches among them once `endAll` was called. */
+  found(): void;
+  /**
    * The end rule, at every refresh: a watch whose session is not elsewhere at two settles in a row
    * is ended (the first refresh after a restart may not tell yet), and so is one whose session's
    * pane is not in the window it shows at two looks in a row. The look is a `list-panes`, started
@@ -206,6 +214,9 @@ export function createWatches(deps: WatchesDeps): Watches {
   /** The watches whose last look did not find their pane. */
   const unseen = new Set<string>();
   let looking = false;
+  let over = false;
+  /** No watch is opened any more. */
+  const closed = (): boolean => over || deps.stopping();
   const environment = (): Record<string, string> =>
     shellEnvironment(deps.serverEnv, { cwd: '/', interop: null, sessionHint: false });
 
@@ -248,12 +259,17 @@ export function createWatches(deps: WatchesDeps): Watches {
       else unseen.add(id);
     }
   }
+  function endEvery(): number {
+    const watches = registry.watches();
+    for (const { id } of watches) registry.endWatch(id, WATCH_OPEN_TEXTS.stopping);
+    return watches.length;
+  }
   const running = (sessionId: string): boolean =>
     registry.watches().some((one) => one.sessionId === sessionId);
 
   return {
     async open(sessionId) {
-      if (deps.stopping()) return refuse(WATCH_OPEN_TEXTS.stopping);
+      if (closed()) return refuse(WATCH_OPEN_TEXTS.stopping);
       const where = deps.elsewhere().get(sessionId);
       if (where === undefined) return refuse(WATCH_OPEN_TEXTS.notElsewhere);
       if (where.tty === null) return refuse(WATCH_OPEN_TEXTS.noTty);
@@ -269,7 +285,7 @@ export function createWatches(deps: WatchesDeps): Watches {
       if (listed === 'late') return refuse(WATCH_OPEN_TEXTS.noAnswer);
       const pane = listed === 'failed' ? null : paneOfTty(listed.stdout, where.tty);
       if (pane === null) return refuse(WATCH_OPEN_TEXTS.notPane);
-      if (deps.stopping()) return refuse(WATCH_OPEN_TEXTS.stopping);
+      if (closed()) return refuse(WATCH_OPEN_TEXTS.stopping);
       if (running(sessionId)) return { ok: true };
       const id = Buffer.from(platform.randomBytes(ID_BYTES)).toString('hex');
       const spec: WatchSpec = {
@@ -317,6 +333,7 @@ export function createWatches(deps: WatchesDeps): Watches {
         { what: 'watch', ...WATCH_OPEN_TEXTS },
       );
       if (answer.ok) return answer;
+      if (closed()) return refuse(WATCH_OPEN_TEXTS.stopping);
       deps.log(`terminal ${id}: the watch did not open (${answer.error})`);
       if (ranAndEnded) {
         // tmux itself refused: said in plain words when the pane is not where it was.
@@ -329,6 +346,13 @@ export function createWatches(deps: WatchesDeps): Watches {
     },
     stop(termId) {
       registry.endWatch(termId, WATCH_OPEN_TEXTS.stopped);
+    },
+    endAll() {
+      over = true;
+      return endEvery();
+    },
+    found() {
+      if (over) endEvery();
     },
     settle() {
       const elsewhere = deps.elsewhere();

@@ -13,6 +13,7 @@ import type { Tokens } from './auth.ts';
 import { parseControlRequest } from './protocol.ts';
 import type {
   ControlRequest,
+  EndWatchesAnswer,
   EnvDigestAnswer,
   LaunchAnswer,
   NewRequest,
@@ -30,6 +31,8 @@ const BODY_LIMIT = 64 * 1024;
 const LAUNCH_PATHS: ReadonlySet<string> = new Set(['/resume', '/new', '/restore']);
 /** Issue #235's route: unknown to a server without `ControlDeps.envDigest`. */
 const ENV_DIGEST_PATH = '/env-digest';
+/** S2 7.11's route: unknown to a server without `ControlDeps.endWatches`. */
+const END_WATCHES_PATH = '/end-watches';
 /** `POST /restore`'s answer: one JSON object per line (plan C5). */
 const STREAM_TYPE = 'application/x-ndjson; charset=utf-8';
 
@@ -74,6 +77,12 @@ export interface ControlDeps {
    * command line sees it (the fake serve's default).
    */
   envDigest?: (key: Uint8Array) => EnvDigestAnswer;
+  /**
+   * S2 7.11: hangs up every watch, and no other terminal, and refuses new ones from then on; how
+   * many it ended. Absent: `POST /end-watches` answers 404 { error: 'route: unknown' } — a server
+   * before the route, as the command line sees it (the fake serve's default).
+   */
+  endWatches?: () => number;
 }
 
 interface Answer {
@@ -102,6 +111,9 @@ interface Answer {
  * Issue #235: `POST /env-digest` answers what `deps.envDigest` gives for the body's key, and logs
  * nothing when it succeeds (no name and no hash is ever logged); without `deps.envDigest` it is
  * 404 `route: unknown` whatever text the body holds, as stage C's routes without `launch`.
+ *
+ * S2 7.11: `POST /end-watches` answers `{ ok: true, ended }` once `deps.endWatches` has hung the
+ * watches up; without it the route is unknown, as `/env-digest` without `envDigest`.
  *
  * `POST /token` answers the token in base64url and `expiresAtNs` as decimal text; tokens stay in
  * `deps.tokens`, in memory (S2 15.2). `GET /token/<id>` is 404 for an id the tokens do not know.
@@ -251,6 +263,13 @@ export function controlHandler(
         );
         return { status: 200, value };
       }
+      case 'end-watches': {
+        // `handle` answers 404 without the dependency.
+        if (deps.endWatches === undefined) return refusal(404, 'route: unknown');
+        const value: EndWatchesAnswer = { ok: true, ended: deps.endWatches() };
+        deps.log(`server.sock: the watches are ended (${value.ended})`);
+        return { status: 200, value };
+      }
       case 'shutdown':
         if (!shutdownAsked) {
           shutdownAsked = true;
@@ -284,10 +303,11 @@ export function controlHandler(
     if (!parsed.ok) {
       // Without `launch`, a stage C route is unknown whatever text its body holds (a server before
       // stage C; a body over 64 KiB is 413 and one that is not UTF-8 is 400, as there).
-      // So is `/env-digest` without `envDigest` (issue #235).
+      // So is `/env-digest` without `envDigest` (issue #235), and `/end-watches` without its own.
       const kind =
         (deps.launch === undefined && method === 'POST' && LAUNCH_PATHS.has(path)) ||
-        (deps.envDigest === undefined && method === 'POST' && path === ENV_DIGEST_PATH)
+        (deps.envDigest === undefined && method === 'POST' && path === ENV_DIGEST_PATH) ||
+        (deps.endWatches === undefined && method === 'POST' && path === END_WATCHES_PATH)
           ? 'route: unknown'
           : parsed.kind;
       send(res, refusal(kind.startsWith('route') ? 404 : 400, kind));

@@ -1258,6 +1258,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
             launchState: () => (stopBegun ? 'stopping' : ready ? null : 'starting'),
             // Issue #235: the copy every session gets, as names and keyed hashes; fixed above.
             envDigest: (key) => digestEnvironment(environment.env, key),
+            endWatches: () => watches.endAll(),
           }),
         },
       );
@@ -1270,6 +1271,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
 
     // The keepers left running (S2 7.3): each found screen is rebuilt; it always settles.
     const found = await created.rediscover();
+    watches.found(); // S2 7.11: `POST /end-watches` can come while they are looked for
     if (found.length > 0) log(`server: ${found.length} terminal(s) found`);
     try {
       await interop.refresh(); // before the first keep-alive check (task 19)

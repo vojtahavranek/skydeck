@@ -1742,3 +1742,46 @@ test('the client: a 500 and an answer of another shape are SkydeckErrors that na
     message: "the window's server did not answer POST /env-digest within 1 s",
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// S2 7.11 (S2 8.3): POST /end-watches
+
+test('POST /end-watches answers how many watches were ended, once the dependency has run; it is logged', async (t) => {
+  let calls = 0;
+  const c = await startControl(t, () => ({ endWatches: () => (calls++, 2) }));
+  assert.equal(await c.client.endWatches(1000), 2);
+  assert.deepEqual(await ask(c, 'POST', '/end-watches', {}), {
+    status: 200,
+    body: { ok: true, ended: 2 },
+  });
+  assert.equal(calls, 2);
+  assert.equal(c.calls.shutdown, 0, 'the server goes on');
+  assert.deepEqual(c.logs, Array(2).fill('server.sock: the watches are ended (2)'));
+
+  const field = await raw(c.files.serverSock, 'POST', '/end-watches', '{"now":true}');
+  const get = await raw(c.files.serverSock, 'GET', '/end-watches');
+  assert.deepEqual([field.status, get.status, calls], [400, 404, 2]);
+});
+
+test('without endWatches (a server before the route) it is 404 route: unknown, one that throws 500; the client rejects for both and for an answer it cannot read', async (t) => {
+  const none = await startControl(t);
+  for (const body of ['', '{}', '{"x":1}']) {
+    const answer = await raw(none.files.serverSock, 'POST', '/end-watches', body);
+    assert.equal(answer.status, 404, body);
+    assert.deepEqual(JSON.parse(answer.text), { error: 'route: unknown' }, body);
+  }
+  await assert.rejects(none.client.endWatches(1000), SkydeckError);
+
+  const throws = await startControl(t, () => ({
+    endWatches: () => {
+      throw new TypeError('not said');
+    },
+  }));
+  await assert.rejects(throws.client.endWatches(1000), SkydeckError);
+  assert.deepEqual(throws.logs, ['server.sock: end-watches failed (TypeError)']);
+
+  for (const ended of [-1, 1.5, '2', undefined]) {
+    const { net } = fakeNet(() => Promise.resolve({ status: 200, body: { ok: true, ended } }));
+    await assert.rejects(controlClient(net, SOCK).endWatches(1000), SkydeckError, String(ended));
+  }
+});

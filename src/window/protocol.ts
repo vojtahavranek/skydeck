@@ -1547,10 +1547,16 @@ export interface RestoreRequest {
   sessionIds: string[];
   all: boolean;
 }
+/** `POST /end-watches` (S2 7.11, 8.3): `ended`, how many watches it ended. */
+export interface EndWatchesAnswer {
+  ok: true;
+  ended: number;
+}
 export type ControlRequest =
   | { route: 'ping' }
   | { route: 'status' }
   | { route: 'shutdown' }
+  | { route: 'end-watches' }
   | { route: 'token'; seconds: 30 | 600 }
   | { route: 'token-state'; id: string }
   | { route: 'token-drop'; id: string }
@@ -1615,7 +1621,11 @@ function jsonBody(
   };
 }
 
-const SHUTDOWN_JSON = jsonBody({}, () => ({ route: 'shutdown' }));
+/** A `POST` that needs no body: the empty one, or `{}`. */
+function emptyOrJson(request: ControlRequest): (body: string) => ControlResult {
+  const json = jsonBody({}, () => request);
+  return (body) => (body === '' ? { ok: true, value: request } : json(body));
+}
 
 /** `claude` flags as words (`/new`'s, and issue #188's `/resume`'s): at most LIST_LIMIT, each well
  *  formed without NUL. */
@@ -1633,10 +1643,9 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
   {
     '/ping': { GET: noBody({ route: 'ping' }) },
     '/status': { GET: noBody({ route: 'status' }) },
-    '/shutdown': {
-      POST: (body) =>
-        body === '' ? { ok: true, value: { route: 'shutdown' } } : SHUTDOWN_JSON(body),
-    },
+    '/shutdown': { POST: emptyOrJson({ route: 'shutdown' }) },
+    // S2 7.11: what `skydeck window --stop` and `uninstall` send right before `/shutdown`.
+    '/end-watches': { POST: emptyOrJson({ route: 'end-watches' }) },
     '/token': {
       POST: jsonBody({ seconds: SECONDS }, (body) => ({
         route: 'token',
@@ -1691,7 +1700,7 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
  * Method, path and JSON body to a request; an unknown field or route is { ok: false, kind }.
  * A kind that starts with `route` means that no route matches the method and path; one that
  * starts with `body` means a bad body (stage C's bodies with plan C3's limits). A request without a
- * body (`GET`, and `POST /shutdown`, which also takes `{}`) has the empty body. Never throws.
+ * body (`GET`, and `POST /shutdown` and `/end-watches`, which also take `{}`) has the empty body. Never throws.
  */
 export function parseControlRequest(
   method: string,
