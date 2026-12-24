@@ -218,6 +218,9 @@ async function drawn(page: Page): Promise<Drawn> {
       if (oneRow && !drawn) wrong.push(`no line ${side} the buttons`);
     }
     const title = head.querySelector('.header-title') as HTMLElement;
+    const dot = head.querySelector('.header-state-icon') as HTMLElement;
+    const gap = title.getBoundingClientRect().left - dot.getBoundingClientRect().right;
+    if (oneRow && Math.abs(gap - 6) > 0.5) wrong.push(`${gap} px between the dot and the title`);
     return {
       width: innerWidth,
       height: box.height,
@@ -549,11 +552,18 @@ test('the one-line header', async (t) => {
         return leftOf(page);
       };
       const row = (more: Row): Session => ({ ...FULL, row: { ...FULL.row, ...more } });
+      const status = { ...(FULL.selected?.['ticketStatus'] as Row), stored: false };
+      const groups = (ticketStatus: Row | null): Session => ({
+        ...FULL,
+        selected: { ...FULL.selected, ticket: null, ticketStatus },
+      });
       const cases: [string, Session, Session][] = [
         ['the group', FULL, row({ group: 'R' })],
         ['the directory', FULL, row({ dir: '/w' })],
         ['the note', FULL, row({ noteHead: ['ok'] })],
         ['the open pull requests', FULL, row({ prs: [{ ...pr(7, 'draft'), repo: 'a/b' }] })],
+        // The chip comes with the status, the button stays `+ ticket`.
+        ["the status of the group's ticket", groups(status), groups(null)],
         ['a shell opened', FULL, { ...FULL, shell: false }],
         ['Park, Unpark', FULL, row({ parked: false })],
         ['Done, Undone', { ...FULL, runs: false }, { ...row({ done: true }), runs: false }],
