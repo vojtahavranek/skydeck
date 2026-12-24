@@ -194,13 +194,18 @@ export function createStatusButtons(before, deps) {
 
   /** @type {ReturnType<typeof setInterval> | null} */
   let polling = null;
-  doc.addEventListener('mousedown', (event) => {
-    const target = event.target;
-    if (open === null || !(target instanceof Node)) return;
-    if (panel.contains(target) || buttons.some((b) => b.contains(target))) return;
-    open = null;
-    drawPanel();
-  });
+  // In the capture phase: the terminal stops some presses on their way up (a Ctrl+click on a link).
+  doc.addEventListener(
+    'mousedown',
+    (event) => {
+      const target = event.target;
+      if (open === null || !(target instanceof Node)) return;
+      if (panel.contains(target) || buttons.some((b) => b.contains(target))) return;
+      open = null;
+      drawPanel();
+    },
+    true,
+  );
   return {
     /** The server the page is connected to: `seq` counts from 1 again in each. */
     server(id) {

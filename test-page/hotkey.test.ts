@@ -423,10 +423,21 @@ test('issue #228: the key of a button, underlined in its label while the list ha
       );
       set({});
       await until(
-        async () => (await page.locator('#cards .header-park').textContent()) === 'Park',
-        'Park shown again',
+        async () => (await page.locator('#cards .header-prs-button').textContent()) === '+ PR',
+        '+ PR shown again',
       );
       await underlines(page, PLAIN, true, 'Park, Unread, + ticket and + PR again');
+      // `+ PR` has no name but its label again.
+      for (const [name, count] of [
+        ['+ PR', 1],
+        ['Pull requests', 0],
+      ] as const) {
+        assert.equal(
+          await page.locator('#cards').getByRole('button', { name, exact: true }).count(),
+          count,
+          `the buttons named ${name}`,
+        );
+      }
       await toZone(page, 'terminal');
       await underlines(page, PLAIN, false, 'the terminal has the keyboard');
     },

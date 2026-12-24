@@ -154,7 +154,7 @@ Ctrl+Enter), Esc closes; an empty field clears the label or the group.
 The label is shown as the session's title, and Claude Code gets it as the session's name at its
 next start. The group is, by default, the ticket key at the start of the title, such as `ABC-123`.
 
-![The header of one session: its title, group, state, folder and short id, a ticket status and a pull-request chip, the first line of its note, and the buttons Note, Done, + ticket and PRs.](img/header.png)
+![The header of one session: its title, group, state, folder and short id, a ticket status and a pull-request chip, the first line of its note, and the buttons Note, Done, + ticket and Pull requests.](img/header.png)
 
 ### Mark it done, and find it again
 

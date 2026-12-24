@@ -610,7 +610,7 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
   // --- what the header shows ----------------------------------------------------------------------
 
   await t.test(
-    "the header's four lines: the title, the group chip, ✎, the state, Note and Done; the directory, the times, the title's source and the short id; the chip, the open pull requests and `PRs`; the note's first line",
+    "the header's four lines: the state, the title, the group chip, ✎, Note and Done; the directory, the times, the title's source and the short id; the chip, the open pull requests and `PRs`; the note's first line",
     async (t) => {
       const prs = [pr(7, 'checks-failing'), pr(8, 'review-required'), pr(9, 'merged')];
       const s = await scripted(t, chromium, {
@@ -641,7 +641,6 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
       assert.equal(await page.getAttribute('#cards .header-group', 'data-link'), 'false');
       assert.deepEqual(await texts(page, '#cards .header-group-edit'), ['✎']);
       assert.deepEqual(await texts(page, '#cards .header-group-add'), []);
-      assert.deepEqual(await texts(page, '#cards .header-state'), ['running']);
       // The state is drawn as the list's dot before the title, its words its tooltip and name.
       assert.equal(await page.getAttribute('#cards .header-state-icon', 'data-icon'), 'running');
       assert.equal(await tipOf(page, '#cards .header-state-icon'), 'running');
@@ -730,6 +729,105 @@ test("stage D's header and the pull-request dialog's list", async (t) => {
       assert.deepEqual(await texts(page, '#cards .header-prs-button'), ['+ PR']);
       assert.deepEqual(await texts(page, '#cards .header-note-text'), ['no note']);
       assert.equal(await page.getAttribute('#cards .header-note-text', 'data-empty'), 'true');
+    },
+  );
+
+  await t.test(
+    "the state's dot: before the title, visible and drawn as the selected row's icon in the list, for each icon, light and dark",
+    async (t) => {
+      const icons: [string, Row][] = [
+        ['working', { state: 'working' }],
+        ['waiting', { state: 'waiting' }],
+        ['running', { state: 'running' }],
+        ['starting', { starting: true }],
+        ['not-running', {}],
+        ['crashed', { marks: ['ended-unexpectedly'] }],
+      ];
+      const listWith = (more: Row): Sections => ({
+        week: [row(S1, { title: 'a title', ...more })],
+      });
+      const s = await scripted(t, chromium, { sections: listWith({}) });
+      const { page } = s;
+      await clickRow(page, S1);
+      for (const scheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        const drawings = new Set<string>();
+        for (const [icon, more] of icons) {
+          const where = `${icon}, ${scheme}`;
+          s.set({ sections: listWith(more) });
+          await page.waitForSelector(`#cards .header-state-icon[data-icon="${icon}"]`, {
+            state: 'attached',
+            timeout: PAGE_WAIT_MS,
+          });
+          const seen = await page.evaluate((id) => {
+            const drawn = (selector: string) => {
+              const element = document.querySelector(selector) as HTMLElement;
+              const box = element.getBoundingClientRect();
+              const own = getComputedStyle(element);
+              const dot = getComputedStyle(element, '::before');
+              return {
+                size: [box.width, box.height],
+                visibility: own.visibility,
+                opacity: own.opacity,
+                dot: [
+                  dot.content,
+                  dot.visibility,
+                  dot.width,
+                  dot.height,
+                  dot.backgroundColor,
+                  dot.border,
+                  dot.borderTopColor,
+                  dot.borderRadius,
+                  dot.animationName,
+                  // A running animation's turn is the moment's.
+                  dot.animationName === 'none' ? dot.transform : '',
+                ],
+              };
+            };
+            const side = (selector: string) =>
+              (document.querySelector(selector) as HTMLElement).getBoundingClientRect();
+            return {
+              header: drawn('#cards .header-state-icon'),
+              listed: drawn(`#list [data-id="${id}"] .row-icon`),
+              right: side('#cards .header-state-icon').right,
+              title: side('#cards .header-title').left,
+            };
+          }, S1);
+          assert.deepEqual(seen.header, seen.listed, `${where}: drawn as in the list`);
+          assert.deepEqual(
+            [seen.header.size, seen.header.visibility, seen.header.opacity],
+            [[14, 14], 'visible', '1'],
+            `${where}: whole and visible`,
+          );
+          assert.ok(seen.right <= seen.title, `${where}: before the title`);
+          drawings.add(JSON.stringify(seen.header.dot));
+        }
+        assert.equal(drawings.size, icons.length, `${scheme}: each icon has a drawing of its own`);
+      }
+    },
+  );
+
+  await t.test(
+    'a window of 640 px, the list 400 px wide: the title of a done row keeps the width it had with the state in words, with a group (22 px) and without (11 px), the dot whole',
+    async (t) => {
+      const title = 'ORB-7 fix the retry of the long upload job in the worker';
+      const done = { title, done: true };
+      const s = await scripted(t, chromium, {
+        sections: {
+          week: [row(S1, { ...done, group: 'ORB-7', groupSource: 'title' }), row(S2, done)],
+        },
+      });
+      await s.page.setViewportSize({ width: 640, height: 500 });
+      for (const [id, before] of [
+        [S1, 22],
+        [S2, 11],
+      ] as const) {
+        await clickRow(s.page, id);
+        await showsText(s.page, '#cards .header-id', new RegExp(`^${id.slice(0, 8)}$`));
+        const { widths } = await measure(s.page);
+        assert.ok(widths.title >= before, `the title has ${widths.title} px, not ${before}`);
+        assert.equal(widths.state, 14, 'the dot is whole');
+      }
     },
   );
 

@@ -25,6 +25,7 @@ import {
   TERM_A,
   toZone,
 } from './helpers/shell.ts';
+import { promptOf, resumeHere, untilScreen } from './helpers/terminal.ts';
 
 const SCRIPT = `#!/bin/sh
 if [ "$1" = action ]; then echo '{"notify":"All tunnels are up"}'; exit 0; fi
@@ -163,6 +164,49 @@ test('the status buttons', async (t) => {
     );
     assert.deepEqual(l.problems, []);
   });
+
+  await t.test(
+    'a Ctrl+click on a link in the terminal opens it and closes the panel, also under the program’s mouse reporting',
+    async (t) => {
+      const l = await launched(t, chromium, {
+        config: { buttons: [{ name: 'Tunnels', command: [script], every: 5 }] },
+      });
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      for (const line of ['/mouse', '/red https://example.com/panel']) {
+        await page.keyboard.type(line);
+        await page.keyboard.press('Enter');
+      }
+      await untilScreen(page, /^https:\/\/example\.com\/panel$/m);
+      await showsText(page, '.status-button', /^Tunnels 1\/2$/);
+      await page.click('.status-button');
+      await showsText(page, '.status-panel', /staging/);
+      const link = page
+        .locator('#terminal .tv-term:not([hidden]) .xterm-rows > div', {
+          hasText: /^https:\/\/example\.com\/panel\s*$/,
+        })
+        .last();
+      const box = await link.boundingBox();
+      assert.ok(box !== null, 'the link is on the screen');
+      await page.mouse.move(box.x + 60, box.y + box.height / 2);
+      await page.waitForSelector('#terminal .xterm-screen.xterm-cursor-pointer', {
+        timeout: PAGE_WAIT_MS,
+      });
+      assert.equal(await panelShown(page), true, 'open until the press');
+      await page.keyboard.down('Control');
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.keyboard.up('Control');
+      await waitFor(
+        () => d.edgeCalls().some((args) => args.includes('https://example.com/panel')),
+        'the link opened',
+      );
+      assert.equal(await panelShown(page), false, 'the panel is closed');
+      assert.deepEqual(l.problems, []);
+    },
+  );
 
   await t.test('a list without buttons stops the asking', async (t) => {
     const page = await newPage(t, chromium);
