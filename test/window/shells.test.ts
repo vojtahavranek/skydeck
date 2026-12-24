@@ -380,31 +380,12 @@ describe('opening a shell (a real registry)', () => {
 
 describe('waitForStart', () => {
   const texts = { what: 'shell', didNotStart: 'did not start', notWithin: 'not in time' };
-  const never = new Promise<KeeperExit>(() => {});
-
-  test('a program that has not started after 5 seconds: refused, no sooner', async () => {
+  /** Waits for `found` on a fake clock; `answer()` is what it said so far, null for nothing yet. */
+  const waiting = (found: () => { program: null } | undefined) => {
     const clock = fakeClock(T0);
     let answer: unknown = null;
-    const waiting = waitForStart(
-      { clock, endedAtOnceMs: 500, onChange: () => () => {} },
-      () => ({ program: null }),
-      never,
-      texts,
-    ).then((one) => (answer = one));
-    clock.advanceMs(4999);
-    await Promise.resolve();
-    assert.equal(answer, null);
-    clock.advanceMs(1);
-    await waiting;
-    assert.deepEqual(answer, { ok: false, error: 'not in time' });
-    assert.equal(clock.timers(), 0);
-  });
-
-  test('a terminal gone before its program started: refused at once', async () => {
-    const clock = fakeClock(T0);
-    let gone = false;
     let change = (): void => {};
-    const waiting = waitForStart(
+    void waitForStart(
       {
         clock,
         endedAtOnceMs: 500,
@@ -413,14 +394,36 @@ describe('waitForStart', () => {
           return () => {};
         },
       },
-      () => (gone ? undefined : { program: null }),
-      never,
+      found,
+      new Promise<KeeperExit>(() => {}),
       texts,
-    );
+    ).then((one) => (answer = one));
+    return {
+      clock,
+      change: () => change(),
+      answer: async (): Promise<unknown> => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return answer;
+      },
+    };
+  };
+
+  test('a program that has not started after 5 seconds: refused, no sooner', async () => {
+    const w = waiting(() => ({ program: null }));
+    w.clock.advanceMs(4999);
+    assert.equal(await w.answer(), null);
+    w.clock.advanceMs(1);
+    assert.deepEqual(await w.answer(), { ok: false, error: 'not in time' });
+    assert.equal(w.clock.timers(), 0);
+  });
+
+  test('a terminal gone before its program started: refused at once', async () => {
+    let gone = false;
+    const w = waiting(() => (gone ? undefined : { program: null }));
     gone = true;
-    change();
-    clock.advanceMs(1);
-    assert.deepEqual(await waiting, { ok: false, error: 'did not start' });
-    assert.equal(clock.timers(), 0);
+    w.change();
+    w.clock.advanceMs(1);
+    assert.deepEqual(await w.answer(), { ok: false, error: 'did not start' });
+    assert.equal(w.clock.timers(), 0);
   });
 });

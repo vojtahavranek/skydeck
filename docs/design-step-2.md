@@ -1995,7 +1995,8 @@ on that pane's window.
   runs for the grouped session too, so one that does `split-window` splits the shared window. With
   `focus-events on` a new client counts as focused: the program in the pane is told that it has the
   focus, and at once that it has not, as the server tells the client so (`ESC [ O`) once after its
-  start; nothing else is ever sent to it.
+  start; apart from that only the screen's answers to what tmux asks its terminal (9.3) are sent to
+  it.
 - **The keeper.** Its meta is `{ kind: "watch", sessionId, target, openedNs, build, dir }`; its spec
   names the program (`file`, tmux's absolute path) and holds no lock, as a shell's (7.10); its pid
   line ends with `shell` too, so it holds no slot. The registry keeps it as a shell without an owner:

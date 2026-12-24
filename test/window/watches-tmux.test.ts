@@ -262,12 +262,18 @@ describe('a real watch', () => {
     const seen = (): string => w.tmux('capture-pane', '-p', '-t', 'dev:1.0').trim();
     await sleep(200);
     assert.equal(seen(), '');
-    const { id } = await w.opened();
+    const { id, mirror } = await w.opened();
     await until(() => seen().endsWith('^[[O'), 'told that the focus went');
     const told = seen();
     assert.equal(w.r.registry.input(id, new TextEncoder().encode('\x1b[I')), 'ok');
     await sleep(300);
     assert.equal(seen(), told, "a page's own report of the focus goes nowhere");
+    // The other input frames are the screen's answers to what tmux asks its terminal at its start.
+    const sent = (): number => w.frames.sent(w.box.files.termSock(id)).split('I').length - 1;
+    const before = sent();
+    w.tmux('send-keys', '-t', 'dev:1.0', 'more-output');
+    await until(() => mirror.text().includes('more-output'), 'output after the first');
+    assert.equal(sent(), before, 'told once, whatever comes after');
   });
 });
 
