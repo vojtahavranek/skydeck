@@ -3168,7 +3168,8 @@ the new terminal's meta as `shell` (7.1, 7.10).
   last had in the window in their boot, from follow-up F42 the order they last had under Open
   there, then list order, design 7.8) → `runRestore` with the
   window terminal, the entries in that order, so that their new slots, each the lowest free one,
-  ascend in it: batches of `restoreBatch`, the
+  ascend in it: the wait while Linux is still emptying `/tmp` after a boot (design 7.8; the run's
+  signal ends it at its next look, with nothing opened), batches of `restoreBatch`, the
   memory check, the wait for start events with lock renewal, exactly as from the command line,
   and the hooks of 11.1. One more rule is the window's: once a batch that opened at least one
   terminal ends with none of its sessions started, while entries are left, the run stops —

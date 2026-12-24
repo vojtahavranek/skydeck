@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import type { Ns } from '../../src/platform/types.ts';
+import type { Ns, RunResult } from '../../src/platform/types.ts';
 import { loadRows } from '../../src/sessions/load.ts';
 import { refresh } from '../../src/sessions/refresh.ts';
 import {
@@ -33,7 +33,8 @@ import { shellQuote } from '../../src/text/shell.ts';
 import type { LaunchSpec, OpenResult, Terminal } from '../../src/terminals/types.ts';
 import type { TestDeck } from '../helpers/deck.ts';
 import { ds, rowOf } from '../helpers/derived.ts';
-import { BOOT_A, BOOT_B, SEC, T0 } from '../helpers/platform.ts';
+import { BOOT_A, BOOT_B, SEC, T0, fakeRunner, runResult } from '../helpers/platform.ts';
+import type { RunCall } from '../helpers/platform.ts';
 import {
   BOOT_C,
   DAY,
@@ -1783,6 +1784,164 @@ test('without tabs a signal aborted during the hand-off prints no line for the o
     notStartedLine(entries, 2),
     notStartedLine(entries, 3),
   ]);
+});
+
+// --- the clean-up of /tmp after a boot (7.8) ---------------------------------------------------
+
+const TMP_WAITING =
+  'waiting for Linux to finish emptying /tmp (a session started now could not receive messages)';
+const TMP_GOING_ON = 'Linux is still emptying /tmp after 5 minutes; going on anyway';
+
+/** Every run of `d` is answered by `answer`, given how many came before it; the calls it got. */
+function systemd(d: TestDeck, answer: (index: number) => RunResult): RunCall[] {
+  const runner = fakeRunner(() => answer(runner.calls.length - 1));
+  d.platform.runner = runner;
+  return runner.calls;
+}
+
+/** What systemctl prints for the service in `state`. */
+function inState(state: string): RunResult {
+  return runResult({ stdout: `${state}\n` });
+}
+
+test('while Linux empties /tmp nothing is opened and no lock is taken, with tabs and without; one line says so', async (t) => {
+  for (const tabs of [true, false]) {
+    const what = `tabs: ${tabs}`;
+    const { d, entries, sleeps } = fiveToRestore(t);
+    const order: string[] = [];
+    const calls = systemd(d, (index) => {
+      order.push(`asked, ${d.deck.store.kvEntries('resume_lock:').length} locks`);
+      return inState(index < 3 ? 'activating' : 'active');
+    });
+    const real = tabs ? fakeTabs(d).terminal : here(d);
+    const terminal: Terminal = {
+      ...real,
+      open: (spec) => {
+        order.push('opened');
+        return real.open(spec);
+      },
+    };
+    const { outcome, reported } = await run(d, terminal, entries.slice(0, 1));
+    assert.deepEqual(order, [...Array<string>(4).fill('asked, 0 locks'), 'opened'], what);
+    assert.deepEqual(sleeps.slice(0, 3), [1000, 1000, 1000], what);
+    assert.deepEqual(
+      outcome,
+      tabs ? { ...NOTHING, started: [sid(1)] } : { ...NOTHING, handedOff: sid(1) },
+      what,
+    );
+    assert.deepEqual(reported[0], [TMP_WAITING, undefined], what);
+    assert.equal(reported.length, 2, what);
+    assert.deepEqual(
+      calls[0],
+      {
+        command: 'systemctl',
+        args: ['show', 'systemd-tmpfiles-setup.service', '--property=ActiveState', '--value'],
+        options: { timeoutMs: 2000 },
+      },
+      what,
+    );
+  }
+});
+
+test('the clean-up of /tmp is asked about once per restore, not before each batch', async (t) => {
+  const { d, entries } = fiveToRestore(t);
+  const calls = systemd(d, () => inState('active'));
+  const { outcome } = await run(d, fakeTabs(d).terminal, entries);
+  assert.equal(outcome.started.length, 5);
+  assert.equal(calls.length, 1);
+});
+
+test('any answer but activating, a failure or a time-out: no wait and no line about /tmp', async (t) => {
+  const cases: [string, () => RunResult][] = [
+    ['active', () => inState('active')],
+    ['inactive', () => inState('inactive')],
+    ['failed', () => inState('failed')],
+    ['empty', () => runResult({})],
+    ['not found', () => runResult({ code: null, notFound: true })],
+    ['exit 1', () => runResult({ code: 1, stdout: 'activating\n' })],
+    ['time-out', () => runResult({ code: null, timedOut: true, stdout: 'activating\n' })],
+    [
+      'rejects',
+      () => {
+        throw new Error('EACCES');
+      },
+    ],
+  ];
+  for (const [what, answer] of cases) {
+    const { d, entries, sleeps } = fiveToRestore(t);
+    const calls = systemd(d, answer);
+    const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+    assert.equal(calls.length, 1, what);
+    assert.deepEqual(sleeps, [], what);
+    assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] }, what);
+    assert.deepEqual(lines, [`started 00000001 ${titleOf(entries, sid(1))}`], what);
+  }
+});
+
+test('after 5 minutes of the clean-up restore says that it goes on, and does; a wall clock step changes nothing', async (t) => {
+  const { d, entries, sleeps } = fiveToRestore(t);
+  systemd(d, (index) => {
+    if (index === 10) d.clock.setNs(d.clock.nowNs() + HOUR);
+    return inState('activating');
+  });
+  const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+  assert.equal(sleeps.length, 300);
+  assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] });
+  assert.deepEqual(lines, [
+    TMP_WAITING,
+    TMP_GOING_ON,
+    `started 00000001 ${titleOf(entries, sid(1))}`,
+  ]);
+});
+
+test('signal aborted during the wait for the clean-up: nothing opened or locked, every entry not started', async (t) => {
+  for (const tabs of [true, false]) {
+    // In the sleep after the third look, or while systemd is asked the third time.
+    for (const during of ['sleep', 'question']) {
+      const what = `tabs: ${tabs}, during the ${during}`;
+      const { d, entries, sleeps } = fiveToRestore(t);
+      const controller = new AbortController();
+      const calls = systemd(d, (index) => {
+        if (during === 'question' && index === 2) controller.abort('stop');
+        return inState('activating');
+      });
+      const sleep = d.clock.sleep;
+      d.clock.sleep = async (ms) => {
+        await sleep(ms);
+        if (during === 'sleep' && sleeps.length === 3) controller.abort('stop');
+      };
+      const opened: string[] = [];
+      const real = tabs ? fakeTabs(d).terminal : here(d);
+      const terminal: Terminal = {
+        ...real,
+        open: (spec) => {
+          opened.push(spec.cwd);
+          return real.open(spec);
+        },
+      };
+      const { outcome, lines } = await run(d, terminal, entries.slice(0, 2), {
+        signal: controller.signal,
+      });
+      assert.equal(calls.length, 3, what);
+      assert.equal(sleeps.length, during === 'sleep' ? 3 : 2, what);
+      assert.deepEqual(opened, [], what);
+      assert.deepEqual(d.deck.store.kvEntries('resume_lock:'), [], what);
+      assert.deepEqual(outcome, { ...NOTHING, notStarted: [sid(1), sid(2)], stopped: true }, what);
+      assert.deepEqual(
+        lines,
+        [TMP_WAITING, 'stopped: stop', notStartedLine(entries, 1), notStartedLine(entries, 2)],
+        what,
+      );
+    }
+  }
+});
+
+test('an empty restore, or one stopped before it begins, asks systemd nothing', async (t) => {
+  const { d, entries } = fiveToRestore(t);
+  const calls = systemd(d, () => inState('activating'));
+  assert.deepEqual((await run(d, fakeTabs(d).terminal, [])).lines, []);
+  await run(d, fakeTabs(d).terminal, entries, { signal: AbortSignal.abort('stop') });
+  assert.deepEqual(calls, []);
 });
 
 test('stopAfterEmptyBatch: a first batch whose tabs open and never start stops the run after its wait', async (t) => {

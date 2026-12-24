@@ -48,6 +48,13 @@ const PRESELECT_WINDOW_NS = 2n * NS_PER_MINUTE;
 /** How long restore waits between two looks for the start events of a batch. */
 const START_CHECK_MS = 1000;
 
+/** The service of systemd that empties /tmp at boot. */
+const TMP_CLEANUP_SERVICE = 'systemd-tmpfiles-setup.service';
+/** How long one question to systemd may take, how long restore waits between two, and in all. */
+const TMP_CLEANUP_ASK_MS = 2000;
+const TMP_CLEANUP_CHECK_MS = 1000;
+const TMP_CLEANUP_LIMIT_NS = 5n * NS_PER_MINUTE;
+
 /** The latest earlier boot (design 7.8) and the time of its last event. */
 export interface EarlierBoot {
   bootId: string;
@@ -286,8 +293,52 @@ interface Run {
 /** C23's reason. */
 const EMPTY_BATCH = 'no session of this batch started';
 
+/** Whether systemd is emptying /tmp now; false whenever it cannot be told. */
+async function tmpCleanupRuns(deck: Deck): Promise<boolean> {
+  try {
+    const { code, stdout } = await deck.platform.runner.run(
+      'systemctl',
+      ['show', TMP_CLEANUP_SERVICE, '--property=ActiveState', '--value'],
+      { timeoutMs: TMP_CLEANUP_ASK_MS },
+    );
+    // A oneshot service is `activating` until its program has ended.
+    return code === 0 && stdout.trim() === 'activating';
+  } catch {
+    return false; // systemctl cannot be started: a restore never fails because of this question
+  }
+}
+
 /**
- * 7.8 "Running it". With a terminal that opens tabs: batches of config.restoreBatch, each started
+ * 7.8: right after a boot systemd may still be emptying /tmp, and would remove the socket on which
+ * a Claude Code started now receives messages. Waits until it is done, the signal is aborted (the
+ * caller looks at it next) or the limit has passed. The limit counts on the clock that cannot step:
+ * the wall clock may be set right after a boot.
+ */
+async function awaitTmpCleanup(run: Run): Promise<void> {
+  const { clock } = run.deck.platform;
+  const sinceNs = clock.monotonicNs();
+  let said = false;
+  while (!aborted(run)) {
+    if (!(await tmpCleanupRuns(run.deck)) || aborted(run)) {
+      return;
+    }
+    if (!said) {
+      run.report(
+        'waiting for Linux to finish emptying /tmp (a session started now could not receive messages)',
+      );
+      said = true;
+    }
+    if (clock.monotonicNs() - sinceNs >= TMP_CLEANUP_LIMIT_NS) {
+      run.report('Linux is still emptying /tmp after 5 minutes; going on anyway');
+      return;
+    }
+    await clock.sleep(TMP_CLEANUP_CHECK_MS);
+  }
+}
+
+/**
+ * 7.8 "Running it". First, while systemd is emptying /tmp after a boot, a wait (awaitTmpCleanup),
+ * before any lock is taken. With a terminal that opens tabs: batches of config.restoreBatch, each started
  * only when there is enough memory, and followed by a wait (one look a second, at most
  * config.restoreStartTimeoutSeconds) until each of its sessions has a start event (a tab whose
  * opening timed out is waited for too: it may have opened). Without one: the first session the
@@ -325,6 +376,9 @@ export async function runRestore(
     hooks: deps,
     outcome,
   };
+  if (entries.length > 0) {
+    await awaitTmpCleanup(run);
+  }
   if (deps.terminal.opensTabs) {
     await runInTabs(run, entries);
   } else {
