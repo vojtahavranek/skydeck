@@ -312,11 +312,28 @@ test('createButtons: a status that cannot be run is a grey button that says so, 
   }
 });
 
-test('createButtons: two buttons with the same notify are told each; an index with no button is refused', async () => {
+test('createButtons: a read that ends while an action runs leaves its button busy', async () => {
+  let release: () => void = () => {};
+  const { buttons } = made(async (call) => {
+    if (isAction(call)) await new Promise<void>((resolve) => (release = resolve));
+    return said({ actions: GO });
+  });
+  await buttons.refresh(0);
+  assert.deepEqual(buttons.act(0, 'go'), { ok: true });
+  await buttons.refresh(0);
+  assert.equal(buttons.views()[0]?.busy, 'Go');
+  assert.deepEqual(buttons.act(0, 'go'), { ok: false, error: 'Tunnels is busy: Go' });
+  release();
+  await settled();
+  assert.equal(buttons.views()[0]?.busy, null);
+});
+
+test('createButtons: two buttons with the same notify are told each, once; an index with no button is refused', async () => {
   const { buttons } = made(() => said({ actions: GO, notify: 'Up' }), {
     rules: ['A', 'B'].map((name) => ({ name, command: [`/bin/${name}`], every: 30 })),
   });
   await buttons.refresh(0);
+  await buttons.refresh(1);
   await buttons.refresh(1);
   assert.deepEqual(
     buttons.views().map((view) => view.notices),

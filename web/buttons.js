@@ -5,6 +5,8 @@
 /** @import { ButtonView, ResultMessage } from '../src/window/protocol.ts' */
 
 const POLL_MS = 3000;
+/** The least distance, in pixels, of the panel from the window's sides. */
+const EDGE = 8;
 /** Session storage: the server whose texts this window told last, and the last one's `seq`. */
 const TOLD = 'skydeck-buttons-told';
 
@@ -97,8 +99,11 @@ export function createStatusButtons(before, deps) {
     if (button.nextElementSibling !== panel) button.after(panel); // Tab goes from the button into it
     const rect = button.getBoundingClientRect();
     panel.style.top = `${Math.round(rect.bottom + 4)}px`;
-    panel.style.right = `${Math.round(doc.documentElement.clientWidth - rect.right)}px`;
-    panel.hidden = false;
+    panel.hidden = false; // shown first: a hidden panel has no width
+    // Right edges aligned, but held inside the window: a button far to the left has no room for it.
+    const width = doc.documentElement.clientWidth;
+    const right = Math.min(width - rect.right, width - panel.offsetWidth - EDGE);
+    panel.style.right = `${Math.round(Math.max(EDGE, right))}px`;
     if (focused !== null) {
       const same = [...actions.children].find(
         (node) => node instanceof HTMLElement && node.dataset['action'] === focusedId,
@@ -107,9 +112,11 @@ export function createStatusButtons(before, deps) {
     }
   };
 
-  /** Esc on the open button or in its panel closes it; the keyboard goes back to the button.
+  /** Esc on the open button or in its panel closes it; the keyboard goes back to the button. A
+   *  held Enter presses once: its auto-repeats are cancelled (the page's rule, cards.js).
    *  @param {KeyboardEvent} event */
   const onKey = (event) => {
+    if (event.repeat && event.key === 'Enter') event.preventDefault();
     if (event.key !== 'Escape' || open === null) return;
     const button = buttons[open];
     open = null;

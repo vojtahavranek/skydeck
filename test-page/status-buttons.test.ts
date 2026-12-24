@@ -220,6 +220,65 @@ test('the status buttons', async (t) => {
     assert.deepEqual(await b.toasts(), ['Tunnels: from the new server']);
   });
 
+  await t.test('the first texts of a server that had none are all told', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [button()]);
+    await b.asked();
+    b.views = [
+      button({
+        notices: [
+          { seq: 1, text: 'from the action' },
+          { seq: 2, text: 'from the read' },
+        ],
+      }),
+    ];
+    await waitFor(async () => (await b.toasts()).length > 0, 'the texts');
+    assert.deepEqual(await b.toasts(), ['Tunnels: from the action · Tunnels: from the read']);
+  });
+
+  await t.test('a held key presses once', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [button()]); // an action ends at once
+    const { page } = b;
+    /** `key` held for `presses` keydowns, all but the first repeats, each once the page is idle. */
+    const hold = async (key: string, presses: number): Promise<void> => {
+      for (let i = 0; i < presses; i += 1) {
+        await page.keyboard.down(key);
+        await page.waitForTimeout(50);
+      }
+      await page.keyboard.up(key);
+    };
+    await page.locator('.status-button').focus();
+    await hold('Enter', 2);
+    assert.equal(await panelShown(page), true, 'the button opens its panel and leaves it open');
+    await page.keyboard.press('Tab');
+    await hold('Enter', 5);
+    await page.keyboard.press('Tab');
+    await hold('Space', 5);
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Enter'); // its act comes after whatever the held keys sent
+    await waitFor(() => b.actions().at(-1) === '0 one' && b.actions().length > 2, 'the last press');
+    assert.deepEqual(b.actions(), ['0 one', '0 two', '0 one']);
+  });
+
+  await t.test('from one open panel to a look-alike one; Esc on the button', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [button(), button({ name: 'VPN' })]);
+    const { page } = b;
+    const expanded = () =>
+      page
+        .locator('.status-button')
+        .evaluateAll((all) => all.map((one) => one.getAttribute('aria-expanded')));
+    await page.locator('.status-button').nth(0).click();
+    await showsText(page, '.status-panel-head', /^Tunnels$/);
+    assert.deepEqual(await expanded(), ['true', 'false']);
+    await page.locator('.status-button').nth(1).click();
+    await showsText(page, '.status-panel-head', /^VPN$/);
+    assert.deepEqual(await expanded(), ['false', 'true']);
+    await page.locator('.status-button').nth(1).focus();
+    await page.keyboard.press('Escape');
+    assert.equal(await panelShown(page), false);
+    assert.equal(await focused(page), 'Up');
+    assert.deepEqual(await expanded(), ['false', 'false']);
+  });
+
   await t.test('the panel by keyboard, and what a screen reader is told', async (t) => {
     const { b } = await buttonsWorld(t, chromium, [button()]);
     const { page } = b;
@@ -319,6 +378,27 @@ test('the status buttons', async (t) => {
       assert.equal(await page.locator('.status-button').count(), 0, 'a late answer draws nothing');
     },
   );
+
+  await t.test('the panel of every button is inside a narrow window', async (t) => {
+    const labels = ['Tunnels 3/3', 'VPN connected', 'Database ok', 'Backup 2 h ago'];
+    const { b } = await buttonsWorld(
+      t,
+      chromium,
+      labels.map((label, i) => button({ name: `B${i}`, label })),
+    );
+    for (const width of [900, 700]) {
+      await b.page.setViewportSize({ width, height: 800 });
+      for (const at of labels.keys()) {
+        await b.page.locator('.status-button').nth(at).click();
+        await showsText(b.page, '.status-panel-head', new RegExp(`^B${at}$`));
+        const box = await b.page.locator('.status-panel').boundingBox();
+        assert.ok(
+          box !== null && box.x >= 0 && box.x + box.width <= width,
+          `button ${at} at ${width} px: ${JSON.stringify(box)}`,
+        );
+      }
+    }
+  });
 
   await t.test('a long label and many actions fit', async (t) => {
     const { b } = await buttonsWorld(t, chromium, [
