@@ -3041,9 +3041,9 @@ installation (steps 7–9).
 
 The check of the short settings screen and the title bar's gear (follow-up F39; design-step-2.md
 12.1, 12.13; [install.md](install.md), "config.json", its paragraph "In the window: Settings", and
-"Colours"): W44, in your window, on your own `config.json`. It changes one harmless setting, `Open
-links in` (`window.links`: where the links the window opens go), and puts it back, and picks the
-theme's Mode and puts it back; a ticket address is only tried with a value the file's rules
+"Colours"): W44, in your window, on your own `config.json`. It changes two harmless settings, `Open
+links in` (`window.links`: where the links the window opens go) and `One-line header`
+(`window.oneLineHeader`), and puts them back, and picks the theme's Mode and puts it back; a ticket address is only tried with a value the file's rules
 refuse, so it changes nothing. `Keep WSL running` is not touched: a change of it counts at the
 window's next restart. The file, and the window's copy of it, are copied aside first when there
 are any, as in W41. Commands are typed in W, a WSL terminal of your own (never a `!` command inside
@@ -3094,11 +3094,18 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    ring around it), then Enter: it opens, `The file: <your config.json>` at its top, then the
    settings of W41. Space closes it again. Press Esc: the dialog closes and the key bar says
    `Focus: terminal`. Open Settings with the gear once more: Advanced is closed. Press Esc.
-8. **The end.** The window's copy: as W41's step 6, with `w44` for `w41`. The file: when step 1
+8. **The header in one line.** With a session shown that has a note, a ticket and a pull request,
+   write down whether `One-line header` is on, turn it on and press Esc. Expected: the header is one
+   row at once and the terminal has more lines; no button and no word in the row is cut by the right
+   edge, and the title can be read. Make the window narrower, slowly: the directory leaves the row
+   first, then the note, the short id and the open pull requests, then buttons from `Restart` on;
+   then, at about 1,120 px with the list 400 px wide, the four lines are back. Make it wide again:
+   one row. Put the switch back as you wrote it down.
+9. **The end.** The window's copy: as W41's step 6, with `w44` for `w41`. The file: when step 1
    found no `config.json`, `rm ~/.config/skydeck/config.json` (step 5 made it, holding only
-   `window.links`); else, when you changed nothing else in it since step 1, `cp -p
-   ~/config.json.before-w44 ~/.config/skydeck/config.json` (it was only `window.links`, and the
-   value written back is the one the window uses: nothing needs a restart), then
+   `window.links` and `window.oneLineHeader`); else, when you changed nothing else in it since step 1, `cp -p
+   ~/config.json.before-w44 ~/.config/skydeck/config.json` (it was only those two, and the
+   values written back are the ones the window uses: nothing needs a restart), then
    `rm ~/config.json.before-w44`.
 
 Write down: for each step whether it went as expected, and the words where they differ; whether
