@@ -2016,9 +2016,10 @@ on that pane's window.
   watch, end them all: they send `POST /end-watches` (8.3) right before the stop. The server hangs
   up every watch, and no session or shell, and opens none from then on; one that is still starting
   does it once it has found its keepers. `--restart`, `--new-secret` and an update keep the watches
-  for the server that follows. Named limit: a server that is stopped by a signal, crashes or does not
-  answer leaves its watches running, as it leaves every terminal, until a server finds them again,
-  their session's tmux ends, or `tmux kill-session -t skydeck-watch-<id>`.
+  for the server that follows. Named limit: a watch whose keeper does not answer at that moment gets no
+  hang-up, and a server that is stopped by a signal, crashes or does not answer sends none: such a
+  watch goes on running, and the next server finds it again; without one it ends with its tmux
+  session, or by `tmux kill-session -t skydeck-watch-<id>`.
 
 ## 8. Protocols
 
