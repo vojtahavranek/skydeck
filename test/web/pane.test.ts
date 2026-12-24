@@ -133,6 +133,8 @@ test("S2 7.11: a session running in another terminal with a watch shows the watc
     paneFor(S1, [elsewhere], [], false, null, [{ ...watch, sessionId: S2 }]).kind,
     'elsewhere',
   );
+  // The session ended, its watch not yet: the resume card.
+  assert.equal(paneFor(S1, [row(S1)], [], false, null, [watch]).kind, 'resume');
 });
 
 test('the new form wins over the selection; no selection or a session not listed shows nothing', () => {

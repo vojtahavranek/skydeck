@@ -12,6 +12,7 @@ import type { TestContext } from 'node:test';
 
 import type { Page } from 'playwright';
 
+import { encodeOutputFrame } from '../src/window/protocol.ts';
 import { prepareResumeById } from '../src/sessions/resume-by-id.ts';
 import { sleep, until } from '../test/helpers/keeper.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
@@ -38,6 +39,7 @@ import {
   zone,
 } from './helpers/shell.ts';
 import type { Launched, StandinConnection } from './helpers/shell.ts';
+import { untilScreen } from './helpers/terminal.ts';
 
 /** 2026-11-12T09:00:00Z, the stand-in's `nowNs`. */
 const NOW_NS = 1794474000000000000n;
@@ -784,6 +786,109 @@ test('the right side', async (t) => {
           () => document.querySelector('#cards .card button')?.hasAttribute('hidden') === true,
         );
       }
+    },
+  );
+
+  const WATCH = 'abcdefabcdef';
+  /** S1 running in another terminal, with a watch of it when `watch` is given. */
+  const elsewhereList = (watch: Row | null): Row =>
+    listWith([[{ id: S1, terminal: null, slot: null }], []], {
+      rows: {
+        [S1]: {
+          title: 'the watched one',
+          state: 'running',
+          dir: '/u',
+          elsewhere: { pid: 4321, tty: '/dev/pts/7', dir: '/u' },
+        },
+      },
+      list:
+        watch === null
+          ? {}
+          : {
+              watches: [
+                {
+                  id: WATCH,
+                  sessionId: S1,
+                  target: 'work:0.0',
+                  state: 'running',
+                  cols: 80,
+                  rows: 24,
+                  ownsSize: true,
+                  ...watch,
+                },
+              ],
+            },
+    });
+
+  await t.test(
+    'S2 7.11: Watch and Stop by keyboard, each with its name; a refusal of either is shown on its card',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      s.answer.act = (message) => ({
+        ok: false,
+        lines: [],
+        error: `no ${String(message['kind'])} for you`,
+        sessionId: null,
+      });
+      const pressed = async (name: string): Promise<void> => {
+        const button = s.page.getByRole('button', { name, exact: true });
+        await button.waitFor();
+        await s.page.locator('#right-zone').focus();
+        for (let n = 0; n < 30; n++) {
+          if (await button.evaluate((element) => element === document.activeElement)) break;
+          await s.page.keyboard.press('Tab');
+        }
+        assert.ok(
+          await button.evaluate((element) => element === document.activeElement),
+          `${name} is reached by Tab`,
+        );
+        await s.page.keyboard.press('Enter');
+      };
+      s.serve(elsewhereList(null));
+      await clickRow(s.page, S1);
+      await pressed('Watch (read-only)');
+      await showsText(s.page, '#cards .card-lines', /no watch for you/);
+      s.serve(elsewhereList({}));
+      await showsText(s.page, '#cards .card', /Watching work:0\.0, read-only/);
+      await pressed('Stop');
+      await showsText(s.page, '#cards .card-lines', /no unwatch for you/);
+      assert.deepEqual(
+        s.sent.filter((message) => message['t'] === 'act').map((message) => message['kind']),
+        ['watch', 'unwatch'],
+      );
+    },
+  );
+
+  await t.test(
+    "S2 7.11: a watch's stream is attached and shown under the session's header; after a lost connection it is attached again and goes on; no hint to type over it, whoever owns its size",
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const attaches = (): Row[] =>
+        s.sent.filter((message) => message['t'] === 'attach' && message['term'] === WATCH);
+      const snap = (ch: number, data: string): void =>
+        s.conn().send({ t: 'snap', term: WATCH, ch, cols: 80, rows: 24, data });
+      const output = (ch: number, text: string): void =>
+        s.conn().ws.send(encodeOutputFrame(ch, new TextEncoder().encode(text)));
+      s.serve(elsewhereList({}));
+      await clickRow(s.page, S1);
+      await showsText(s.page, '#cards .card-header', /the watched one/);
+      await until(() => attaches().length === 1, 'the attach', PAGE_WAIT_MS);
+      snap(1, 'from-the-snap ');
+      output(1, 'first-output');
+      await untilScreen(s.page, /from-the-snap first-output/);
+
+      // Another window owns its size: nothing on it says to type.
+      s.serve(elsewhereList({ ownsSize: false }));
+      s.conn().send({ t: 'size', term: WATCH, cols: 70, rows: 20, owner: false });
+      output(1, ' smaller');
+      await untilScreen(s.page, /smaller/);
+      assert.equal(await shownText(s.page, '#terminal .tv-term:not([hidden]) .tv-hint'), '');
+
+      s.conn().ws.terminate();
+      await until(() => attaches().length === 2, 'attached again', PAGE_WAIT_MS);
+      snap(1, 'the-new-snap ');
+      output(1, 'goes-on');
+      await untilScreen(s.page, /the-new-snap goes-on/);
     },
   );
 
