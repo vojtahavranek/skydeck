@@ -2670,7 +2670,10 @@ before Open (a long target wraps either way). No other bar has it.
 While the program has turned on mouse reporting, a Ctrl+click on a link is the page's alone: it is
 not reported to the program. Claude Code with `"tui": "fullscreen"` reports clicks and opens a
 clicked link itself, so a reported Ctrl+click opened every link twice. A plain click, and a
-Ctrl+click off a link, still reach the program.
+Ctrl+click off a link, still reach the program. So does a Ctrl+click on a link while another mouse
+button is down: the program was told of that button's press, and gets the whole click rather than a
+release without its press. A Ctrl+click on an OSC 8 link longer than the 2,048 characters below
+does nothing: the page does not open it, and the program is not told.
 
 The server opens a URL only when it is at most 2,048 characters, parses as a URL with scheme `http`
 or `https`, and is still at most 2,048 characters once the WHATWG URL parser has re-serialised it

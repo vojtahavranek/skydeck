@@ -296,11 +296,16 @@ export function createTerminalView(root, deps) {
     });
     xterm.onBinary((data) => sendInput(t, data, true));
     xterm.open(screen);
+    // Issue #252: under the program's mouse reporting a Ctrl+click on a link is the page's alone, or
+    // a program that opens links itself opens it a second time. xterm.js reports a press from its
+    // outer element, so the press stops below it, on the element where xterm.js's link code listens
+    // too; the release and the drag are reported only after a reported press. With another button
+    // down that press was reported and the release would be too, so the whole click goes through.
     const linkLayer = xterm.element?.querySelector('.xterm-screen');
     linkLayer?.addEventListener('mousedown', (event) => {
       if (
         event instanceof MouseEvent &&
-        event.button === 0 &&
+        event.buttons === 1 && // the left button, and no other one down
         event.ctrlKey &&
         !event.shiftKey &&
         xterm.modes.mouseTrackingMode !== 'none' &&
