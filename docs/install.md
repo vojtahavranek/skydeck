@@ -952,22 +952,63 @@ ok       the window's Edge profile folder: C:\Users\you\AppData\Local\skydeck\ed
 ### One title bar: skydeck as an Edge app
 
 Edge draws its own title bar above the window's, and gives the page that place only when skydeck
-is installed as an app. To get one bar:
+is installed as an app. You do this once. `skydeck window` must have opened the window at least once
+before, so that the profile folder exists and holds the window's key.
 
-1. Open a tab of the window's profile: Win+R, then
-   `msedge --user-data-dir="<profile folder>" --new-window http://127.0.0.1:47613/` (your port if
-   `window.port` is set). The tab shows your sessions, with no `this window has no key` line.
-2. In that tab, install it from the `⋯` menu: Apps → Install this site as an app (in the Edge tried
-   here, under More tools). If Edge asks about elevated privileges first, answer Yes (below).
-3. Take the app's id: the folder that is new under
-   `<profile folder>\Default\Web Applications\Manifest Resources` (32 letters from a to p).
-4. Set `window.appId` to it (below). From then on `skydeck window` opens the app.
+1. **Find the profile folder.** Run `skydeck doctor`: its line `the window's Edge profile folder: …`
+   ends with it (without the `(derived)`), a path like
+   `C:\Users\you\AppData\Local\skydeck\edge-profile`. It is `<profile folder>` below.
+2. **Close every skydeck window** (its ×; your sessions keep running, and so does the server, which
+   the next steps need). An Edge that still runs on this folder would take over the next step.
+3. **Open skydeck in a tab of that profile.** Press Win+R, enter this with your folder in the
+   quotes (and your port, if you set `window.port`), and press Enter:
+
+   ```
+   msedge --user-data-dir="<profile folder>" --new-window http://127.0.0.1:47613/
+   ```
+
+   If Edge asks about an instance with elevated privileges, answer Yes (below). The tab shows your
+   sessions. If it says `this window has no key`, the folder is not the window's: go back to step 1.
+4. **Look at the folder of installed apps before you install.** In the Windows Explorer's address
+   bar, open `<profile folder>\Default\Web Applications\Manifest Resources`. Note the folders in
+   it. It may be empty or not exist yet.
+5. **Install.** In the tab, open Edge's `⋯` menu, then Apps, then Install this site as an app (in
+   the Edge tried here, Apps is under More tools), and confirm. Edge may open the app at once, in a
+   window of its own.
+6. **Take the app's id.** The folder that is new in step 4's place is named by it: 32 letters from a
+   to p.
+7. **Name it in the configuration.** Open `~/.config/skydeck/config.json` in WSL ("Configuration"
+   above; create it when there is none) and add `appId` to its `window`, beside the keys that are
+   there:
+
+   ```json
+   {
+     "window": {
+       "appId": "abcdefghijklmnopabcdefghijklmnop"
+     }
+   }
+   ```
+
+8. **Close every skydeck window and tab again**, step 3's tab and the app Edge opened too. Each of
+   them is a window to skydeck: while one is open, `skydeck window` only says
+   `a window is already open` and does not open the app.
+9. Run `skydeck window`. It opens the app, with one bar at the top: skydeck's, with the window's
+   buttons at its right end.
+
+**Two bars still show?** Edge lets you turn the app's own title bar off and on, with a small arrow
+in that bar, left of the window's buttons. Click it once to hide the bar; Edge should remember it.
+(This is from Microsoft's description of such apps; which way Edge starts was not seen here.)
+
+The empty part of the bar, the name, the counts and the notices move the window; the buttons do
+not. In a narrow window the counts and notices are cut short first, then the keys in `Switch…`, then
+the labels; every button stays, and a button cut short says itself whole in its tooltip.
 
 The app must be in the window's profile, not your own: in your profile the page has no key, and
 your extensions would run on it. When Edge says an existing instance runs with elevated
-privileges, answer Yes: the window's Edge restarts, and the sessions keep running. If the app is
-removed, set `window.appId` back to `null` (what Edge does with the id of a removed app was not
-tried).
+privileges, answer Yes: the window's Edge restarts, and the sessions keep running. To go back, or
+when you removed the app from Edge, set `window.appId` to `null`. What Edge does with the id of a
+removed app was not tried; when no window comes, `skydeck window` says so after 30 seconds and names
+`window.appId`.
 
 ### The `window` keys
 
@@ -3241,7 +3282,7 @@ file.
 | `skydeck doctor` in the window says `a fresh login shell (<path>) did not finish within 10 s and was stopped, …` (or `printed no environment`) | A startup file of your login shell waits for something, stops halfway, or hands over to another shell (`exec zsh`) when it runs with no input. Run `skydeck doctor` in a terminal of your own to compare that terminal instead. |
 | `skydeck: the window's server is not started from inside a Claude Code session: …` | `skydeck window` was run as a `!` command of a Claude Code session, or from a shell that inherited `CLAUDECODE`. Run it in a WSL terminal of your own. |
 | `skydeck: Edge was not found at <path>; set window.edge in <config path>, or open the window in any browser with skydeck window --print-url` | Edge is not at the default place: set `window.edge`. The server keeps running. |
-| `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. |
+| `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. With `window.appId` set the line also says `(window.appId is set; if that app is not in the profile any more, null opens the plain window)`: when skydeck is no longer installed as an app in the window's profile, set the key to `null` ("One title bar" above). |
 | `skydeck: port <n> on 127.0.0.1 is used by another program; set window.port in <config path>` | Another program inside WSL holds the port: stop it, or set `window.port`. |
 | `skydeck: the window's server runs from <checkout>; run skydeck window there, or skydeck window --restart here to replace it` | A server of another checkout runs. |
 | `skydeck: the window's server (pid <n>) does not answer; skydeck window --restart stops it` | The server hangs. `--restart` stops it (only that process, after checking it is the server); the sessions keep running. `<stateDir>/server.log` may say why. |

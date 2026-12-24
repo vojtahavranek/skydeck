@@ -254,7 +254,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
   });
 }
 
-const MAX_BUTTONS = 4;
+export const MAX_BUTTONS = 4;
 const MAX_BUTTON_NAME = 24;
 const LEAST_EVERY = 5;
 const MOST_EVERY = 3600;

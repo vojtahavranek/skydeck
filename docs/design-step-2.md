@@ -236,6 +236,7 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
+| `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
@@ -756,7 +757,8 @@ same token (seen with Edge started by hand with these arguments; a start by `sky
 Edge is elevated, is W3's check), and only such an app gets the window controls overlay that lets the page's title bar
 take Edge's place (12.12); an `--app` window never does. The id is Edge's own and is not derived
 from the address, so it is configured, not computed; what Edge does with an id that is not
-installed in the profile was not tried (`skydeck window` then waits for a page as always). An Edge
+installed in the profile was not tried (`skydeck window` then waits for a page as always, and with
+an id set its line about no window connecting names `window.appId`). An Edge
 on the same profile started with other rights (the window's Edge is started elevated, one from the
 Start menu or Win+R is not) makes Edge ask whether to restart the running one; Yes restarts it,
 and the sessions keep running, as they do whenever the window closes.
@@ -5630,9 +5632,32 @@ maskable icons) and a `favicon.ico` made from it and committed beside it in `web
 step: the files are made once from the picture and committed). `index.html` names the favicon
 (`<link rel="icon">`) and the manifest (`<link rel="manifest">`), whose `name` and `short_name` are
 `skydeck`, `display` `standalone`, `display_override` `["window-controls-overlay"]` (the page's
-title bar takes the place of Edge's where Edge allows it, see `web/style.css` `.titlebar`), and
+title bar takes the place of Edge's where Edge allows it, "One title bar" below), and
 `icons` the PNGs. Whether Edge's app window and its taskbar
 button show it, and whether it is sharp there, is check W3. Low priority: stage E (19).
+
+**One title bar** (issue #255). In the installed app (5.3) the page is in the display mode
+`window-controls-overlay`, not `standalone`; both are the app and not a browser's tab
+(`<html data-display="app">`), so the key bar and the tour name the app's keys. The rules are in
+`web/style.css`, in that mode's `@media` blocks only: the plain window has none of them.
+
+- The bar takes the area Edge gives (`env(titlebar-area-x | width | height)`), beside the window's
+  buttons.
+- The bar moves the window (`app-region: drag`) by all of it but its buttons and the status
+  buttons' panel. Chromium's drag regions win over what is drawn on top of them, so every layer over
+  the page that takes a click (dialogs, the switcher, the key help, the tour, the toast, and their
+  scrims) is `no-drag`: while a scrim covers the window, the bar does not move it.
+- Every control stays inside the area, in a window of 560 px or more with up to 230 px taken by
+  Edge's buttons and with the most status buttons the configuration allows, and at least 40 px stay
+  empty to drag by. What gives way, in this order: the counts and the notices, to an ellipsis; the
+  keys in `Switch…`; the name; the labels, each control down to a part that can be told. The gear
+  stays whole. It is done by CSS alone, nothing is measured. In a window of 780 px or less the
+  parts also stand closer.
+- A text cut short is whole in its tooltip (`web/whole-texts.js`) and in the control's name. The
+  counts and the notices lie where the bar moves the window, and Windows may show no tooltip there.
+
+No test sees Edge: the page tests put an assumed area in the place of the `env()` values. How Edge
+shows it is check W3.
 
 As built (stage E, plan E14; the picture changed by follow-ups F10, F12 and F14, 2026-11-17 and
 18; since 2026-11-23 one picture on a transparent background, drawn for every size the taskbar and
@@ -7604,7 +7629,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 |---|---|---|---|
 | W1 | `skydeck window` opens an Edge app window that loads the page and connects. (That Edge reaches a server on `127.0.0.1` in WSL was verified on a Windows PC on 2026-11-13; this checks the command itself: the profile folder, the start, the wait for the page.) Write down how long Edge took from the command to the page's connection, cold and warm: the token and the command's wait last 30 seconds (5.1). | A | 5, 8.2.2 |
 | W2 | The chords of 12.9 that the key test of 2026-11-13 did not press reach the page and the browser does nothing: Ctrl+Shift+P, J, L, F, C, H and 1–9; and Alt+F4 still closes the window once the page is built (12.9). Whether Edge reloads on Shift+F5 and on the BrowserRefresh key (alone, with Shift, with Ctrl) when the page does not cancel them, and whether a cancelled BrowserRefresh still reloads (through `WM_APPCOMMAND`) (12.9, 15.3). In a normal tab (`--print-url`), which chords the browser keeps. | A | 12.9 |
-| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. With skydeck installed as an app in the window's profile and `window.appId` set (5.3), `skydeck window` opens the app with one title bar: the page's, beside the window's buttons, its empty part moving the window (12.12). | A, B, E | 5.1, 12.1, 12.12 |
+| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. With skydeck installed as an app in the window's profile and `window.appId` set (5.3), `skydeck window` opens the app with one title bar: the page's, beside the window's buttons, its empty part moving the window, every control usable, also in a narrow window and under a dialog (12.12). | A, B, E | 5.1, 12.1, 12.12 |
 | W4 | **Real claude** in a window terminal: status line, subagent display, spinner, redraw on resize. Then `skydeck window --restart`: the screen is exactly what it was. | A | 7.2, 7.3 |
 | W5 | **Real claude**, the screen side answering alone: does Claude Code use synchronized output; does the OSC 11 answer make its automatic theme right; with an XTVERSION answer `xterm.js(6.0.0)` (a one-line change), any visible effect? | A | 9.3 |
 | W6 | **Real claude**: Shift+Enter inserts a newline; Ctrl+V pastes text; Ctrl+Shift+V pastes a Windows screenshot; Ctrl+Shift+C copies a selection, and a program's OSC 52 write reaches the Windows clipboard. | A | 9.1, 9.5 |

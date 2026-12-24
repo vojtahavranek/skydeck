@@ -458,10 +458,55 @@ none does (after W21's step 2).
 Write down: whether the window and your Edge share a button, whether the button changed, and
 whether its title showed the count.
 
-One title bar (docs/install.md, "One title bar"): with skydeck installed as an app in the window's
-profile and `window.appId` set, close the window and run `skydeck window`. The window has one title
-bar, the page's: the window's buttons at its right end, the sessions shown, and a drag on its empty
-part moves the window. Write down how many title bars it has, and what Edge asked, if anything.
+### One title bar
+
+Only Edge on Windows can show this. The tests lay the page out in Chromium with the room Edge's own
+buttons take assumed (138 and 230 px); none of the steps below was seen in Edge with this version.
+At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
+
+1. Install skydeck as an app by docs/install.md, "One title bar", all nine steps, doing only what
+   they say. Expect: step 9 opens the app with the sessions shown. Write down every step that was
+   unclear or named something Edge calls otherwise, what Edge asked, and where the id was.
+2. Count the bars at the top. Expect: one, skydeck's, as high as the window's buttons, which stand at
+   its right end with nothing of skydeck under them. With two bars, click the arrow in Edge's bar and
+   write down that it was needed and what its tooltip says; then close the window, run
+   `skydeck window` and look whether one bar stayed.
+3. Drag the window by the empty part of the bar, then by the word `skydeck`, then by the counts.
+   Expect: each moves the window. A double click on the empty part maximizes it, another one puts it
+   back.
+4. Click each control: `Switch…` (then Esc), the gear (then Close), and, where they show, a status
+   button (its panel opens; click an action in it, then the button again), `Update available` (then
+   close the dialog, apply nothing), `Turn on notifications`. Expect: each does what it says on the
+   first click, and none moves the window.
+5. Open the switcher, then click the dimmed bar, at the place that moved the window in step 3. Expect:
+   the switcher closes and the window does not move. The same with Settings open: whatever a click
+   beside the dialog does in the plain window, and no move. Press Ctrl+Shift+H, `Take the tour`, and
+   click the dimmed bar: nothing happens and nothing moves; press `Next` and `Skip the tour` with the
+   mouse: both work.
+6. Make the window as narrow as Edge lets you, slowly. Expect: the counts and notices get short
+   first, then the keys in `Switch…` go, then the labels get short; the gear and a part of every
+   button stay left of the window's buttons; an empty part to drag by stays. Click the gear and a
+   status button there. Write down how much room Edge's buttons take: in the window's DevTools
+   console (when it can be opened), `innerWidth - document.querySelector('.titlebar').offsetWidth`.
+7. Rest the pointer on a shortened button, then on the shortened counts. Expect: the button's tooltip
+   has its whole text. The counts lie where the bar moves the window, and Windows may show no tooltip
+   there: write down whether it does.
+8. Look at the key bar at the bottom. Expect: `Ctrl+Tab previous` and `Ctrl+Shift+N new`, and no
+   `+ New` button. Press both chords: they work.
+9. Press F5. Expect: the same page again, still one bar, connected, the sessions shown.
+10. Run `skydeck window` with the app open. Expect: `a window is already open`, and no second window.
+11. Run `skydeck window --restart`. Expect: the same app window stays and says `skydeck's server
+    restarted; your sessions kept running`; no second window.
+12. Close the app and run `skydeck window`. Expect: the app opens again with one bar, and the command
+    says its address within a few seconds (it was not left waiting).
+13. Look at the taskbar with the app open. Expect: skydeck's icon, on a button apart from your own
+    Edge's. Write down whether it is the button the plain window had.
+14. Set `window.appId` back to `null`, close the window and run `skydeck window`. Expect: the plain
+    window with Edge's title bar above skydeck's, as before step 1, and nothing in the bar cut short
+    that was not before.
+15. Optional, for the case of a removed app: set `window.appId` to 32 times `a`, close the window,
+    run `skydeck window`. Write down what Edge opens and what the command says (expected when no
+    window connects: the line after 30 seconds, naming `window.appId`). Set the key back.
 
 ## W4. Claude Code in a window terminal (real claude)
 
