@@ -1789,7 +1789,7 @@ test('without tabs a signal aborted during the hand-off prints no line for the o
 
 const TMP_WAITING =
   'waiting for Linux to finish emptying /tmp (a session started now could not receive messages)';
-const TMP_GOING_ON = 'Linux is still emptying /tmp after 5 minutes; going on anyway';
+const TMP_GOING_ON = 'Linux is still emptying /tmp after 10 minutes; going on anyway';
 
 const TMP_CGROUP = '/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service';
 
@@ -1889,14 +1889,14 @@ test('no directory there, or a look that fails: no wait and no line about /tmp; 
   }
 });
 
-test('after 5 minutes of the clean-up restore says that it goes on, and does; a wall clock step changes nothing', async (t) => {
+test('after 10 minutes of the clean-up restore says that it goes on, and does; a wall clock step changes nothing', async (t) => {
   const { d, entries, sleeps } = fiveToRestore(t);
   cgroup(d, (index) => {
     if (index === 10) d.clock.setNs(d.clock.nowNs() + HOUR);
     return places(d).there;
   });
   const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
-  assert.equal(sleeps.length, 300);
+  assert.equal(sleeps.length, 600);
   assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] });
   assert.deepEqual(lines, [
     TMP_WAITING,

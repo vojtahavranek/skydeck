@@ -56,7 +56,7 @@ const START_CHECK_MS = 1000;
 const TMP_CLEANUP_CGROUP = '/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service';
 /** How long restore waits between two looks at it, and in all. */
 const TMP_CLEANUP_CHECK_MS = 1000;
-const TMP_CLEANUP_LIMIT_NS = 5n * NS_PER_MINUTE;
+const TMP_CLEANUP_LIMIT_NS = 10n * NS_PER_MINUTE;
 
 /** The latest earlier boot (design 7.8) and the time of its last event. */
 export interface EarlierBoot {
@@ -323,7 +323,7 @@ async function awaitTmpCleanup(run: Run): Promise<void> {
       said = true;
     }
     if (clock.monotonicNs() - sinceNs >= TMP_CLEANUP_LIMIT_NS) {
-      run.report('Linux is still emptying /tmp after 5 minutes; going on anyway');
+      run.report('Linux is still emptying /tmp after 10 minutes; going on anyway');
       return;
     }
     await clock.sleep(TMP_CLEANUP_CHECK_MS);

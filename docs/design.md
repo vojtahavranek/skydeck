@@ -1015,7 +1015,7 @@ restore looks whether that service still runs: systemd keeps its cgroup, the dir
 `/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service`, while the service has processes and
 removes it when they are gone (`systemctl` is not asked, because it answers an ordinary user over
 D-Bus, which starts only after this service has ended). While the directory is there, restore says
-so in one line and looks again once a second, for at most 5 minutes; then it says that it goes on
+so in one line and looks again once a second, for at most 10 minutes; then it says that it goes on
 anyway. When it is not there or cannot be looked at (no cgroup v2, an error), restore goes on at
 once and says nothing. With nothing selected it does not look.
 
