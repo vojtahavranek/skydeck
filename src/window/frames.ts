@@ -189,7 +189,7 @@ export interface KeeperMeta {
   shell?: string;
 }
 
-/** The meta of a watch (S2 7.11): a read-only tmux client on a session that runs elsewhere. */
+/** The meta of a watch (keeper version 5, S2 7.11): a read-only tmux client on a session that runs elsewhere. */
 export interface WatchMeta {
   kind: 'watch';
   /** The session it shows. */

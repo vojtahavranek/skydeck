@@ -547,6 +547,48 @@ describe("parseHello: keeper version 4, a session's shell (S2 7.10)", () => {
   }
 });
 
+describe('parseHello: a watch (S2 7.11)', () => {
+  const WATCH_META = {
+    kind: 'watch',
+    sessionId: S1,
+    target: 'dev:0.0',
+    openedNs: '1700000000000000001',
+    build: '0123456789abcdef',
+    dir: '/',
+  } as const;
+  const WATCH: ShellHello = { ...HELLO, keeper: '5', lock: null, meta: { ...WATCH_META } };
+
+  test("a watch's hello → ok, as one that holds no session's terminal; a field it does not know is ignored", () => {
+    const parsed = parseHello(json({ ...WATCH, meta: { ...WATCH_META, slot: 1 } }));
+    assert.deepEqual(parsed, { ok: true, value: WATCH });
+    assert.ok(parsed.ok && isShellHello(parsed.value));
+  });
+
+  const bad: [string, unknown, string][] = [
+    ['a lock', { ...WATCH, lock: '1700000000000000000:42' }, 'hello.lock: wrong value'],
+    ...(
+      [
+        ['sessionId', MARKER, 'wrong value'],
+        ['sessionId', undefined, 'missing'],
+        ['target', undefined, 'missing'],
+        ['target', 1, 'wrong type'],
+        ['openedNs', 'soon', 'wrong value'],
+        ['build', undefined, 'missing'],
+        ['dir', null, 'wrong type'],
+      ] as const
+    ).map(([field, value, kind]): [string, unknown, string] => [
+      `${field} ${String(value)}`,
+      { ...WATCH, meta: { ...WATCH_META, [field]: value } },
+      `hello.meta.${field}: ${kind}`,
+    ]),
+  ];
+  for (const [name, value, kind] of bad) {
+    test(`${name} → refused (${kind})`, () => {
+      assert.deepEqual(parseHello(json(value)), { ok: false, kind });
+    });
+  }
+});
+
 describe('parseStarted (T)', () => {
   const started = { pid: 4242, procStart: 51234567, atNs: '1700000001000000000' };
 

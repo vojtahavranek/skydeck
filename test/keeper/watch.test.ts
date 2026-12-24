@@ -25,7 +25,7 @@ describe('keeper: a watch', { concurrency: true }, () => {
     const meta = watchMeta(box);
     const k = await box.start({ shell: { meta: meta as unknown as ShellSpec['meta'] } });
 
-    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 4 0 shell\n'), true);
+    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 5 0 shell\n'), true);
     const { client, hello } = await k.claim();
     assert.equal(hello.lock, null);
     assert.deepEqual(hello.meta, meta);
@@ -41,6 +41,9 @@ describe('keeper: a watch', { concurrency: true }, () => {
   const cases: [string, (meta: WatchMeta) => Record<string, unknown>][] = [
     ['no sessionId', (meta) => ({ ...meta, sessionId: undefined })],
     ['a sessionId that is none', (meta) => ({ ...meta, sessionId: 'x' })],
+    ['openedNs a number', (meta) => ({ ...meta, openedNs: 1 })],
+    ['no build', (meta) => ({ ...meta, build: undefined })],
+    ['a dir that is null', (meta) => ({ ...meta, dir: null })],
     ['no target', (meta) => ({ ...meta, target: undefined })],
     ["a key outside its form (a shell's)", (meta) => ({ ...meta, of: 'a1b2c3d4e5f6' })],
   ];
@@ -60,6 +63,7 @@ describe('keeper: a watch', { concurrency: true }, () => {
 
   for (const [what, change] of [
     ['no file', (spec: ShellSpec) => ({ ...spec, file: undefined })],
+    ['a relative file', (spec: ShellSpec) => ({ ...spec, file: 'bin/tmux' })],
     ['a lock', (spec: ShellSpec) => ({ ...spec, lock: '1 2 3' })],
   ] as const) {
     test(`a watch spec with ${what} is refused (bad-spec, exit 2)`, async (t) => {

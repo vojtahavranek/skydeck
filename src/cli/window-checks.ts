@@ -939,7 +939,7 @@ async function checkKeepers(view: WindowView, report: Report): Promise<void> {
       const program =
         keeper === undefined
           ? ''
-          : `, keeper version ${keeper.version}${keeper.shell === true ? ", a session's shell" : ''}, its program ${keeper.started ? 'started' : 'not started yet'}`;
+          : `, keeper version ${keeper.version}${shellWord(keeper)}, its program ${keeper.started ? 'started' : 'not started yet'}`;
       const terminal = shown.get(id);
       const known =
         terminal === undefined
@@ -948,6 +948,12 @@ async function checkKeepers(view: WindowView, report: Report): Promise<void> {
       report('info', `keeper ${id}: running (pid ${line.pid}${program})${known}`);
     }
   }
+}
+
+/** What a line marked `shell` holds: a keeper of version 5 or later says it for a watch too (S2 7.11). */
+function shellWord(keeper: { version: string; shell?: true }): string {
+  if (keeper.shell !== true) return '';
+  return keeper.version === '4' ? ", a session's shell" : ", a session's shell or a watch";
 }
 
 // ---------------------------------------------------------------------------------------------

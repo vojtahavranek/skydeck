@@ -31,7 +31,7 @@ describe('registry: a keeper of the build before shells (version 3, A13)', () =>
     await until(() => prompts(m0) >= 1, 'the first prompt', 15_000);
     await first.registry.stopAll();
 
-    const second = box.registry(); // this build: it spawns version 4, and finds version 3
+    const second = box.registry(); // this build: it spawns the newest version, and finds version 3
     const found = await second.registry.rediscover();
     assert.deepEqual(
       found.map((term) => [term.id, term.state]),

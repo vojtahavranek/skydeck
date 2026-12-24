@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-KEEPER_VERSION = "4"
+KEEPER_VERSION = "5"
 PROTOCOL = 1
 # skydeck keeper: owns one terminal's pty and program (design-step-2 7.1, 7.8, 8.1; plan task 9).
 #
 # The server starts it as `python3 -I <runtimeDir>/keeper-<build>.py`, detached, with its spec on
 # stdin (one JSON object, plan contract 2.3). It makes itself non-dumpable, listens on the spec's
 # socket (mode 600) and writes terms/<id>.pid ("<pid> <process start> <boot id> <version> 0|1", and
-# " shell" after it for a session's shell, version 4).
+# " shell" after it for a session's shell, version 4, and for a watch, version 5).
 # Only G from the connection that claimed it (C), before the spec's startBy, starts the program in
 # a new pty; N, or the deadline, ends the terminal as not started. It keeps every chunk the program
 # writes and every resize as a numbered record, the snapshot a server parked, and the records since;
@@ -15,9 +15,9 @@ PROTOCOL = 1
 # terminal, a session's shell (S2 7.10): its meta is of kind "shell" and names the session terminal
 # it was opened under ("of"), and its spec alone carries "file", the program to run with the spec's
 # argv (so that argv[0] can be "-<name>", a login shell); a session's meta may name its shell
-# ("shell"). A third kind, a watch of a session in tmux (S2 7.11), runs its "file" as a shell does:
-# its meta is of kind "watch" and names the session and the tmux target it shows. It writes only its
-# own errors to stderr, one line each,
+# ("shell"). Version 5 holds a third kind, a watch of a session in tmux (S2 7.11), which runs its
+# "file" as a shell does: its meta is of kind "watch" and names the session and the tmux target it
+# shows. It writes only its own errors to stderr, one line each,
 # "keeper <id>: <kind>": never output, input, or a message that could quote them (S2 2).
 #
 # Standard library only, nothing newer than python3 3.9. For tests only (plan A31):
