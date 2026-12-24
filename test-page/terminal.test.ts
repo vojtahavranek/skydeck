@@ -406,6 +406,54 @@ async function clickAt(page: Page, at: { x: number; y: number }, ctrl: boolean):
   if (ctrl) await page.keyboard.up('Control');
 }
 
+/** Rests the pointer at `at`, coming from elsewhere: xterm.js finds a link on a move. */
+async function pointAt(page: Page, at: { x: number; y: number }): Promise<void> {
+  await page.mouse.move(at.x + 3, at.y);
+  await page.mouse.move(at.x, at.y);
+  await sleep(200);
+}
+
+/** Turns the program's mouse reporting on in `mode` (1000, 1002 or 1003), and waits for it. */
+async function mouseOn(page: Page, mode: string): Promise<void> {
+  await page.keyboard.press('Enter'); // ends a line that holds reports the stand-in echoed
+  await typeLine(page, `/mouse ${mode}`);
+  await page.waitForSelector('#terminal .tv-term:not([hidden]) .xterm.enable-mouse-events', {
+    state: 'attached',
+    timeout: PAGE_WAIT_MS,
+  });
+}
+
+/**
+ * The button reports (SGR) the program of S1 got while `act` ran, in order: `<code> down` or
+ * `<code> up`, a drag's as `down` with 32 more in its code; mode 1003's moves without a button are
+ * left out. An Alt+right click at `end` closes the list: input arrives in order, so once it is
+ * there nothing of `act` is still on its way.
+ */
+async function reportsDuring(
+  page: Page,
+  d: ServerSandbox,
+  end: { x: number; y: number },
+  act: () => Promise<void>,
+): Promise<string[]> {
+  const before = inputOf(d.record, S1).length;
+  const reports = (): string[] => {
+    const input = Buffer.from(inputOf(d.record, S1).slice(before), 'hex').toString('latin1');
+    return [...input.matchAll(/\x1b\[<(\d+);\d+;\d+([Mm])/g)]
+      .filter(([, code]) => (Number(code) & 35) !== 35)
+      .map(([, code, final]) => `${code} ${final === 'M' ? 'down' : 'up'}`);
+  };
+  await act();
+  await page.mouse.move(end.x, end.y);
+  await page.keyboard.down('Alt');
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.up({ button: 'right' });
+  await page.keyboard.up('Alt');
+  await until(() => reports().at(-1) === '10 up', 'the closing click reported');
+  const all = reports();
+  assert.deepEqual(all.slice(-2), ['10 down', '10 up'], 'the closing click');
+  return all.slice(0, -2);
+}
+
 /** Waits until the server's Edge stub was run with `url` (S2 9.6: `open-link`). */
 async function untilOpened(d: ServerSandbox, url: string): Promise<void> {
   await until(() => d.edgeCalls().some((args) => args.includes(url)), `${url} opened`);
@@ -1013,6 +1061,179 @@ test('the terminal view', async (t) => {
       assert.equal(await noticeText(page, 'link'), '', 'the bar is gone');
       await until(inTerminal, 'the keyboard back in the terminal after Enter');
       assert.equal(await zone(page), 'Focus: terminal');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    'links: under the program’s mouse reporting (modes 1000, 1002, 1003) a Ctrl+click on a link opens it once and nothing of it is reported; every other click is reported whole',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      // The stand-in echoes the reports as text: room for it, so that no link scrolls away.
+      await page.setViewportSize({ width: 1280, height: 1800 });
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/lines 6'); // the link's bar covers the first row
+      await untilScreen(page, /^line 6$/m);
+      for (const mode of ['1000', '1002', '1003']) {
+        const plain = `https://example.com/plain-${mode}`;
+        const same = `https://example.com/same-${mode}`;
+        const other = `https://example.com/other-${mode}`;
+        const label = `label-${mode}`;
+        await mouseOn(page, mode);
+        await typeLine(page, `/red off-${mode} ${plain}`);
+        await typeLine(page, `/link ${same} ${same}`);
+        await typeLine(page, `/link ${other} ${label}`);
+        await untilScreen(page, new RegExp(`^${label}$`, 'm'));
+        const off = await whereIs(page, `off-${mode}`);
+        const link = await whereIs(page, plain);
+        const calls = d.edgeCalls().length;
+        const from = inputOf(d.record, S1).length;
+        const opened = (): string[] =>
+          d
+            .edgeCalls()
+            .slice(calls)
+            .map((args) => args.at(-1) ?? '');
+        /** What the program is told of the buttons while `act` runs. */
+        const told = (act: () => Promise<void>): Promise<string[]> =>
+          reportsDuring(page, d, off, act);
+
+        assert.deepEqual(await told(() => clickAt(page, link, true)), [], `${mode}: an address`);
+        await untilOpened(d, plain);
+        assert.deepEqual(
+          await told(async () => clickAt(page, await whereIs(page, same), true)),
+          [],
+          `${mode}: an OSC 8 link`,
+        );
+        await untilOpened(d, same);
+
+        const labelled = await whereIs(page, label);
+        assert.deepEqual(
+          await told(() => clickAt(page, labelled, true)),
+          [],
+          `${mode}: the click that shows the target`,
+        );
+        await until(async () => (await noticeText(page, 'link')) === linkBar(other), 'the bar');
+        assert.deepEqual(opened(), [plain, same], `${mode}: not opened before its target is shown`);
+        assert.deepEqual(
+          await told(() => clickAt(page, labelled, true)),
+          [],
+          `${mode}: the click that opens it`,
+        );
+        await untilOpened(d, other);
+
+        assert.deepEqual(
+          await told(async () => {
+            await pointAt(page, link);
+            await page.keyboard.down('Control');
+            await page.mouse.down();
+            await page.mouse.move(off.x, off.y, { steps: 4 });
+            await page.mouse.up();
+            await page.keyboard.up('Control');
+          }),
+          [],
+          `${mode}: a press on a link dragged off it`,
+        );
+
+        // Button codes: 0 left, 1 middle, 2 right; Ctrl adds 16, a drag 32.
+        const dragged = await told(async () => {
+          await pointAt(page, off);
+          await page.mouse.down();
+          await page.mouse.move(link.x, link.y, { steps: 4 });
+          await page.mouse.up();
+        });
+        // The mode is the one asked for: 1002 and 1003 report a drag, 1003 a move without a button.
+        assert.deepEqual(
+          [...new Set(dragged)],
+          mode === '1000' ? ['0 down', '0 up'] : ['0 down', '32 down', '0 up'],
+          `${mode}: a plain drag`,
+        );
+        assert.equal(
+          inputOf(d.record, S1).slice(from).includes(hexOf('\x1b[<35;')),
+          mode === '1003',
+          `${mode}: moves`,
+        );
+        assert.deepEqual(
+          await told(() => clickAt(page, link, false)),
+          ['0 down', '0 up'],
+          `${mode}: a plain click on a link`,
+        );
+        assert.deepEqual(
+          await told(() => clickAt(page, off, true)),
+          ['16 down', '16 up'],
+          `${mode}: a Ctrl+click off a link`,
+        );
+        assert.deepEqual(opened(), [plain, same, other], `${mode}: each link opened once`);
+        assert.deepEqual(
+          await told(async () => {
+            await pointAt(page, link);
+            await page.keyboard.down('Control');
+            await page.mouse.down({ button: 'right' });
+            await page.mouse.up({ button: 'right' });
+            await page.keyboard.up('Control');
+          }),
+          ['18 down', '18 up'],
+          `${mode}: a Ctrl+right click on a link`,
+        );
+
+        const held = await told(async () => {
+          await pointAt(page, link);
+          await page.mouse.down({ button: 'middle' });
+          await page.keyboard.down('Control');
+          await page.mouse.down();
+          await page.mouse.up();
+          await page.keyboard.up('Control');
+          await page.mouse.up({ button: 'middle' });
+        });
+        assert.deepEqual(
+          held.filter((report) => report.startsWith('16 ')),
+          ['16 down', '16 up'],
+          `${mode}: a Ctrl+click on a link while the middle button is down: ${held.join(', ')}`,
+        );
+      }
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    'links: a Ctrl+drag from a link selects while the program has no mouse reporting, a Shift+Ctrl+drag while it has; a Ctrl+click on a link gives the terminal the keyboard',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      await typeLine(page, '/red see https://example.com/drag');
+      await untilScreen(page, /^see https:\/\/example\.com\/drag$/m);
+      const link = await whereIs(page, 'https://example.com/drag');
+      const selected = (): Promise<boolean> =>
+        page.evaluate(
+          () =>
+            document.querySelector('#terminal .tv-term:not([hidden]) .xterm-selection > div') !==
+            null,
+        );
+      const dragWith = async (keys: string[]): Promise<void> => {
+        await pointAt(page, link);
+        for (const key of keys) await page.keyboard.down(key);
+        await page.mouse.down();
+        await page.mouse.move(link.x + 50, link.y, { steps: 5 });
+        await page.mouse.up();
+        for (const key of keys) await page.keyboard.up(key);
+      };
+      await dragWith(['Control']);
+      await until(selected, 'selected without mouse reporting');
+      await mouseOn(page, '1000'); // typing clears the selection
+      await until(async () => !(await selected()), 'the selection gone');
+      await dragWith(['Control', 'Shift']);
+      await until(selected, 'selected with Shift under mouse reporting');
+
+      await toZone(page, 'list');
+      await clickAt(page, link, true);
+      await untilOpened(d, 'https://example.com/drag');
+      await showsText(page, '#focus-zone', /^Focus: terminal$/);
+      assert.equal(await active(page), 'in #terminal');
       assert.deepEqual(l.problems, [], 'the page reports no problem');
     },
   );

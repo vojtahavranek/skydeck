@@ -552,7 +552,7 @@ for the sessions started after the change) and `Ticket address` (`ticketUrl`; sa
 when you leave the field, if you changed it; Esc closes Settings without saving it) — and **The
 window** — `Keep WSL running` (`window.keepAlive`; it counts `after a restart`,
 `skydeck window --restart`), `Typed commands start sessions in` (`terminal`), `Copy on select` (`window.copyOnSelect`, "Keys" in "Using
-the window"), `Shell startup file hint` (`window.envHint`, "When a shell startup file changed"
+the window"), `One-line header` (`window.oneLineHeader`), `Shell startup file hint` (`window.envHint`, "When a shell startup file changed"
 below) and `Tell sessions about skydeck doctor` (`window.sessionHint`) — and **Updates** —
 `Check for updates` (`window.updateCheck`: `Off`, `Every 15
 minutes`, `Every hour`, `Every day`), with the last check and `Check now` under it ("The window says when there
@@ -560,7 +560,7 @@ is one", in "Updating"). A value the file's rules refuse is refused beside it in
 (`"ticketUrl" must be null or an http or https address with {key} once, after its host`), and the
 file stays as it was.
 
-Every other key is under **Advanced (14 more settings)**, closed until you open it: there each key
+Every other key is under **Advanced (15 more settings)**, closed until you open it: there each key
 shows its value, its default and whether the file sets it. The keys marked `change` below are
 changed there (those marked `change, first` in the first part instead, as above), one at a time:
 `Save` (or Enter in its field), or `Default` to remove the key from the file. A key marked `shown`
@@ -597,6 +597,7 @@ file as it is.
 | `ticketUrl` | `null` | change, first | at once | A ticket's address with `{key}` where the ticket key goes, for Jira `"https://example.atlassian.net/browse/{key}"`. The group chip of the window's header then opens the session's ticket, and `skydeck show` prints its address as a `ticket:` line (while the session has no ticket of its own); a bare key then also sets a session's ticket ("The ticket link", "The ticket of a session"). `null`: no link. What it accepts, and its line when it is refused: "The ticket link", in "The window (step 2)". |
 | `ticketStatus` | `[]` | shown | after the window restarts | The programs that read a ticket's status, for the trackers `gh` does not know (a GitHub issue's status needs only `gh`): a list of at most 8 rules `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` starts a ticket's address takes it. The program is run without a shell, with `{url}` and `{key}` filled into its arguments, and prints the status on one line and its category on the next. The rule, the answer and a complete example: "A ticket's status", in "The window (step 2)". `[]`: only GitHub issues have a status. A program never gets a secret from here: it reads its own from a file you keep. |
 | `ticketRefreshMinutes` | `10` | change | at once | The least time between two automatic reads of a ticket's status, in whole minutes from 1 to 1440, counted from the last attempt; a status that is `done` or `closed` is read again after 12 hours instead. The window's server reads both ticket keys when it starts: `skydeck window --restart` after a change by hand (a change of this one in Settings applies at once). |
+| `buttons` | `[]` | shown | after the window restarts | The title bar's status buttons: a list of at most 4, each with its own name, `{ "name": "…", "command": ["<program>", …], "every": <seconds> }` (`every` 5 to 3600, 30 unless set). The window runs `<command> status` every `every` seconds and draws the label and colour of the JSON line it prints; a click shows its lines and actions, and an action runs `<command> action <id>` (docs/design-step-2.md 12.1). A program that leaves something running (a tunnel) must redirect its output (`>/dev/null 2>&1`), else the button stays busy until the time limit: 10 seconds for `status`, 180 for an action. |
 | `window` | see the window's section | — | — | The window's keys `window.port`, `window.edge`, `window.profileDir` and `window.keepAlive`: "The window (step 2)", "The `window` keys". |
 
 The numbers must be positive integers. An example that uses WezTerm tabs and a lower-case ticket key:
@@ -963,6 +964,7 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.links` | `"default"` | change, first | at once | Where the links the window opens go — a Ctrl+click on an address in a terminal, a pull request in the list or the header, the ticket chip. `"default"`: your Windows default browser, where you are logged in (skydeck runs `rundll32.exe url.dll,FileProtocolHandler <address>`). `"edge"`: your own Edge profile (`window.edge`). Anything else: `<file>: "window.links" must be "default" or "edge"`. When `rundll32.exe` cannot be started from WSL at all (the file is missing, interop is off), the key bar says `the link could not be opened: the default browser could not be started (window.links "edge" opens links in Edge)`; when Windows stops it afterwards (privilege management), nothing opens and nothing is said: then set `"edge"`. With `"default"` each link is one start of `rundll32.exe url.dll,FileProtocolHandler`, which a managed PC's security monitoring may record; with `"edge"` skydeck starts Edge itself and does not use that program. |
 | `window.updateCheck` | `"hourly"` | change, first | at once | How often the window's server looks for a newer skydeck by itself, with a `git fetch` of skydeck's own checkout; the title bar says `Update available` while one is known ("Updating" below), and nothing is applied without a click. `"hourly"`: when it starts, then an hour after its last check; `"15min"`: every 15 minutes; `"daily"`: once a day (each also an hour after a check that failed, 15 minutes with `"15min"`). `"off"`: it does not look by itself; Check now in Settings still does. A file that says `"daily"` or `"off"` keeps it. Anything else: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
 | `window.copyOnSelect` | `true` | change, first | at once | `true`: a selection you make with the mouse in the window's terminal is copied to the clipboard as you let go of the button, the same text Ctrl+Shift+C copies ("Keys" in "Using the window"); every open window uses the new value from its next selection. `false`: only Ctrl+Shift+C copies. `true` or `false` without quotes; anything else: `<file>: "window.copyOnSelect" must be true or false`. |
+| `window.oneLineHeader` | `false` | change, first | at once | `true`: the session's header is one line: the times, where the title comes from, the start flags and the hints of an empty note and of no pull request are left out. In a narrower window parts leave the line whole: the directory first, then the note, the short id, the open pull requests, `Restart`, `Unread`, `Park` and `Shell`; under about 1,120 px of window, with the list 400 px wide, the header has its four lines. `false`: four lines. `true` or `false` without quotes; anything else: `<file>: "window.oneLineHeader" must be true or false`. |
 | `window.webAddresses` | `"links"` | change, first | at the next session started in the window; a running session keeps its way | How Claude Code shows a web address in the window's terminals. `"links"`: skydeck starts Claude Code with `FORCE_HYPERLINK=1`, so an address is drawn in blue as a link (Ctrl+click opens it) and a link with its own text shows that text alone; after a reattach such a link keeps its text, not its address. `"text"`: skydeck leaves `FORCE_HYPERLINK` alone, and addresses are plain text, as in a terminal Claude Code does not know. Also the way out when a command Claude Code runs writes its links with their address hidden (some Node tools follow `FORCE_HYPERLINK` even into a pipe). A `FORCE_HYPERLINK` you set yourself, in the environment you start the window from, wins either way. `"links"` or `"text"`; anything else: `<file>: "window.webAddresses" must be "links" or "text"`. |
 | `window.envHint` | `"on"` | change, first | at once | `"on"`: the window shows a bar when a startup file of your login shell changed after the window's server took its environment, and says how to apply the change ("When a shell startup file changed" above). `"off"`: no bar, and the window does not look. `skydeck doctor`'s line does not follow it. `"on"` or `"off"`; anything else: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | change, first | at the next session or shell started in the window; a running one keeps what it got | `"on"`: a session that starts in a terminal of the window (a first start, a resume, after `/clear`, after a compaction) is told, in one line of context, that its environment is a copy taken when the window's server started and that `skydeck doctor` says why a command fails only there. skydeck starts the window's programs and shells with `SKYDECK_WINDOW=1` for it. `"off"`: they get `SKYDECK_WINDOW=quiet`, and a session is told nothing. A session in any other terminal is never told. It needs the hook entry `skydeck install` writes now. `"on"` or `"off"`; anything else: `<file>: "window.sessionHint" must be "on" or "off"`. |
@@ -1221,10 +1223,10 @@ header:
 | Edit | In the list | In the header |
 |---|---|---|
 | the label | `l` or F2 | a click on the title |
-| the group | `g` | ✎ beside the group chip, or `+ group` while there is none |
+| the group | `g` | ✎ beside the group chip, or `+G` while there is none |
 | the note | `n` | `Note`, or a click on the note's line |
-| the ticket | `t` | `Ticket` (`+ ticket` while none is set), beside `Pull requests` |
-| the pull requests | `p` | `Pull requests` (`+ PR` while none is attached) |
+| the ticket | `t` | `Ticket` (`+ ticket` while none is set), beside `PRs` |
+| the pull requests | `p` | `PRs` (`+ PR` while none is attached) |
 | done, undone | `d` | `Done` (`Undone` for a session marked done) |
 | park, unpark | `k` | `Park` (`Unpark` for a parked session) |
 | unread, read ("Which sessions need you") | `e` | `Unread` (`Read` for a session marked unread, finished or ended) |
@@ -1237,11 +1239,13 @@ its button in the header — the N of `Note`, the d of `Undone`, the k of `Park`
 letters also need the list to show the selected session: while a filter hides it, its keys say
 `no session selected` and its header shows no underline (`Carry over` keeps its C).
 
-**The header** has four lines, the same height for every session and every window width; each
-is one line, cut with an ellipsis when it is long:
+**The header** has four lines, the same height for every session and every window width (one line
+in a window wide enough for it with `One-line header` on, `window.oneLineHeader` above); each is one
+line, cut with an ellipsis when it is long:
 
-1. the title, the group chip with its ✎ (or `+ group`), the state, `Note`, `Restart` (only for a
-   session running in a terminal of the window that is not marked done; see below), `Done`,
+1. the state's dot (the list's; point at it for its words), the title, the group chip with its ✎
+   (or `+G`), `Note`, `Restart` (only for a session running in a terminal of the window that
+   is not marked done; see below), `Done`,
    `Park` and `Unread` (or `Read`). In a narrow right side the buttons give way rather than being
    cut: with the list 400 px wide, a window up to about 878 px wide shows no `Restart`, one up to
    about 810 px no `Unread` or `Read`, and one up to about 718 px no `Park` or `Unpark`; `r`, `e`,
@@ -1265,7 +1269,7 @@ is one line, cut with an ellipsis when it is long:
    that status alone, in its colour, the group chip naming the ticket —; then the pull
    requests: the window's chip (below), the open ones side by side as far as they fit
    (`acme/web #7 · failing`; a click opens one in your default browser), and at the right end
-   `+ ticket` (`Ticket` while one is set) and `Pull requests`; while none is attached, `no pull
+   `+ ticket` (`Ticket` while one is set) and `PRs`; while none is attached, `no pull
    request` and `+ PR`. When the line is short of room the pull requests give way before the
    ticket;
 4. the note's first line, with ` …` after it when there is more, or `no note`.
@@ -1434,7 +1438,7 @@ start). `r` on any other session says in a toast why it cannot be restarted
 (not running in this window, marked done, a terminal skydeck cannot end). There is no `skydeck
 restart` command: in a terminal of your own, end `claude` and run `skydeck resume`.
 
-**The pull-request dialog** (`p` in the list, `Pull requests` or `+ PR`) lists every attached pull
+**The pull-request dialog** (`p` in the list, `PRs` or `+ PR`) lists every attached pull
 request on a line of its own: `acme/web #7 · approved, green · checked 4m ago` (or `checks failing`,
 `changes requested`, `checks pending`, `review required`, `unresolved comments`, `draft`, `blocked`,
 `checks passing`, `open`; `not fetched` until it is first read). They say what GitHub waits for

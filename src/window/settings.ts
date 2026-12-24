@@ -196,6 +196,15 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     ...TEXT,
     applies: 'restart',
   },
+  buttons: {
+    group: 'The window',
+    meaning:
+      'The title bar’s status buttons: a name, the program that says the state and runs the actions, and how often.',
+    kind: 'show',
+    names: 'program',
+    ...TEXT,
+    applies: 'restart',
+  },
   // Each round of the reads of a status reads it.
   ticketRefreshMinutes: {
     group: 'Tickets',
@@ -276,6 +285,18 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     group: 'The window',
     meaning:
       'true: a selection made with the mouse in the window’s terminal is copied to the clipboard at once, as Ctrl+Shift+C copies it; false: only Ctrl+Shift+C copies.',
+    kind: 'change',
+    names: null,
+    control: 'switch',
+    choices: [],
+    nullable: false,
+    applies: 'now',
+  },
+  // The page reads it from each list, as copyOnSelect.
+  'window.oneLineHeader': {
+    group: 'The window',
+    meaning:
+      'true: the session’s header is one line (times, flags and empty hints left out); false: four lines.',
     kind: 'change',
     names: null,
     control: 'switch',

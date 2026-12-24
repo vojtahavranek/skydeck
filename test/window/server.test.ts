@@ -222,6 +222,20 @@ describe('starting (S2 5.2)', () => {
     assert.equal(existsSync(d.files.serverSock), false);
   });
 
+  test('a start that fails after the status buttons are made runs none of their programs', async (t) => {
+    const d = serverSandbox(t, {
+      config: { buttons: [{ name: 'B', command: ['/bin/sh', '-c', ': > ran'], every: 5 }] },
+    });
+    const holder = await d.platform.net.listenHttp(
+      { host: '127.0.0.1', port: 0 },
+      { request: (_req, res) => res.end() },
+    );
+    t.after(() => holder.close());
+    await assert.rejects(d.start({ port: holder.port }), isServeExit(10));
+    await sleep(1000);
+    assert.equal(existsSync(join(d.s.home, 'ran')), false, 'the button program was never run');
+  });
+
   test('a runtime directory of mode 0o755 → ServeExit 12 with the reason, the lock released', async (t) => {
     const d = serverSandbox(t);
     chmodSync(d.box.runtimeDir, 0o755);

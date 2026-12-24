@@ -1045,14 +1045,14 @@ Setup:
   moves to the next row, which may be a real session: click `Undo` in the toast before the next
   key.
 - Each check starts from a throwaway session with no label, group, note or pull request of yours
-  (the header shows `+ group`, `no pull request` and `no note`), sets what it needs, and clears it
+  (the header shows `+G`, `no pull request` and `no note`), sets what it needs, and clears it
   again at its end, so that the checks can run in any order.
 
 ## W27. The group chip opens your ticket
 
 Setup: one of your ticket keys (`ABC-123` below: with the default `groupPattern` capital letters
 and digits, a hyphen and a number) and your ticket system's address for a ticket, with `{key}`
-where the key goes. The throwaway session has no group of its own: its header shows `+ group`.
+where the key goes. The throwaway session has no group of its own: its header shows `+G`.
 
 **Your configuration comes first.** The paths below are the default ones: with `XDG_CONFIG_HOME`
 set, the file is under that folder (install.md, "Places"); with `SKYDECK_HOME` set, it is
@@ -1148,7 +1148,7 @@ skydeck window --restart
    key bar says `Focus: list` (a click on a running row gives the keyboard to its terminal, and
    these keys would reach Claude Code), then `l`; once the dialog is open (the cursor in its
    field), Backspace (the field holds the label, selected) and Enter. Expected: the title is the
-   one it had before step 1, the header shows `+ group`, and `skydeck show <short id>` prints
+   one it had before step 1, the header shows `+G`, and `skydeck show <short id>` prints
    `label:     -`.
 
 Write down: where the ticket opened, and whether you were logged in there; whether the chip was a
@@ -1168,13 +1168,13 @@ select the throwaway session: the header's third line says `no pull request` and
    seconds the line shows its state read now, through your `gh` (`… · checks pending · checked
    2s ago`, `… · approved, green · checked 2s ago`, …). Its tooltip is the pull request's title.
 2. Esc. Expected: the header's third line shows the chip (`PR · pending`, …), the item
-   `<owner>/<repo> #<n> · pending` (the same state) and `Pull requests`; the session's row in the
+   `<owner>/<repo> #<n> · pending` (the same state) and `PRs`; the session's row in the
    list has the same chip.
 3. In W: `skydeck show <short id>`. Expected: a `pr:` line with the same state, in the command
    line's words (`checks-pending`, `approved-green`, …).
 4. Click the item on the header's third line. Expected: the pull request opens where links open
    (W12: your default browser, or your own Edge with `window.links` `"edge"`).
-5. `Pull requests`, then `↻`. Expected: within seconds the line's `checked … ago` starts again
+5. `PRs`, then `↻`. Expected: within seconds the line's `checked … ago` starts again
    from a few seconds.
 6. Open the pull request's page on GitHub and read what it says above the merge button (checks
    failing, changes requested, approvals still required, checks pending, conversations to resolve,
@@ -1242,7 +1242,7 @@ instead of opening its dialog; type nothing then, and press the key again.
    key bar saying `Focus: list` (Ctrl+Shift+L until it does), each key only once its dialog is
    open: `l`, Backspace (the field holds the label, selected), Enter; `g`, Backspace, Enter; `n`,
    Ctrl+A, Backspace, Ctrl+Enter. Expected:
-   the header shows the title it had before step 1, `+ group` and `no note`; `skydeck show <short
+   the header shows the title it had before step 1, `+G` and `no note`; `skydeck show <short
    id>` in W prints `label:     -` and `group:     -`, and no `note:`.
 
 Write down, per layout: every key that did something else than described here, or nothing; in
@@ -2387,7 +2387,7 @@ open, with the throwaway session in it. Click the throwaway session's row in the
 the header's short id: it must be the throwaway session's (`skydeck ls` in W prints the short ids
 as the last column); write it down. **Before every key and every click below, look at it again.**
 The header's third line starts with `no pull request` (or the pull requests' chip) and ends in
-`+ ticket` and `+ PR` (`Pull requests` when the session has one); when it starts with a ticket's chip instead (an earlier run left one), go on:
+`+ ticket` and `+ PR` (`PRs` when the session has one); when it starts with a ticket's chip instead (an earlier run left one), go on:
 step 6 removes it. **Type text only into an open dialog**: after `t` or a click on `+ ticket` /
 `Ticket`, look that a dialog is there whose heading reads `Ticket — <the throwaway session's
 title>` and whose field has the keyboard (the cursor blinks in it); when the key bar says `the
@@ -2404,7 +2404,7 @@ to the throwaway session's prompt.
    or `a link, or a key like ABC-123` when your `config.json` sets `ticketUrl`: write down which.
    Only while that dialog shows, type `https://example.com/browse/TRY-1` and press Enter.
    Expected: the dialog closes; the header's third line starts with `TRY-1 ↗` (underlined, in the
-   links' colour), the rest of the line as before, and the button before `+ PR` (`Pull requests`)
+   links' colour), the rest of the line as before, and the button before `+ PR` (`PRs`)
    reads `Ticket`.
    Point at `TRY-1 ↗`: its tooltip is `https://example.com/browse/TRY-1`.
 2. **Open it.** Click `TRY-1 ↗`. Expected: your default browser (or Edge, with `window.links`
@@ -2819,7 +2819,7 @@ screen had no Advanced, and step 2's click on it is left out); the window open.
    ~/config.json.skydeck-backup.before-w41`.
 2. **Open it.** Click the gear at the right end of the title bar. Expected: a dialog over the page,
    `Settings`, its short screen (Appearance, Links, The window; W44 checks it) and at its end
-   `Advanced (14 more settings)`; the keyboard is on `Mode`. Click `Advanced (14 more settings)`.
+   `Advanced (15 more settings)`; the keyboard is on `Mode`. Click `Advanced (15 more settings)`.
    Expected: under it `The file: <your config.json>` and where its copy is kept (and, when step 1
    found no `config.json`, `The file does not exist yet: a change creates it.`); under `Pull
    requests` the line `prRefreshMinutes`, its field holding your value (or `5`), `default 5 · set
@@ -3041,9 +3041,9 @@ installation (steps 7–9).
 
 The check of the short settings screen and the title bar's gear (follow-up F39; design-step-2.md
 12.1, 12.13; [install.md](install.md), "config.json", its paragraph "In the window: Settings", and
-"Colours"): W44, in your window, on your own `config.json`. It changes one harmless setting, `Open
-links in` (`window.links`: where the links the window opens go), and puts it back, and picks the
-theme's Mode and puts it back; a ticket address is only tried with a value the file's rules
+"Colours"): W44, in your window, on your own `config.json`. It changes two harmless settings, `Open
+links in` (`window.links`: where the links the window opens go) and `One-line header`
+(`window.oneLineHeader`), and puts them back, and picks the theme's Mode and puts it back; a ticket address is only tried with a value the file's rules
 refuse, so it changes nothing. `Keep WSL running` is not touched: a change of it counts at the
 window's next restart. The file, and the window's copy of it, are copied aside first when there
 are any, as in W41. Commands are typed in W, a WSL terminal of your own (never a `!` command inside
@@ -3068,9 +3068,10 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    replies`, a choice of `As links` and `As plain text` with the hint `In sessions started after a
    change.`, `Ticket address` and its hint about `{key}`), `The window` (`Keep WSL running`, a
    switch with `after a restart` beside it; `Typed commands start sessions in` and its hint; from issue #184 `Copy on select`,
-   a switch, and its hint `In a session’s terminal; Ctrl+Shift+C copies either way.`),
+   a switch, and its hint `In a session’s terminal; Ctrl+Shift+C copies either way.`; `One-line header`,
+   a switch, and its hint `The session’s header in one line.`),
    `Updates` (follow-up F38: the choice `Check for updates`, the line of the last check
-   and `Check now`; W43 tries them), and at the end `Advanced (14 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
+   and `Check now`; W43 tries them), and at the end `Advanced (15 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
    is on `Mode`. Write down what Mode and Colour theme show.
 4. **The theme.** Choose the other of `Light` and `Dark` in Mode (from `Auto`, `Dark`). Expected:
    the whole window behind the dialog changes at once, the terminal too. Choose another `Colour
@@ -3089,15 +3090,22 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    in W, `grep -n ticketUrl ~/.config/skydeck/config.json` prints what it printed before (or
    nothing). Press Ctrl+A, type back what you wrote down and click on `Mode`: `Saved.` or nothing
    beside the field (when the text is what the file holds, nothing is sent).
-7. **Advanced, by keyboard.** Press Tab until `Advanced (14 more settings)` has the keyboard (a
+7. **Advanced, by keyboard.** Press Tab until `Advanced (15 more settings)` has the keyboard (a
    ring around it), then Enter: it opens, `The file: <your config.json>` at its top, then the
    settings of W41. Space closes it again. Press Esc: the dialog closes and the key bar says
    `Focus: terminal`. Open Settings with the gear once more: Advanced is closed. Press Esc.
-8. **The end.** The window's copy: as W41's step 6, with `w44` for `w41`. The file: when step 1
+8. **The header in one line.** With a session shown that has a note, a ticket and a pull request,
+   write down whether `One-line header` is on, turn it on and press Esc. Expected: the header is one
+   row at once and the terminal has more lines; no button and no word in the row is cut by the right
+   edge, and the title can be read. Make the window narrower, slowly: the directory leaves the row
+   first, then the note, the short id and the open pull requests, then buttons from `Restart` on;
+   then, at about 1,120 px with the list 400 px wide, the four lines are back. Make it wide again:
+   one row. Put the switch back as you wrote it down.
+9. **The end.** The window's copy: as W41's step 6, with `w44` for `w41`. The file: when step 1
    found no `config.json`, `rm ~/.config/skydeck/config.json` (step 5 made it, holding only
-   `window.links`); else, when you changed nothing else in it since step 1, `cp -p
-   ~/config.json.before-w44 ~/.config/skydeck/config.json` (it was only `window.links`, and the
-   value written back is the one the window uses: nothing needs a restart), then
+   `window.links` and `window.oneLineHeader`); else, when you changed nothing else in it since step 1, `cp -p
+   ~/config.json.before-w44 ~/.config/skydeck/config.json` (it was only those two, and the
+   values written back are the ones the window uses: nothing needs a restart), then
    `rm ~/config.json.before-w44`.
 
 Write down: for each step whether it went as expected, and the words where they differ; whether

@@ -53,6 +53,7 @@ import type { Terminal } from '../terminals/types.ts';
 import { sanitize } from '../text/sanitize.ts';
 import { failureKind } from './auth.ts';
 import { isBusy } from './busy.ts';
+import type { Buttons } from './buttons.ts';
 import type { CarryOver } from './carry-over.ts';
 import { createEndings, RESTARTING } from './end-session.ts';
 import { splitFlags } from './flags.ts';
@@ -138,6 +139,9 @@ export interface ActionDeps {
   /** S2 7.11: `act watch` and `unwatch` (watches.ts, one per server). Absent: both answer
    *  "skydeck cannot do that action". */
   watches?: Pick<Watches, 'open' | 'stop'>;
+  /** The title bar's status buttons (buttons.ts, one per server). Absent: `buttons` answers an
+   *  empty list and `button-action` that skydeck cannot do that action. */
+  buttons?: Buttons;
 }
 
 /** A result without its `t` and `id`, which `act` adds. */
@@ -656,6 +660,13 @@ export function createActions(deps: ActionDeps): ActionHandler {
         if (!outcome.ok) return refusal(outcome.error);
         return outcome.changed ? wrote(action.kind) : DONE;
       }
+      case 'buttons':
+        return { ...DONE, buttons: deps.buttons?.views() ?? [] };
+      case 'button-action': {
+        if (deps.buttons === undefined) return refusal(NOT_AN_ACTION);
+        const started = deps.buttons.act(action.index, action.action);
+        return started.ok ? DONE : refusal(started.error);
+      }
       case 'shell':
         // Issue #199: the terminal and a first size; the shell's lists follow the registry's change.
         return deps.shells === undefined
@@ -716,7 +727,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
 
   return {
     async act(page, given) {
-      const { ok, lines, error, sessionId, ended, settings, update } = await answer(page, given);
+      const { ok, lines, error, sessionId, ended, settings, update, buttons } = await answer(
+        page,
+        given,
+      );
       // Every text of a result passes the sanitiser step 1 prints with (ruled, review 2 of task
       // 32): whatever a message quotes, no escape sequence or line break reaches the page.
       return {
@@ -731,6 +745,8 @@ export function createActions(deps: ActionDeps): ActionHandler {
         ...(settings === undefined ? {} : { settings }),
         // F38: its texts are sanitised by the checker (src/update/record.ts).
         ...(update === undefined ? {} : { update }),
+        // The status buttons: their texts are sanitised by buttons.ts.
+        ...(buttons === undefined ? {} : { buttons }),
       };
     },
   };

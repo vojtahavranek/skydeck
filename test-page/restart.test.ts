@@ -24,6 +24,7 @@ import {
   PAGE_WAIT_MS,
   scriptedList,
   selectedRow,
+  showsState,
   showsText,
   TERM_A,
   TERM_B,
@@ -454,7 +455,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
   );
 
   await t.test(
-    'the header’s buttons give way, none is cut (ruled): Restart first, then Unread / Read, then Park / Unpark; every 2 px from 640 to 1,100 px, for a plain row, a parked one, a done one and a parked running one, no button is cut and nothing lies over another (but the state under Note on a done row below 650 px); `r` still there',
+    'the header’s buttons give way, none is cut (ruled): Restart first, then Unread / Read, then Park / Unpark; every 2 px from 640 to 1,100 px, for a plain row, a parked one, a done one and a parked running one, no button is cut and nothing lies over another; `r` still there',
     async (t) => {
       const S4 = '3e8c6f4b-1a5d-4c9e-8f6a-5b4c3d2e1f0a';
       const d = await deck(
@@ -486,7 +487,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
           const top = head.querySelector('.header-top') as HTMLElement;
           const parts = [
             ...top.querySelectorAll<HTMLElement>(
-              '.header-title, .header-group, .header-group-edit, .header-group-add, .header-state, .header-button',
+              '.header-state-icon, .header-title, .header-group, .header-group-edit, .header-group-add, .header-button',
             ),
           ].filter((one) => shown(one) && one.getBoundingClientRect().width > 0);
           const buttons = parts
@@ -526,13 +527,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
             [],
             `${kind}: nothing cut at ${width} px`,
           );
-          // Ruled: for a done row (Undone is wider than Done) nothing lies over another from 650 px
-          // on; below that only the state may lie under Note.
-          const allowed =
-            kind === 'a done row' && width < 650
-              ? now.over.filter((pair) => !/header-state .*\/ .*header-note-button/.test(pair))
-              : now.over;
-          assert.deepEqual(allowed, [], `${kind}: nothing lies over another at ${width} px`);
+          assert.deepEqual(now.over, [], `${kind}: nothing lies over another at ${width} px`);
           for (const one of now.buttons) seen.add(one.text);
         }
         // Each button comes back once there is room.
@@ -802,7 +797,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
         sections: { open: [endable(S1, TERM_A, 1, { state: 'not-running', endable: false })] },
         terminals: [terminal(TERM_A, S1, 1, { state: 'ended', restarting: true })],
       });
-      await showsText(page, '#cards .header-state-text', /^restarting…$/);
+      await showsState(page, 'restarting…', 'starting');
       const pane = await page.evaluate(() => ({
         pane: document.getElementById('right-zone')?.dataset['pane'],
         bar: document.querySelector('#cards .card-bar')?.closest('[hidden]') === null,

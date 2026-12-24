@@ -1,5 +1,5 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and eleven controls in order (the fourth group,
+// (src/window/settings.ts): its four groups and twelve controls in order (the fourth group,
 // Updates, is F38's; issue #184's Copy on select, the shell startup file hint and issue #236's
 // Tell sessions about skydeck doctor in The window;
 // Web addresses in replies in Links), under plain labels; every
@@ -17,7 +17,7 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, eleven controls, in this order, under plain labels', () => {
+test('four groups, twelve controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
@@ -29,6 +29,7 @@ test('four groups, eleven controls, in this order, under plain labels', () => {
           'Keep WSL running',
           'Typed commands start sessions in',
           'Copy on select',
+          'One-line header',
           'Shell startup file hint',
           'Tell sessions about skydeck doctor',
         ],
@@ -49,6 +50,7 @@ test('four groups, eleven controls, in this order, under plain labels', () => {
       'window.keepAlive',
       'terminal',
       'window.copyOnSelect',
+      'window.oneLineHeader',
       'window.envHint',
       'window.sessionHint',
       'window.updateCheck',
@@ -88,6 +90,7 @@ test('no label is a key name, and a hint is one short line', () => {
       'Ticket address',
       'Typed commands start sessions in',
       'Copy on select',
+      'One-line header',
       'Shell startup file hint',
       'Tell sessions about skydeck doctor',
     ],
@@ -139,6 +142,7 @@ test('every key is a changeable one of the server’s table, named once, its con
       ['window.keepAlive', 'switch'],
       ['terminal', 'choice'],
       ['window.copyOnSelect', 'switch'],
+      ['window.oneLineHeader', 'switch'],
       ['window.envHint', 'switch'],
       ['window.sessionHint', 'switch'],
       ['window.updateCheck', 'choice'],
@@ -179,9 +183,9 @@ test('every key is a changeable one of the server’s table, named once, its con
   ]);
 });
 
-test('Advanced holds every other key of the server’s table: 14 today, counted on its button', () => {
+test('Advanced holds every other key of the server’s table: 15 today, counted on its button', () => {
   const rest = Object.keys(SETTINGS).filter((key) => !SHORT_KEYS.has(key));
-  assert.equal(rest.length, 14);
+  assert.equal(rest.length, 15);
   assert.ok(rest.includes('groupPattern'), 'the group pattern went to Advanced');
   assert.equal(advancedText(14), 'Advanced (14 more settings)');
   assert.equal(advancedText(1), 'Advanced (1 more setting)');

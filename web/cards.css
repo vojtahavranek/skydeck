@@ -16,23 +16,23 @@
   container: card-header / inline-size;
 }
 /* Issue #166: the buttons give way when the first line is short of room, none is cut (ruled).
-   Restart first: with it, Unpark and (S2 12.4) Unread a button is cut below 372 px of the header's
-   width inside, and the state lies under Note below 403 px; the rule, with slack for other fonts,
-   is 450 px. `r` in the list remains. */
+   Restart first: with it, Unpark and (S2 12.4) Unread a button is cut below 364 px of the header's
+   width inside, and the group chip lies under its ✎ below 379 px; the rule, with slack for other
+   fonts, is 450 px. `r` in the list remains. */
 @container card-header (max-width: 450px) {
   .header-restart {
     display: none;
   }
 }
-/* Then Unread / Read (S2 12.4): with Unpark and Unread a button is cut below 306 px, and the state
-   lies under Note below 338 px; the rule, with slack, is 382 px. `e` remains. */
+/* Then Unread / Read (S2 12.4): with Unpark and Unread a button is cut below 299 px, and the chip
+   lies under its ✎ below 314 px; the rule, with slack, is 382 px. `e` remains. */
 @container card-header (max-width: 382px) {
   .header-unread {
     display: none;
   }
 }
 /* Then Park / Unpark (F44), which was cut at a window of 640 px with the list 400 px wide: with
-   Unpark a button is cut below 242 px, and the state lies under Note below 273 px; the rule, with
+   Unpark a button is cut below 234 px, and the chip lies under its ✎ below 248 px; the rule, with
    slack, is 290 px. `k` remains. */
 @container card-header (max-width: 290px) {
   .header-park {
@@ -84,13 +84,13 @@
   white-space: nowrap;
 }
 .header-top {
-  /* A grid, not a row of flex items: when the line is short of room, the title, the group chip and
-     the state get an equal share of it, each up to what it needs (the chip and the state, short
-     and bounded, are cut only after the title, and the title is never cut away whole); ✎ or
-     `+ group` and Note and Done keep their width. */
+  /* A grid, not a row of flex items: when the line is short of room, the title and the group chip
+     get an equal share of it, each up to what it needs (the chip, short and bounded, is cut only
+     after the title, and the title is never cut away whole); the state's dot, ✎ or `+G` and Note
+     and Done keep their width. */
   display: grid;
   grid-template-columns:
-    minmax(0, max-content) minmax(0, max-content) auto minmax(0, max-content)
+    auto minmax(0, max-content) minmax(0, max-content) auto
     minmax(0, 1fr) auto;
   height: 24px;
 }
@@ -117,7 +117,7 @@
   color: var(--dim);
 }
 .header-title {
-  grid-column: 1;
+  grid-column: 2;
   font-size: 15px;
   font-weight: 650;
   white-space: nowrap;
@@ -126,8 +126,14 @@
   min-width: 0;
   cursor: pointer;
 }
+/* The session's state as the list's dot before the title (12.5): its words are the dot's tooltip
+   and accessible name. */
+.header-state-icon {
+  grid-column: 1;
+  margin-right: 6px;
+}
 .header-group {
-  grid-column: 2;
+  grid-column: 3;
   justify-self: start;
   display: inline-flex;
   max-width: calc(100% - 8px);
@@ -162,28 +168,6 @@
 .header-group[data-link='true'] .header-group-key {
   text-decoration: underline;
 }
-.header-state {
-  grid-column: 4;
-  justify-self: start;
-  display: flex;
-  max-width: calc(100% - 8px);
-  margin-left: 8px;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11.5px;
-  font-weight: 600;
-  border-radius: 10px;
-  padding: 1px 8px;
-  white-space: nowrap;
-  background: var(--kbd);
-  color: var(--dim);
-}
-.header-state-text {
-  min-width: 0;
-  max-width: 18em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .header-actions {
   grid-column: 6;
   display: flex;
@@ -213,7 +197,7 @@
 }
 .header-group-edit,
 .header-group-add {
-  grid-column: 3;
+  grid-column: 4;
   margin-left: 4px;
 }
 .header-group-edit {
@@ -852,4 +836,187 @@
 }
 .help-note {
   margin: 6px 0;
+}
+
+/* The session's header in one line, with config.json `window.oneLineHeader` (web/app.js sets
+   `data-header`): the four lines' parts become items of one row (display: contents), the short id
+   and the buttons last; the times, where the title comes from and the flags are left out, and so
+   are the hints of an empty note and of no pull request.
+   Whether there is one line or four follows the right side's width alone, never the session: a
+   change of session then never resizes the terminal. It is asked of the right side, since a
+   container's query cannot style the container itself (the header's height). */
+.right-zone[data-header='line'] {
+  container: right-zone / inline-size;
+}
+@container right-zone (min-width: 720px) {
+  .right-zone[data-header='line'] {
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding-top: 0;
+      padding-bottom: 0;
+      overflow: clip;
+      white-space: nowrap;
+    }
+    .header-top,
+    .header-sub,
+    .header-prs,
+    .header-note {
+      display: contents;
+    }
+    .header-times,
+    .header-source,
+    .header-flags,
+    .header-prs-none,
+    .header-copied,
+    .header-pr-items:empty,
+    .header-note-text[data-empty='true'] {
+      display: none;
+    }
+    /* Every part that can shorten starts at its least width and grows up to what it needs, never
+       more (a shorter one is whole): so the row runs past its end exactly when it does not fit
+       (web/header-fit.js). The title has room for about 16 characters; the dot is whole, 6 px
+       before it. */
+    .header-title {
+      flex: 4 0 148px;
+      max-width: max-content;
+    }
+    .header-state-icon {
+      flex: none;
+      margin-right: -2px;
+    }
+    /* The chips stay; they are whole before any other part has more than its least. */
+    .header-group,
+    .header-ticket,
+    .header-chip {
+      flex: 1000 0 60px;
+      max-width: max-content;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-group {
+      margin-left: 0;
+    }
+    .header-group-key {
+      max-width: 10em;
+    }
+    .header-group-edit {
+      margin-left: -6px;
+    }
+    .header-group-add {
+      margin-left: 0;
+    }
+    .header-ticket-text {
+      max-width: 9em;
+    }
+    .header-ticket-status {
+      max-width: 7em;
+    }
+    /* What a click on the short id says, for a moment: over the id and, when it is longer, over
+       what stands before it, so that it is whole and moves nothing however full the row is. */
+    .header-id {
+      position: relative;
+    }
+    .header-id[data-said]::after {
+      content: attr(data-said);
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      right: 0;
+      min-width: 100%;
+      background: var(--panel);
+    }
+    .header-dir,
+    .header-note-text,
+    .header-pr-items {
+      flex: 1 0 104px;
+      max-width: max-content;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    /* The ticket and the pull requests after the note, whose line is the last in the page. */
+    .header-ticket,
+    .header-chip,
+    .header-pr-items {
+      order: 2;
+    }
+    /* The short id, the buttons and `+ ticket` / `+ PR` stand together at the end, a line between
+       them. */
+    .header-id {
+      order: 3;
+    }
+    .card-header::before {
+      content: '';
+      order: 3;
+      margin: 0 -8px 0 auto;
+    }
+    .header-actions {
+      order: 4;
+      margin-left: 0;
+    }
+    .header-actions::before,
+    .header-actions::after {
+      content: '';
+      align-self: stretch;
+      margin: 2px;
+      border-left: 1px solid var(--line);
+    }
+    .header-ticket-button,
+    .header-prs-button {
+      order: 5;
+      margin-left: 0;
+    }
+  }
+  /* The row short of room: parts leave whole, one step after the other in this order, while the
+     row does not fit (web/header-fit.js sets `data-left`, the number of steps taken). Their list
+     keys and dialogs remain. */
+  .right-zone[data-header='line'] {
+    .card-header:is(
+        [data-left='1'],
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-dir,
+    .card-header:is(
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-note-text,
+    .card-header:is(
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-id,
+    .card-header:is(
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-pr-items,
+    .card-header:is([data-left='5'], [data-left='6'], [data-left='7'], [data-left='8'])
+      .header-restart,
+    .card-header:is([data-left='6'], [data-left='7'], [data-left='8']) .header-unread,
+    .card-header:is([data-left='7'], [data-left='8']) .header-park,
+    .card-header:is([data-left='8']) .header-shell {
+      display: none;
+    }
+  }
 }
