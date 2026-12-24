@@ -34,24 +34,36 @@ function replaced(css: string, pairs: [string, string][]): string {
   return css;
 }
 
-/** The style sheet as Edge applies it while its own buttons take `taken` px at the right. */
-const overlayCss = (taken: number): string =>
+/** The style sheet as Edge applies it while its own buttons take `taken` px at the right, and what
+ *  it keeps for itself `left` px at the left. */
+const overlayCss = (taken: number, left = 0): string =>
   replaced(CSS, [
     [`@media ${OVERLAY} {`, '@media all {'],
     [`@media ${OVERLAY} and (max-width: 780px) {`, '@media (max-width: 780px) {'],
-    ['env(titlebar-area-x, 0)', '0px'],
-    ['env(titlebar-area-width, 100%)', `calc(100vw - ${taken}px)`],
+    ['env(titlebar-area-x, 0)', `${left}px`],
+    ['env(titlebar-area-width, 100%)', `calc(100vw - ${taken + left}px)`],
     ['env(titlebar-area-height, 34px)', `${AREA_HEIGHT}px`],
   ]);
 
-/** The page's `matchMedia` answers for a window in `mode`; every other query is Chromium's. */
+/** The page's `matchMedia` answers for a window in `mode`, and in another one once the page gets the
+ *  event `test-display-mode` with it, as when the user turns the app's title bar off or on; every
+ *  other query is Chromium's. */
 function displayMode(mode: string): void {
   const real = window.matchMedia.bind(window);
+  const answers: { asked: string; answer: EventTarget }[] = [];
+  window.addEventListener('test-display-mode', (event) => {
+    const before = mode;
+    mode = (event as CustomEvent<string>).detail;
+    for (const { asked, answer } of answers) {
+      if ((asked === before) !== (asked === mode)) answer.dispatchEvent(new Event('change'));
+    }
+  });
   window.matchMedia = (query) => {
     const asked = /^\(display-mode: ([a-z-]+)\)$/.exec(query)?.[1];
     if (asked === undefined) return real(query);
     const answer = new EventTarget();
-    Object.defineProperty(answer, 'matches', { value: asked === mode });
+    Object.defineProperty(answer, 'matches', { get: () => asked === mode });
+    answers.push({ asked, answer });
     return answer as MediaQueryList;
   };
 }
@@ -77,8 +89,8 @@ const TICK = 'the last refresh failed: the database is locked by another program
 
 interface World {
   page: Page;
-  /** Edge's own buttons take `taken` px from now on. */
-  taken(px: number): Promise<void>;
+  /** Edge's own buttons take `px` from now on, and `left` px at the left are Edge's too. */
+  taken(px: number, left?: number): Promise<void>;
 }
 
 async function world(
@@ -117,8 +129,8 @@ async function world(
   );
   return {
     page,
-    async taken(px) {
-      css = overlayCss(px);
+    async taken(px, left) {
+      css = overlayCss(px, left);
       await page.evaluate(async () => {
         const link = [...document.querySelectorAll<HTMLLinkElement>('link[rel=stylesheet]')].find(
           (one) => new URL(one.href).pathname.endsWith('/web/style.css'),
@@ -174,8 +186,8 @@ interface Bar {
   left: number;
   spacer: number;
   parts: Part[];
-  /** The keys in `Switch…` are seen. */
-  keys: boolean;
+  /** What is seen of the keys in `Switch…`. */
+  keys: 'whole' | 'none' | 'a part';
 }
 
 const barOf = (page: Page): Promise<Bar> =>
@@ -210,13 +222,22 @@ const barOf = (page: Page): Promise<Bar> =>
         });
       const keys = kbd.getBoundingClientRect();
       const around = button.getBoundingClientRect();
+      const inside =
+        keys.top >= around.top && keys.bottom <= around.bottom && keys.right <= around.right;
+      const lines = document.createRange();
+      lines.selectNodeContents(kbd);
       return {
         width: box.width,
         height: box.height,
         left: box.left,
         spacer: spacer.getBoundingClientRect().width,
         parts,
-        keys: keys.bottom <= around.bottom && keys.right <= around.right,
+        keys:
+          keys.top >= around.bottom || keys.left >= around.right
+            ? 'none'
+            : inside && lines.getClientRects().length === 1
+              ? 'whole'
+              : 'a part',
       };
     },
     null,
@@ -279,22 +300,27 @@ test('one title bar', async (t) => {
     async (t) => {
       assert.equal(MOST.length, MAX_BUTTONS, 'the most status buttons the configuration allows');
       const w = await world(t, chromium, 'window-controls-overlay', MOST);
-      for (const taken of [138, 230]) {
-        await w.taken(taken);
+      for (const [taken, left] of [
+        [138, 0],
+        [230, 0],
+        [138, 40],
+      ] as const) {
+        await w.taken(taken, left);
         for (const all of [true, false]) {
           await fill(w.page, all);
           for (const width of [560, 700, 779, 780, 781, 900, 1280]) {
             await w.page.setViewportSize({ width, height: 800 });
             const bar = await barOf(w.page);
-            const where = `${width} px, ${taken} taken, ${all ? 'all' : 'little'} shown`;
+            const where = `${width} px, ${taken} taken, ${left} at the left, ${all ? 'all' : 'little'} shown`;
             const said = `${where}: ${JSON.stringify(bar)}`;
-            assert.equal(bar.width, width - taken, said);
+            assert.equal(bar.width, width - taken - left, said);
             assert.equal(bar.height, AREA_HEIGHT, said);
-            assert.equal(bar.left, 0, said);
+            assert.equal(bar.left, left, said);
+            assert.notEqual(bar.keys, 'a part', said);
             assert.ok(bar.spacer >= 40, said);
             const controls = bar.parts.filter(isControl);
             assert.equal(controls.length, MOST.length + (all ? 4 : 2), said);
-            let from = 0;
+            let from: number = left;
             for (const one of bar.parts) {
               assert.ok(one.left >= from - 0.01, `${one.name} lies on another part, ${said}`);
               from = one.right;
@@ -331,9 +357,11 @@ test('one title bar', async (t) => {
         const said = `${width} px: ${JSON.stringify(bar)}`;
         const texts = early.every((name) => part(bar, name).whole);
         const labels = late.every((name) => part(bar, name).whole);
-        if (texts) assert.ok(bar.keys, `the keys went before the texts gave way, ${said}`);
-        if (bar.keys) assert.ok(labels, `a label shrank before the keys went, ${said}`);
-        seen.add(`${texts ? 'texts ' : ''}${bar.keys ? 'keys ' : ''}${labels ? 'labels' : ''}`);
+        assert.notEqual(bar.keys, 'a part', said);
+        const keys = bar.keys === 'whole';
+        if (texts) assert.ok(keys, `the keys went before the texts gave way, ${said}`);
+        if (keys) assert.ok(labels, `a label shrank before the keys went, ${said}`);
+        seen.add(`${texts ? 'texts ' : ''}${keys ? 'keys ' : ''}${labels ? 'labels' : ''}`);
       }
       assert.deepEqual([...seen], ['texts keys labels', 'keys labels', 'labels', '']);
     },
@@ -351,13 +379,32 @@ test('one title bar', async (t) => {
       ['#update-button', 'Update available'],
       ['#switch-button', '⌕ Switch… Ctrl+Shift+P'],
     ];
-    for (const [selector, text] of whole) {
-      await page.waitForFunction(
-        ([selector, text]) => document.querySelector<HTMLElement>(selector ?? '')?.title === text,
-        [selector, text],
-        { timeout: PAGE_WAIT_MS },
+    const tooltips = (): Promise<string[]> =>
+      readPage(
+        page,
+        (selectors) =>
+          selectors.map((one) => document.querySelector<HTMLElement>(one)?.title ?? 'not there'),
+        whole.map(([selector]) => selector),
       );
-    }
+    const texts = whole.map(([, text]) => text);
+    assert.deepEqual(await tooltips(), texts);
+    // The user turns Edge's own title bar on while the window is open, and off again.
+    const turn = (mode: Mode): Promise<void> =>
+      readPage(
+        page,
+        (detail) => {
+          window.dispatchEvent(new CustomEvent('test-display-mode', { detail }));
+        },
+        mode,
+      );
+    await turn('standalone');
+    assert.deepEqual(
+      await tooltips(),
+      texts.map(() => ''),
+      'the plain window has none',
+    );
+    await turn('window-controls-overlay');
+    assert.deepEqual(await tooltips(), texts, 'and one title bar has them again');
     for (const name of ['Turn on notifications', 'Update available', '⌕ Switch… Ctrl+Shift+P']) {
       assert.equal(await page.getByRole('button', { name, exact: true }).count(), 1, name);
     }
