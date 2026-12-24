@@ -1976,8 +1976,7 @@ on that pane's window.
   `TMUX_PANE`), and none is ever started (`-N`).
 - **The refusals**, each in plain words with nothing started: the session does not run in another
   terminal; no device; no tmux on `PATH`; not a pane of that server; tmux older than 3.2, with its
-  version (asked only once `list-panes` failed; a version text that names no release is not refused
-  for it); tmux silent for 3 seconds; and the pane, its window or the tmux server gone while the
+  version (`tmux -V`, asked first; a version text that names no release is not refused for it); tmux silent for 3 seconds; and the pane, its window or the tmux server gone while the
   watch was opening.
 - **The client.** `tmux -N -u has-session -t <$session_id>:<@window_id> ; new-session -t <$session_id> -s skydeck-watch-<id> -f read-only,ignore-size ; set-option -t =skydeck-watch-<id>: detach-on-destroy on ; set-option -t =skydeck-watch-<id>: destroy-unattached on ; select-window -t =skydeck-watch-<id>:<@window_id>`:
   a session grouped with the pane's shares its windows but has its own current window, so the
@@ -6497,7 +6496,7 @@ A program's output is untrusted (it may print a hostile file):
 
 The keeper runs the launch the server gives it: `claudeCommand` and the arguments design 7.6 and
 7.7 build, a session's shell (7.10), or a watch's `tmux` (7.11). The server runs `tmux` itself to
-find and check a watch's pane (`list-panes`, and `-V` when that fails), and `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
+find and check a watch's pane (`-V` and `list-panes`), and `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
 `"edge"`), `wsl.exe` (the keep-alive) and `python3` (keepers), each with an argument list; `skydeck
 window` runs `window.edge` (the window). `rundll32.exe url.dll,FileProtocolHandler` opens what it is
 given as the Windows shell would, a program or a `file:` address included: 9.6's check (`http` or
