@@ -1070,7 +1070,8 @@ effect.
   ("Restarting a session" below). A session that runs in another
   terminal shows a card instead. When that terminal is a tmux pane, `Watch (read-only)` on the card
   shows it here: nothing you type reaches it, and your tmux window keeps its size while you are
-  attached to it. `Stop` ends the watch. While it runs, `tmux ls` also lists a `skydeck-watch-…`
+  attached to that tmux session. When nobody is, the tmux window takes the watch's size and keeps
+  it until you attach again. `Stop` ends the watch. While it runs, `tmux ls` also lists a `skydeck-watch-…`
   session grouped with yours. Once you `/exit` it there, it can be resumed here. A session in
   Claude Code's background has no terminal at all. For one sent
   there with ←, its row (once it is listed: an empty copy is not, see the next point) says

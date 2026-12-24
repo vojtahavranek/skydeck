@@ -191,7 +191,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<runtimeDir>` | The server chooses it by the first rule that applies: `$SKYDECK_HOME/run` when `SKYDECK_HOME` counts (design 9.1: non-empty and absolute) — always, whatever `XDG_RUNTIME_DIR` says, so that a test or a trial installation never reaches the real server or the real keepers; else `$XDG_RUNTIME_DIR/skydeck-<store id>` when `XDG_RUNTIME_DIR` counts by the same rule, is a directory owned by the user and not readable by others, and systemd keeps it while the user has no login session (lingering: `/var/lib/systemd/linger/<user>` exists; without it, systemd removes the directory when the last terminal closes, and with it every keeper socket); else `<stateDir>/run-<store id>`. `<store id>` is the first 8 hex digits of the sha256 of the store's path, so two installations never share a runtime directory. The server records the directory it uses in the store (`kv` `window_runtime_dir`, 10.2) when it takes its lock, and leaves the record while any keeper lives. **A starting server follows the record first**: when it names a directory that exists and holds a keeper alive by its `.pid` line, the server uses that directory, whatever its own environment would give, so that it finds the keepers a server started with another environment left there; a record whose directory is missing or holds nothing alive is ignored, and the server chooses by the rule and replaces the record. **Commands follow the record**, not their own environment — a command run without `XDG_RUNTIME_DIR` (from cron, `wsl.exe --exec`, `sudo -u`) still finds the server and the keepers — and resolve the rule themselves only when there is no record. `uninstall --purge` looks in the recorded directory and in every directory the rule can give (16.2). The keep-alive script is given the directory as an argument (6.1). Created with mode 700. Holds `server.json`, `server.sock`, `server.pid`, `keeper-<build>.py`, `interop`, `keepalive.pid`, `keepalive.interop` and `terms/`. `XDG_RUNTIME_DIR` is emptied when WSL stops; the others are not, so the server treats anything there from another boot as stale (6.3, 7.8). A test asserts that with `SKYDECK_HOME` set nothing is created or opened outside it (17.3). |
 | `<runtimeDir>/server.json` | The running server: `pid`, `procStart`, `bootId`, `port`, `serverId` (random per start), `build` (16.5), `checkout` (its `appRoot`), `startedAt`, and where its environment came from (5.2). Mode 600. Written after the server listens, removed when it stops. |
 | `<runtimeDir>/server.sock` | The server's unix socket for the command line (8.3), mode 600. |
-| `<runtimeDir>/server.pid`, `keepalive.pid`, `terms/<terminal id>.pid` | One line each, `<pid> <process start> <boot id>`, for the server, the keep-alive script and each keeper: the keep-alive script reads them (it cannot read JSON), and every reader judges them by design 5.5's liveness rule (boot id, pid and process start), never by the pid alone. A reader that cannot tell — the boot id cannot be read, or reading `/proc` fails — counts the line as unknown, not dead: nothing is ever removed, ended or given up on an unknown line; only a dead one allows removing a socket or a `.pid` file. A keeper's line has two more fields, its keeper version and `started` (0 or 1), so that `doctor` and `uninstall` need not connect to it (16.2, 16.3); from keeper version 4 the line of a session's shell's keeper (7.10) has a sixth, the word `shell` (`<pid> <process start> <boot id> 4 1 shell`), and a session terminal's keeps five. A skydeck before shells reads three or five fields and nothing else, so to it a shell's keeper holds no line (7.7). The keep-alive script reads the first three fields of any form and ignores the rest, so a shell's keeper keeps WSL running too (6.1); its own comment still speaks of "a keeper's two extra fields", as the script is not edited for shells. Written through a temporary name and a rename; removed by their owner when it ends, and by the server together with a keeper's socket when it finds that keeper dead. |
+| `<runtimeDir>/server.pid`, `keepalive.pid`, `terms/<terminal id>.pid` | One line each, `<pid> <process start> <boot id>`, for the server, the keep-alive script and each keeper: the keep-alive script reads them (it cannot read JSON), and every reader judges them by design 5.5's liveness rule (boot id, pid and process start), never by the pid alone. A reader that cannot tell — the boot id cannot be read, or reading `/proc` fails — counts the line as unknown, not dead: nothing is ever removed, ended or given up on an unknown line; only a dead one allows removing a socket or a `.pid` file. A keeper's line has two more fields, its keeper version and `started` (0 or 1), so that `doctor` and `uninstall` need not connect to it (16.2, 16.3); from keeper version 4 the line of a session's shell's keeper (7.10), and from version 5 a watch's (7.11), has a sixth, the word `shell` (`<pid> <process start> <boot id> 5 1 shell`), and a session terminal's keeps five. A skydeck before shells reads three or five fields and nothing else, so to it a shell's keeper holds no line (7.7). The keep-alive script reads the first three fields of any form and ignores the rest, so a shell's keeper keeps WSL running too (6.1); its own comment still speaks of "a keeper's two extra fields", as the script is not edited for shells. Written through a temporary name and a rename; removed by their owner when it ends, and by the server together with a keeper's socket when it finds that keeper dead. |
 | `<runtimeDir>/keeper-<build>.py` | The keeper's code as the server read it at start (16.5): what new keepers run. Written by the server at start through a temporary name and a rename, mode 600. A running keeper has read its code when it started, so the server removes the files of other builds at start. |
 | `<runtimeDir>/keepalive.interop` | The keep-alive's `$WSL_INTEROP` (6.4). |
 | `<runtimeDir>/terms/<terminal id>.sock` | A keeper's unix socket, mode 600, in a directory of mode 700. |
@@ -1021,6 +1021,11 @@ replaces has a shell (11.2, 7.10). The hello echoes the fields of the meta's for
 keeper writes its `.pid` line with the sixth field `shell` (4.2). Nothing else of the keeper
 changes: no frame, no timer, no signal.
 
+Keeper version 5 knows a third form, a **watch's** (7.11): its `meta` is `{ "kind": "watch",
+"sessionId": "<the watched session's id>", "target": "<its tmux pane, for the page>", "openedNs",
+"build", "dir" }`, exactly these six keys, and everything else is as a shell's: `file`, `argv` as
+given, a null `lock`, the sixth field of its `.pid` line.
+
 `openedNs` is the terminal's **opening stamp**: when the server opened it, the server's clock — but
 never a stamp that is not later than every opening stamp the server knows, those it gave and those
 of the terminals it found again (7.3, from their `hello`). The clock gives one value to several
@@ -1598,7 +1603,7 @@ meanwhile, and the numbers need not ascend, until the next move or until a refre
 A session's shell (7.10) has no slot and is no candidate of #189's hand-out, of F44's withholding
 or of a move: each of those rules reads the listed terminals, and a shell is never listed. A
 shell's keeper that is still being found holds no number back either (above): its `.pid` line,
-read before its finding begins, says that it is a shell's. No
+read before its finding begins, says that it is a shell's. All of this holds for a watch (7.11) too. No
 shell is opened while a shell's keeper (or a `.pid` file of no form this build reads) may live
 that the server does not hold (7.10): it could be that terminal's own shell.
 
@@ -1641,6 +1646,18 @@ keeper's. An update and a switch back are tested both ways (17.2, 17.3):
   is gone and is ended although its session runs; and the keep-alive script of every build counts
   a shell's keeper (4.2), so WSL is kept running for it also where nothing shows it. Back on this
   build the shell is found again.
+
+Version 5 holds a watch (7.1, 7.11), within protocol 1: no frame is new or changed, and the specs,
+hellos and `.pid` lines of sessions' terminals and shells are as version 4's.
+
+- **This build and a version 4 keeper**: found, attached and ended as before; it holds no watch.
+- **A build that knows version 4 and a version 5 keeper of a session's terminal or shell**: as
+  usable to it as a version 4 one, since it asks only for the protocol and for version 3 or later
+  (its own tests of terminals and shells pass with this keeper file).
+- **That build and a watch's keeper**: named limit of a switch back. It refuses the hello
+  (`hello.meta.kind: wrong value`) and lists nothing for it, but the `.pid` line says `shell`, so it
+  opens no shell while the watch lives (7.10). `tmux kill-session -t skydeck-watch-<id>` ends it
+  (`tmux ls` names it). Back on this build the watch is found again.
 
 ### 7.8 When the program ends
 
@@ -1948,34 +1965,51 @@ gone and is not restored. A switch back to a build before shells leaves them run
 
 ### 7.11 Watching a session in tmux
 
-A session started in a tmux pane outside the window can be watched in it. A **watch** is a third kind of keeper (`src/window/watches.ts`): its program is a tmux client,
-read-only, on that pane's window.
+A session started in a tmux pane outside the window can be watched in it. A **watch** is a third
+kind of keeper (`src/window/watches.ts`, keeper version 5): its program is a tmux client, read-only,
+on that pane's window.
 
 - **The pane.** `act watch` names the session only. The server takes the session's terminal device
-  from 7.9 and runs `tmux list-panes -a -F '#{pane_tty}:#{session_id}:#{window_index}:#{pane_index}:#{session_name}'`
-  (`:` parts the fields: no session name holds one, and tmux prints a tab as `_` without a UTF-8
-  locale). Sessions named `skydeck-watch-…` are skipped. Not in tmux, no tmux on `PATH`, no device:
-  a refusal in plain words. Only the default tmux server is reached (the environment of 7.4, which
-  drops `TMUX` and `TMUX_PANE`).
-- **The client.** `tmux new-session -t <$session_id> -s skydeck-watch-<id> -f read-only,ignore-size ; set-option -t =skydeck-watch-<id>: destroy-unattached on ; select-window -t =skydeck-watch-<id>:<window>`:
+  from 7.9 and runs `tmux -N -u list-panes -a -F '#{pane_tty}:#{session_id}:#{window_id}:#{window_active}:#{window_index}:#{pane_index}:#{session_name}'`
+  (`:` parts the fields, as no session name holds one). Sessions named `skydeck-watch-…` are
+  skipped. Only the default tmux server is reached (the environment of 7.4, which drops `TMUX` and
+  `TMUX_PANE`), and none is ever started (`-N`).
+- **The refusals**, each in plain words with nothing started: the session does not run in another
+  terminal; no device; no tmux on `PATH`; not a pane of that server; tmux older than 3.2, with its
+  version (asked only once `list-panes` failed; a version text that names no release is not refused
+  for it); tmux silent for 3 seconds; and the pane, its window or the tmux server gone while the
+  watch was opening.
+- **The client.** `tmux -N -u has-session -t <$session_id>:<@window_id> ; new-session -t <$session_id> -s skydeck-watch-<id> -f read-only,ignore-size ; set-option -t =skydeck-watch-<id>: detach-on-destroy on ; set-option -t =skydeck-watch-<id>: destroy-unattached on ; select-window -t =skydeck-watch-<id>:<@window_id>`:
   a session grouped with the pane's shares its windows but has its own current window, so the
-  developer's clients stay on theirs; `read-only` makes tmux ignore keys; `ignore-size` leaves the
-  window its size while another client is attached (with none, tmux sizes it to the watch until a
-  client comes back); `destroy-unattached` removes the grouped session with the client. No pane is
-  selected: the active pane is the window's, shared. Its session's id, not its name, is the target:
-  a name matches as a prefix.
+  user's clients stay on theirs. `has-session` stops the sequence when the session or the window is
+  gone, where `new-session` alone would make a session of its own; both are named by id, as a name
+  matches as a prefix and a window's number changes. `read-only` makes tmux ignore keys;
+  `detach-on-destroy` ends the client with its session also where the user's option says to show
+  another one; `destroy-unattached` removes the grouped session with the client; `-u` says that the
+  page takes UTF-8 whatever the locale. No pane is selected: the active pane is the window's, shared.
+- **The size.** `ignore-size` leaves the window its size while another client is attached to the
+  session. With none, tmux sizes the window to the watch, and it keeps that size until a client is
+  attached again. The watch itself has the size of the page that shows it, by 8.2.6, but a page
+  never says to type in it for that (12.6).
+- **What else tmux does.** A client that attaches counts as one that looks: opening a watch clears
+  the bell mark (`1!`) of that window in the user's status line. The user's `after-new-session` hook
+  runs for the grouped session too, so one that does `split-window` splits the shared window. With
+  `focus-events on` a new client counts as focused: the program in the pane is told that it has the
+  focus, and at once that it has not, as the server tells the client so (`ESC [ O`) once after its
+  start; nothing else is ever sent to it.
 - **The keeper.** Its meta is `{ kind: "watch", sessionId, target, openedNs, build, dir }`; its spec
   names the program (`file`, tmux's absolute path) and holds no lock, as a shell's (7.10); its pid
-  line carries ` shell`, so it holds no slot. The registry keeps it as a shell without an owner:
+  line ends with `shell` too, so it holds no slot. The registry keeps it as a shell without an owner:
   never in `list()` or `shells()`, no end rule of 7.10; input to it is dropped (a second guard
-  after `read-only`). After a server restart it is found again and listed.
-- **The end.** Stop on its bar (`act unwatch`), its tmux client ending (its `skydeck-watch-<id>`
-  session killed, or the tmux server gone), or its session not running in another terminal at two refreshes in a row (the first after a restart may not tell
-  yet) hang it up as a shell is ended. A switch back to a build before watches refuses a watch
-  keeper's hello and keeps it as an unseen shell keeper, so no shell opens until it ends: `tmux
-  kill-session -t skydeck-watch-<id>` ends it.
-  After it the pane's tmux session can stay in a group of one (`tmux ls` says `(group …)`); a
-  session killed while watched keeps its windows in the grouped one until Stop.
+  after `read-only`). After a restart of the server it is found again and listed, and a page that
+  shows it attaches it again, as after a lost connection.
+- **The end.** `Stop` on its bar (`act unwatch`), or its tmux client ending (its `skydeck-watch-<id>`
+  session killed, or the tmux server gone). The server also ends it, as a shell is ended, when at two
+  refreshes in a row its session does not run in another terminal (the first after a restart may not
+  tell yet), or `list-panes` says that the pane is not in the window the watch shows, or in no
+  session but a watch's: a session killed while it is watched would otherwise live on in the
+  grouped one. A `list-panes` that fails or does not answer tells nothing. After the end the pane's
+  tmux session can stay in a group of one (`tmux ls` says `(group …)`).
 
 ## 8. Protocols
 
@@ -4543,7 +4577,11 @@ nothing; `ls` is unchanged.
   else it stays where it was.
   After a reload, a reconnect or a restart of the server every shell is hidden (8.2.5) and the
   header's dot says it is there (12.5).
-- **A session running in another terminal**: the card of 7.9.
+- **A session running in another terminal**: the card of 7.9, whose `Watch (read-only)` opens a
+  watch (7.11). While one runs, the session's terminal view shows it under the session's header and
+  a bar, `Watching <tmux pane>, read-only`, with `Stop`; what is typed there goes nowhere, so the
+  hint to type for a size (8.2.6) is not shown over it. A refusal of either button shows its line on
+  the card.
 - **A session not running**: the **resume card**: how it ended (exited normally, ended
   unexpectedly, mid-turn), last activity, the directory, the exact command (design 7.6's), the flags
   that will not be passed on, a warning when the transcript is expiring; for an expired session the
@@ -6331,6 +6369,10 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   folder and its environment are the server's, and the parser refuses any other field of the act
   (8.2.3; a test holds it). A shell is what the user could open in any terminal: it gives a
   proven connection nothing it did not have (it can type `!` commands into any session already).
+  `act watch` (8.2.3, 7.11) starts tmux, read-only, on the pane a session runs in: it names only
+  that session; tmux is the one on the server's `PATH`, and the pane, the arguments, the
+  environment and the first size are the server's. It shows a proven connection a tmux window it
+  could show itself from any session; `act unwatch` names a watch and ends nothing else.
   From issue #234 `act env-hint-seen` (8.2.3, 5.2) closes the bar of a changed startup file: it
   names nothing (no path, no time), and what it stores is the time the server itself read.
   From follow-up F36 a proven connection can also change skydeck's own
@@ -6454,7 +6496,8 @@ A program's output is untrusted (it may print a hostile file):
 ### 15.5 What runs
 
 The keeper runs the launch the server gives it: `claudeCommand` and the arguments design 7.6 and
-7.7 build. The server runs `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
+7.7 build, a session's shell (7.10), or a watch's `tmux` (7.11). The server runs `tmux` itself to
+find and check a watch's pane (`list-panes`, and `-V` when that fails), and `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
 `"edge"`), `wsl.exe` (the keep-alive) and `python3` (keepers), each with an argument list; `skydeck
 window` runs `window.edge` (the window). `rundll32.exe url.dll,FileProtocolHandler` opens what it is
 given as the Windows shell would, a program or a `file:` address included: 9.6's check (`http` or
@@ -6581,7 +6624,7 @@ are problems.
 | profile folder | it cannot be derived (5.4) and `window.profileDir` is not set. |
 | runtime directory | it is not mode 700 or not the user's, or a socket path would be 108 bytes or longer. The line names the directory the store records, or else which rule chose it (4.2), and says `info` when `XDG_RUNTIME_DIR` was passed over because the user does not linger (systemd would remove it when the last terminal closes). |
 | vendored files | a file of `vendor/MANIFEST.json` is missing or its hash differs (a broken checkout). |
-| keepers | never: `info` counts them from their `.pid` lines (4.2), alive by design 5.5's rule, with their keeper versions and whether each program was started; from issue #199 a session's shell's keeper is counted too, and its line says so after its version (`keeper <id>: running (pid 4242, keeper version 4, a session's shell, its program started)`, 7.10); the server's line (`<n> terminals`, from its list) does not count a shell; it never connects to a keeper (7.1). When a server runs, `GET /status` adds what it knows. A `.pid` line of a dead keeper is `info` (removed at the next server start); a `.pid` file that cannot be read is named on its own, as one whose keeper cannot be judged. |
+| keepers | never: `info` counts them from their `.pid` lines (4.2), alive by design 5.5's rule, with their keeper versions and whether each program was started; from issue #199 a session's shell's keeper is counted too, and its line says so after its version (`keeper <id>: running (pid 4242, keeper version 4, a session's shell, its program started)`, 7.10); from version 5 the line can be a watch's too, and says `a session's shell or a watch` (7.11); the server's line (`<n> terminals`, from its list) does not count a shell or a watch; it never connects to a keeper (7.1). When a server runs, `GET /status` adds what it knows. A `.pid` line of a dead keeper is `info` (removed at the next server start); a `.pid` file that cannot be read is named on its own, as one whose keeper cannot be judged. |
 
 In a test sandbox (`SKYDECK_TEST_NO_WINDOWS=1`, 17) `doctor` and `uninstall` read nothing under
 `/mnt/`: the directory `SKYDECK_TEST_MNT_C` names stands for `/mnt/c`, and without it the C: drive
@@ -7644,7 +7687,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W19 | **Real claude**: does `waitingFor` tell a permission prompt from a question? | B | 12.4 |
 | W20 | Privilege management does not block or prompt for `msedge.exe`, `wsl.exe` and `rundll32.exe` (with `window.links` `"default"` the server starts it for every link) started through interop; a silent block of `rundll32.exe` shows as a link that opens nowhere with an empty key bar. | A | 2, 5.3, 6.1, 9.6 |
 | W21 | **Real claude**: a turn that ends in a session that is not selected shows "finished · not seen"; selecting it for 1.5 s clears it; a permission dialog shows "asks". | B | 10.3, 12.4 |
-| W22 | **Real claude**: a session started in a WSL terminal shows "running in another terminal", Resume is refused with the guard's message, and after `/exit` it resumes into the window. | A | 7.9 |
+| W22 | **Real claude**: a session started in a WSL terminal shows "running in another terminal", Resume is refused with the guard's message, and after `/exit` it resumes into the window. One in a tmux pane can be watched, read-only, across a restart of the server. | A | 7.9, 7.11 |
 | W23 | **Real claude**: which `CLAUDE*` variables Claude Code sets for the programs it runs — print the variable names (never their values) in a session's `!env` against a plain shell's — to confirm 7.4's list. And `skydeck window` run from a session's `!` command refuses (5.1). | A | 5.1, 7.4 |
 | W24 | Crash dumps: kill a stand-in keeper, and a throwaway `node` started through the launcher's `/usr/bin/python3 -I -S -c` program (soft core limit 1 byte), by SIGSEGV; does a dump appear in WSL's crash folder (`%Temp%\wsl-crashes`, or `crashDumpFolder` in `.wslconfig`)? Neither should. | A | 2 |
 | W25 | A Windows program holding the port: with a small Windows program listening on `127.0.0.1:<port>` before skydeck's server starts, does the WSL server still answer from Windows on `[::1]:<port>`? If it does, a program between page and server is possible (15.3). Also: does Edge drop a service worker whose script the real server answers with 404? Answered for Chromium by the page suite (17.4, plan task 26): no, the worker keeps answering and stays registered; Edge itself is still to be checked here. | A | 15.3 |
@@ -7771,7 +7814,8 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
   scrollback in the page); a bounded byte log (scrollback lost); `script` (cannot resize); Claude
   Code's own `--bg` and `claude attach` (attached sessions render fullscreen, background sessions
   move into a worktree). A node-pty keeper where python3 is missing is a later option.
-- **Showing or taking over a terminal started elsewhere** (7.9), and jumping to its WezTerm tab
+- **Taking over a terminal started elsewhere** (7.9), showing one that is not a tmux pane (one that
+  is can be watched, 7.11), and jumping to its WezTerm tab
   (`wezterm cli activate-pane`, untested).
 - **An XTVERSION answer** until W5 decides; the **kitty keyboard protocol** and `modifyOtherKeys`
   (xterm.js 6.1, re-evaluated when it is released); **WebGL rendering**.
@@ -7857,6 +7901,6 @@ tracks of 2026-11-13; their prototypes and evidence are kept with the research n
 | An Edge window started through interop survives a WSL stop. | inferred (W16) |
 | WSL can hang after hibernation (issue #8696); new `wsl.exe` sessions can time out on WSL 3.0.3 (#42006). | documentation (WSL issues) |
 | On one Windows PC: the Edge WebView2 runtime is installed; WSL 3.0.5 with systemd, no `.wslconfig`, NAT networking, interop on; python3 3.12. Whether a managed PC runs unsigned programs from user folders is unknown. | verified (read-only look under `/mnt/c`) |
-| Sessions started in another terminal cannot be shown: their pty master belongs to that terminal; `reptyr` needs ptrace (`ptrace_scope` is 1); reading `/dev/pts/N` steals input. | verified |
+| Sessions started in another terminal cannot be taken over, and one outside tmux cannot be shown (in a tmux pane, tmux itself shows it: 7.11): their pty master belongs to that terminal; `reptyr` needs ptrace (`ptrace_scope` is 1); reading `/dev/pts/N` steals input. | verified |
 | `←` on the empty prompt of a session started in a terminal backgrounds it into a session with a new id, run under a `claude bg-pty-host` re-parented to init (outside the terminal's process tree), and opens agent view in the terminal; `leftArrowOpensAgents` `false` in the global config file turns that shortcut off for sessions started later; `--settings` cannot set that key (7.9; design.md 14). | documentation (code.claude.com/docs/en/agent-view and the settings reference, 2026-11-17); the process tree and the new id observed (Claude Code 2.1.311, follow-up F11) |
 

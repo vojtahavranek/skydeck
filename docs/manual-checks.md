@@ -891,13 +891,39 @@ Write down: any dialog's exact text, and what you chose.
 ## W22. A session from another terminal (real claude)
 
 In W: `cd ~/skydeck-try && claude`, send one prompt. In the window its row shows `running in another
-terminal`; select it: a card with its pid, its terminal device and its directory, and no way to
-show or resume it in the window (Enter shows the card). In a second W, `skydeck resume <ref>` is
+terminal`; select it: a card with its pid, its terminal device and its directory, a button `Watch
+(read-only)`, and no way to resume it in the window (Enter shows the card). This terminal is not in
+tmux, so `Watch (read-only)` is refused on the card: `this session's terminal is not a tmux pane that
+skydeck can reach; only a session in tmux can be watched`. In a second W, `skydeck resume <ref>` is
 refused with the guard's message (`skydeck: <short id> is running (pid <n>)`, exit 4). Then `/exit`
 the session in the first W. Within a few seconds its row in the window is not running and shows the
 resume card; Enter resumes it into the window, with its conversation.
 
-Write down: what the card showed; whether the resume into the window worked.
+**The same in tmux** (tmux 3.2 or newer: `tmux -V`), with the throwaway session only:
+
+1. In W: `cd ~/skydeck-try && tmux new-session -s watch-try`, then `claude` in it, and one prompt.
+   Press Ctrl+B, C for a second tmux window, and Ctrl+B, 0 to go back to the first. Expect: the
+   session's row in the window says `running in another terminal`.
+2. Select the row and press `Watch (read-only)`. Expect: within a few seconds the session's screen,
+   under a bar `Watching watch-try:0.0, read-only` with `Stop`.
+3. Look at W. Expect: its tmux window has the size it had (nothing redrawn narrower, no dots at the
+   edge), and it is still on window 0. Press Ctrl+B, 1 in W. Expect: W shows the second window, the
+   skydeck window goes on showing Claude Code. Press Ctrl+B, 0 again.
+4. Click into the watched screen in the skydeck window and type `hello`. Expect: nothing appears,
+   neither there nor in W, and no hint to type. Type `hello` in W. Expect: it appears in both. Remove
+   it again.
+5. Press `Stop`. Expect: the card of a session in another terminal is back; W is unchanged; in a
+   second W, `tmux ls` lists `watch-try` and no `skydeck-watch-…`.
+6. Press `Watch (read-only)` again, then run `skydeck window --restart` in the second W. Expect: the
+   page connects again and shows the watch again; what you type in W then appears in it at once.
+7. In W detach with Ctrl+B, D, and make the skydeck window smaller. Expect: the watch fills the
+   smaller size. `tmux attach -t watch-try` in W. Expect: W's window has W's size again.
+8. This step ends the throwaway session. In the second W: `tmux kill-session -t watch-try`. Expect:
+   within about ten seconds the watch is gone and the session shows the resume card; `tmux ls` lists
+   neither `watch-try` nor a `skydeck-watch-…`.
+
+Write down: what the card showed; whether the resume into the window worked; `tmux -V`; and each step
+of the watch that was not as expected.
 
 ## W23. What Claude Code sets for the programs it runs (real claude)
 
