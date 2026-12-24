@@ -48,6 +48,7 @@ const CHANGEABLE = [
   'window.keepAlive',
   'window.updateCheck',
   'window.copyOnSelect',
+  'window.oneLineHeader',
   'window.webAddresses',
   'window.envHint',
   'window.sessionHint',
@@ -73,6 +74,7 @@ const AT_ONCE = [
   'window.links',
   'window.updateCheck',
   'window.copyOnSelect',
+  'window.oneLineHeader',
   'window.webAddresses',
   'window.envHint',
   'window.sessionHint',
@@ -261,7 +263,7 @@ describe('the table (G1): one row for every key of Config', () => {
     assert.match(SETTINGS['window.sessionHint'].meaning, /skydeck doctor/);
     assert.deepEqual(
       Object.keys(SETTINGS).filter((key) => SETTINGS[key as SettingKey].control === 'switch'),
-      ['window.copyOnSelect'],
+      ['window.copyOnSelect', 'window.oneLineHeader'],
     );
     assert.equal(SETTINGS['window.copyOnSelect'].group, 'The window');
     assert.equal(SETTINGS['window.copyOnSelect'].nullable, false);
@@ -824,6 +826,7 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.links': 'edge',
       'window.updateCheck': 'off',
       'window.copyOnSelect': false,
+      'window.oneLineHeader': true,
       'window.webAddresses': 'text',
       'window.envHint': 'off',
       'window.sessionHint': 'off',

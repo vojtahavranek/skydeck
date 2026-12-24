@@ -632,6 +632,9 @@ export interface ListMessage {
    *  for the reader: absent (a scripted list of the test helpers) is false — the page holds no
    *  default of its own. */
   copyOnSelect?: boolean;
+  /** `window.oneLineHeader` as the running server uses it: the session's header is one line.
+   *  Absent is false. */
+  oneLineHeader?: boolean;
   /** How many status buttons config.json has (src/window/buttons.ts): the page asks for their
    *  state only when there are some. Absent is none. */
   statusButtons?: number;

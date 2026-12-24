@@ -1230,6 +1230,7 @@ describe('writeWindowConfig (A32)', () => {
       links: 'edge',
       updateCheck: 'off',
       copyOnSelect: true,
+      oneLineHeader: false,
       webAddresses: 'links',
       envHint: 'on',
       sessionHint: 'on',
@@ -1251,6 +1252,7 @@ describe('writeWindowConfig (A32)', () => {
       updateCheck: 'off',
       // Issue #184: the default; a test that needs it off says so.
       copyOnSelect: true,
+      oneLineHeader: false,
       webAddresses: 'links',
       envHint: 'on',
       sessionHint: 'on',
@@ -1268,6 +1270,7 @@ describe('writeWindowConfig (A32)', () => {
       port: 47000,
       updateCheck: 'daily',
       copyOnSelect: false,
+      oneLineHeader: false,
       webAddresses: 'text',
     });
     const config = loadConfig(realPlatform().files, `${s.skydeckHome}/config/config.json`);
@@ -1280,6 +1283,7 @@ describe('writeWindowConfig (A32)', () => {
       links: 'default',
       updateCheck: 'daily',
       copyOnSelect: false,
+      oneLineHeader: false,
       webAddresses: 'text',
       envHint: 'on',
       sessionHint: 'on',

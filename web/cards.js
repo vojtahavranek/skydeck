@@ -46,6 +46,7 @@ import {
   timesText,
   titleSourceText,
 } from './header-text.js';
+import { createHeaderFit } from './header-fit.js';
 import { unreadAct } from './attention-text.js';
 import { setHotkeyLabel } from './hotkey.js';
 import { elsewhereText, iconTip, rowText } from './list-text.js';
@@ -67,6 +68,8 @@ import { SHELL_TEXTS, shellControl } from './shell-panel-text.js';
  *   toast is app.js's
  * @property {(sessionId: string) => void} unread S2 12.4: mark unread, or read a row with a mark
  *   seeing clears; the act and the toast are app.js's
+ * @property {() => void} keepKeyboard gives the keyboard to the zone when what had it is no longer
+ *   seen (a header button that left the one-line row as the window got narrower)
  * @property {(sessionId: string) => 'unread' | 'read' | null} unreadAnswered S2 12.4: this page's
  *   act on the session the server took that no list shows yet (`unreadAct`'s `answered`)
  * @property {(sessionId: string) => void} shell issue #199: the header's Shell, which opens, shows
@@ -621,22 +624,48 @@ export function createCards(root, deps) {
   });
 
   head.append(top, sub, prsLine, noteLineOf);
+  // One line (cards.css): the parts whose words or presence change what the row needs.
+  const rowParts = [title, group, dir, noteText, ticketItem, chip, items, shortId, shellMark];
+  rowParts.push(actions, ticketButton, prsButton);
+  const fitHeader = createHeaderFit(
+    head,
+    prsButton,
+    () =>
+      JSON.stringify([
+        noteText.dataset['empty'],
+        ...rowParts.map((part) => (part.hidden ? null : part.textContent)),
+      ]),
+    deps.keepKeyboard,
+  );
   /** @type {ReturnType<typeof setTimeout> | null} */
   let copiedTimer = null;
+  /**
+   * What the last click on the short id did, '' for nothing: after the id, and in one line over it
+   * (cards.css draws the id's `data-said` there).
+   * @param {string} text
+   */
+  const sayCopied = (text) => {
+    setText(copied, text);
+    if (text === '') {
+      delete shortId.dataset['said'];
+    } else {
+      setData(shortId, 'said', text);
+    }
+  };
   // A click copies; it takes no keyboard, so that the terminal or the list keeps it.
   shortId.addEventListener('mousedown', (event) => event.preventDefault());
   shortId.addEventListener('click', () => {
     const id = headId;
     /** @param {string} text */
     const say = (text) => {
-      copied.textContent = text;
+      sayCopied(text);
       if (copiedTimer !== null) {
         clearTimeout(copiedTimer);
       }
       copiedTimer = setTimeout(() => {
         // Late or not, it clears only its own line (header() clears it for another session).
         copiedTimer = null;
-        if (copied.textContent === text) copied.textContent = '';
+        if (copied.textContent === text) sayCopied('');
       }, COPIED_MS);
     };
     const clipboard = /** @type {Clipboard | undefined} */ (navigator.clipboard);
@@ -1214,7 +1243,7 @@ export function createCards(root, deps) {
         // "id copied" was about the session shown before.
         if (copiedTimer !== null) clearTimeout(copiedTimer);
         copiedTimer = null;
-        setText(copied, '');
+        sayCopied('');
       }
       headId = row.id;
       shownHead = { row, term, now, selected };
@@ -1333,6 +1362,7 @@ export function createCards(root, deps) {
       setData(noteText, 'empty', String(note.empty));
       paintAges();
       setHidden(head, false);
+      fitHeader();
     },
     /**
      * @param {RowPayload} row

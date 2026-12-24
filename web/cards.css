@@ -837,3 +837,186 @@
 .help-note {
   margin: 6px 0;
 }
+
+/* The session's header in one line, with config.json `window.oneLineHeader` (web/app.js sets
+   `data-header`): the four lines' parts become items of one row (display: contents), the short id
+   and the buttons last; the times, where the title comes from and the flags are left out, and so
+   are the hints of an empty note and of no pull request.
+   Whether there is one line or four follows the right side's width alone, never the session: a
+   change of session then never resizes the terminal. It is asked of the right side, since a
+   container's query cannot style the container itself (the header's height). */
+.right-zone[data-header='line'] {
+  container: right-zone / inline-size;
+}
+@container right-zone (min-width: 720px) {
+  .right-zone[data-header='line'] {
+    .card-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding-top: 0;
+      padding-bottom: 0;
+      overflow: clip;
+      white-space: nowrap;
+    }
+    .header-top,
+    .header-sub,
+    .header-prs,
+    .header-note {
+      display: contents;
+    }
+    .header-times,
+    .header-source,
+    .header-flags,
+    .header-prs-none,
+    .header-copied,
+    .header-pr-items:empty,
+    .header-note-text[data-empty='true'] {
+      display: none;
+    }
+    /* Every part that can shorten starts at its least width and grows up to what it needs, never
+       more (a shorter one is whole): so the row runs past its end exactly when it does not fit
+       (web/header-fit.js). The title has room for about 16 characters; the dot is whole, 6 px
+       before it. */
+    .header-title {
+      flex: 4 0 148px;
+      max-width: max-content;
+    }
+    .header-state-icon {
+      flex: none;
+      margin-right: -2px;
+    }
+    /* The chips stay; they are whole before any other part has more than its least. */
+    .header-group,
+    .header-ticket,
+    .header-chip {
+      flex: 1000 0 60px;
+      max-width: max-content;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .header-group {
+      margin-left: 0;
+    }
+    .header-group-key {
+      max-width: 10em;
+    }
+    .header-group-edit {
+      margin-left: -6px;
+    }
+    .header-group-add {
+      margin-left: 0;
+    }
+    .header-ticket-text {
+      max-width: 9em;
+    }
+    .header-ticket-status {
+      max-width: 7em;
+    }
+    /* What a click on the short id says, for a moment: over the id and, when it is longer, over
+       what stands before it, so that it is whole and moves nothing however full the row is. */
+    .header-id {
+      position: relative;
+    }
+    .header-id[data-said]::after {
+      content: attr(data-said);
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      right: 0;
+      min-width: 100%;
+      background: var(--panel);
+    }
+    .header-dir,
+    .header-note-text,
+    .header-pr-items {
+      flex: 1 0 104px;
+      max-width: max-content;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    /* The ticket and the pull requests after the note, whose line is the last in the page. */
+    .header-ticket,
+    .header-chip,
+    .header-pr-items {
+      order: 2;
+    }
+    /* The short id, the buttons and `+ ticket` / `+ PR` stand together at the end, a line between
+       them. */
+    .header-id {
+      order: 3;
+    }
+    .card-header::before {
+      content: '';
+      order: 3;
+      margin: 0 -8px 0 auto;
+    }
+    .header-actions {
+      order: 4;
+      margin-left: 0;
+    }
+    .header-actions::before,
+    .header-actions::after {
+      content: '';
+      align-self: stretch;
+      margin: 2px;
+      border-left: 1px solid var(--line);
+    }
+    .header-ticket-button,
+    .header-prs-button {
+      order: 5;
+      margin-left: 0;
+    }
+  }
+  /* The row short of room: parts leave whole, one step after the other in this order, while the
+     row does not fit (web/header-fit.js sets `data-left`, the number of steps taken). Their list
+     keys and dialogs remain. */
+  .right-zone[data-header='line'] {
+    .card-header:is(
+        [data-left='1'],
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-dir,
+    .card-header:is(
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-note-text,
+    .card-header:is(
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-id,
+    .card-header:is(
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-pr-items,
+    .card-header:is([data-left='5'], [data-left='6'], [data-left='7'], [data-left='8'])
+      .header-restart,
+    .card-header:is([data-left='6'], [data-left='7'], [data-left='8']) .header-unread,
+    .card-header:is([data-left='7'], [data-left='8']) .header-park,
+    .card-header:is([data-left='8']) .header-shell {
+      display: none;
+    }
+  }
+}
