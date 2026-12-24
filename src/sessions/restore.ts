@@ -293,33 +293,42 @@ interface Run {
 /** C23's reason. */
 const EMPTY_BATCH = 'no session of this batch started';
 
-/** Whether systemd is emptying /tmp now; false whenever it cannot be told. */
-async function tmpCleanupRuns(deck: Deck): Promise<boolean> {
+/**
+ * Whether systemd is emptying /tmp now: `no` also whenever it cannot be told, but for a question
+ * that ran out of its time (`timed-out`).
+ */
+async function askTmpCleanup(deck: Deck): Promise<'yes' | 'no' | 'timed-out'> {
   try {
-    const { code, stdout } = await deck.platform.runner.run(
+    const { code, stdout, timedOut } = await deck.platform.runner.run(
       'systemctl',
       ['show', TMP_CLEANUP_SERVICE, '--property=ActiveState', '--value'],
       { timeoutMs: TMP_CLEANUP_ASK_MS },
     );
+    if (timedOut) {
+      return 'timed-out';
+    }
     // A oneshot service is `activating` until its program has ended.
-    return code === 0 && stdout.trim() === 'activating';
+    return code === 0 && stdout.trim() === 'activating' ? 'yes' : 'no';
   } catch {
-    return false; // systemctl cannot be started: a restore never fails because of this question
+    return 'no'; // systemctl cannot be started: a restore never fails because of this question
   }
 }
 
 /**
  * 7.8: right after a boot systemd may still be emptying /tmp, and would remove the socket on which
  * a Claude Code started now receives messages. Waits until it is done, the signal is aborted (the
- * caller looks at it next) or the limit has passed. The limit counts on the clock that cannot step:
- * the wall clock may be set right after a boot.
+ * caller looks at it next) or the limit has passed. A first question that times out waits for
+ * nothing; one after a `yes` does not end the wait, because systemd is slow to answer just when a
+ * boot is busy. The limit counts on the clock that cannot step: the wall clock may be set right
+ * after a boot.
  */
 async function awaitTmpCleanup(run: Run): Promise<void> {
   const { clock } = run.deck.platform;
   const sinceNs = clock.monotonicNs();
   let said = false;
   while (!aborted(run)) {
-    if (!(await tmpCleanupRuns(run.deck)) || aborted(run)) {
+    const runs = await askTmpCleanup(run.deck);
+    if (runs === 'no' || (runs === 'timed-out' && !said) || aborted(run)) {
       return;
     }
     if (!said) {

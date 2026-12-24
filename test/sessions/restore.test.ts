@@ -1878,6 +1878,47 @@ test('any answer but activating, a failure or a time-out: no wait and no line ab
   }
 });
 
+test('a look that times out during the wait does not end it; any other failure does', async (t) => {
+  const slow = runResult({ code: null, timedOut: true });
+  const cases: [string, (RunResult | Error)[]][] = [
+    ['time-outs, then active', [inState('activating'), slow, slow, inState('active')]],
+    [
+      'time-out, activating, active',
+      [inState('activating'), slow, inState('activating'), inState('active')],
+    ],
+    ['exit 1', [inState('activating'), runResult({ code: 1 })]],
+    ['not found', [inState('activating'), runResult({ code: null, notFound: true })]],
+    ['rejects', [inState('activating'), new Error('EACCES')]],
+  ];
+  for (const [what, answers] of cases) {
+    const { d, entries, sleeps } = fiveToRestore(t);
+    // Past the listed answers: activating, so that a wait that goes on too long is seen.
+    const calls = systemd(d, (index) => {
+      const answer = answers[index] ?? inState('activating');
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+    assert.equal(calls.length, answers.length, what);
+    assert.equal(sleeps.length, answers.length - 1, what);
+    assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] }, what);
+    assert.deepEqual(lines, [TMP_WAITING, `started 00000001 ${titleOf(entries, sid(1))}`], what);
+  }
+});
+
+test('looks that time out during the wait count into its 5 minutes', async (t) => {
+  const { d, entries, sleeps } = fiveToRestore(t);
+  systemd(d, (index) => {
+    if (index === 0) return inState('activating');
+    d.clock.advanceMs(2000);
+    return runResult({ code: null, timedOut: true });
+  });
+  const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+  assert.equal(sleeps.length, 100);
+  assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] });
+  assert.deepEqual(lines.slice(0, 2), [TMP_WAITING, TMP_GOING_ON]);
+});
+
 test('after 5 minutes of the clean-up restore says that it goes on, and does; a wall clock step changes nothing', async (t) => {
   const { d, entries, sleeps } = fiveToRestore(t);
   systemd(d, (index) => {

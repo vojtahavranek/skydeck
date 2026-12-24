@@ -1014,7 +1014,9 @@ started meanwhile receives messages. So before anything starts and before any lo
 restore asks systemd (`systemctl show`, at most 2 seconds) whether that service is still
 `activating`. While it is, restore says so in one line and asks again once a second, for at most 5
 minutes; then it says that it goes on anyway. Any other answer, no `systemctl`, an error or a
-time-out: it goes on at once and says nothing. With nothing selected it does not ask.
+time-out: it goes on at once and says nothing. But once it waits, a question that times out does not
+end the wait (systemd answers slowly just when a boot is busy): restore asks again, within the same
+5 minutes. With nothing selected it does not ask.
 
 Sessions are resumed in tabs, `restoreBatch` at a time (default 3). Each one goes
 through the guard of 7.6 and takes its lock, on state refreshed just before it: opening a tab
