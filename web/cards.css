@@ -870,17 +870,22 @@
     .header-source,
     .header-flags,
     .header-prs-none,
-    .header-copied:empty,
+    .header-copied,
     .header-pr-items:empty,
     .header-note-text[data-empty='true'] {
       display: none;
     }
     /* Every part that can shorten starts at its least width and grows up to what it needs, never
        more (a shorter one is whole): so the row runs past its end exactly when it does not fit
-       (web/header-fit.js). The dot is whole, and the title has room for about 16 characters. */
-    .header-title-box {
-      flex: 4 0 168px;
+       (web/header-fit.js). The title has room for about 16 characters; the dot is whole, 6 px
+       before it. */
+    .header-title {
+      flex: 4 0 148px;
       max-width: max-content;
+    }
+    .header-state-icon {
+      flex: none;
+      margin-right: -2px;
     }
     /* The chips stay; they are whole before any other part has more than its least. */
     .header-group,
@@ -909,12 +914,19 @@
     .header-ticket-status {
       max-width: 7em;
     }
-    /* Said for a moment, and no reason for a part to leave. */
-    .header-copied {
-      min-width: 0;
-      flex: 0 1 auto;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    /* What a click on the short id says, for a moment: over the id and, when it is longer, over
+       what stands before it, so that it is whole and moves nothing however full the row is. */
+    .header-id {
+      position: relative;
+    }
+    .header-id[data-said]::after {
+      content: attr(data-said);
+      position: absolute;
+      z-index: 1;
+      top: 0;
+      right: 0;
+      min-width: 100%;
+      background: var(--panel);
     }
     .header-dir,
     .header-note-text,
@@ -932,8 +944,7 @@
     }
     /* The short id, the buttons and `+ ticket` / `+ PR` stand together at the end, a line between
        them. */
-    .header-id,
-    .header-copied {
+    .header-id {
       order: 3;
     }
     .card-header::before {

@@ -4143,7 +4143,9 @@ between them. Left out: the times, where the title comes from, the flags, and th
 note and of no pull request. The names for a screen reader and the order of Tab are those of four
 lines. The title keeps room for about 16 characters (less when it is shorter). When the row is short
 of room, parts leave whole, in this order: the directory, the note, the short id, the open pull
-requests, then the buttons in the order above — Restart, Unread / Read, Park / Unpark, Shell —; the
+requests, then the buttons in the order above — Restart, Unread / Read, Park / Unpark, Shell — (a
+button that leaves with the keyboard on it gives it back to the zone); what a click on the short id
+says stands over the id for its moment and moves nothing; the
 three chips stay and are cut with an ellipsis, none under 60 px unless it is shorter. The page
 measures which leave (`web/header-fit.js`): as few as let the title keep its room and every other
 part its least width, so a session with a short title keeps what one with a long title loses, and a

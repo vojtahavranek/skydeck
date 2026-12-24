@@ -57,6 +57,8 @@ interface Session {
   row: Row;
   selected?: Row;
   runs: boolean;
+  /** false: it runs here without a shell. */
+  shell?: false;
 }
 
 const FULL: Session = {
@@ -99,6 +101,21 @@ interface World {
 
 async function world(t: TestContext, chromium: Browser, first: Session): Promise<World> {
   const page = await newPage(t, chromium);
+  // Each list has a number (which the page ignores), so that a case waits for its own list.
+  await page.addInitScript(() => {
+    const Native = window.WebSocket;
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        this.addEventListener('message', (message) => {
+          if (typeof message.data !== 'string') return;
+          const { testList } = JSON.parse(message.data) as { testList?: number };
+          if (testList !== undefined) Reflect.set(globalThis, 'testList', testList);
+        });
+      }
+    };
+  });
+  let count = 0;
   const listFor = (session: Session, oneLineHeader: boolean): Row => {
     const { runs } = session;
     const list = scriptedList(
@@ -118,26 +135,18 @@ async function world(t: TestContext, chromium: Browser, first: Session): Promise
         ticket: null,
         ...session.selected,
       },
-      runs ? [{ id: TERM_B, of: TERM_A }] : [],
+      runs && session.shell !== false ? [{ id: TERM_B, of: TERM_A }] : [],
     ) as { sections: { rows: Row[] }[] };
     Object.assign(list.sections[0]?.rows[0] as Row, { endable: runs }, session.row);
-    return { ...list, oneLineHeader };
+    return { ...list, oneLineHeader, testList: count };
   };
   const w = await editWorld(t, page, () => listFor(first, true));
   const show = async (session: Session, oneLine = true): Promise<void> => {
+    count += 1;
     w.list(() => listFor(session, oneLine));
-    await page.waitForFunction(
-      ({ title, mode, runs }) =>
-        document.querySelector('#cards .header-title')?.textContent === title &&
-        document.getElementById('right-zone')?.dataset['header'] === mode &&
-        (document.querySelector('#cards .header-shell') !== null) === runs,
-      {
-        title: session.row['title'] as string,
-        mode: oneLine ? 'line' : 'lines',
-        runs: session.runs,
-      },
-      { timeout: PAGE_WAIT_MS },
-    );
+    await page.waitForFunction((count) => Reflect.get(globalThis, 'testList') === count, count, {
+      timeout: PAGE_WAIT_MS,
+    });
     await painted(page);
   };
   await show(first);
@@ -165,9 +174,9 @@ async function drawn(page: Page): Promise<Drawn> {
     const left = box.left + parseFloat(style.paddingLeft);
     const right = box.right - parseFloat(style.paddingRight);
     const names = [
-      'state-icon title group group-edit group-add dir ticket chip pr-items note-text id copied',
+      'state-icon title group group-edit group-add dir ticket chip pr-items note-text id',
       'note-button shell restart done park unread ticket-button prs-button',
-      'times source flags prs-none state',
+      'times source flags prs-none',
     ]
       .join(' ')
       .split(' ');
@@ -189,6 +198,12 @@ async function drawn(page: Page): Promise<Drawn> {
       if (/button|shell|restart|done|park|unread|edit|add|icon|^id$/.test(name)) {
         if (r.width === 0 || node.scrollWidth > node.clientWidth) wrong.push(`${name} cut`);
       }
+      if (
+        /^(group|ticket|chip)$/.test(name) &&
+        getComputedStyle(node).textOverflow !== 'ellipsis'
+      ) {
+        if (oneRow) wrong.push(`${name} without an ellipsis`);
+      }
       const next = parts[at + 1];
       if (oneRow && next !== undefined && r.right > next.r.left + 0.5) {
         wrong.push(`${name} over ${next.name}`);
@@ -196,6 +211,11 @@ async function drawn(page: Page): Promise<Drawn> {
     });
     if (oneRow && Math.abs((parts.at(-1)?.r.right ?? 0) - right) > 0.5) {
       wrong.push('the buttons not at the right end');
+    }
+    for (const side of ['::before', '::after']) {
+      const line = getComputedStyle(head.querySelector('.header-actions') as Element, side);
+      const drawn = line.content === '""' && line.borderLeftWidth === '1px';
+      if (oneRow && !drawn) wrong.push(`no line ${side} the buttons`);
     }
     const title = head.querySelector('.header-title') as HTMLElement;
     return {
@@ -467,6 +487,8 @@ test('the one-line header', async (t) => {
       await painted(page);
       assert.ok((await parts()).includes('dir'), 'a wider window');
       await page.setViewportSize({ width: 1240, height: 700 });
+      await painted(page);
+      assert.deepEqual(await parts(), less, 'narrow again');
       await show(long, false);
       assert.equal(await leftOf(page), null, 'off');
       await show(long, true);
@@ -518,16 +540,167 @@ test('the one-line header', async (t) => {
   );
 
   await t.test(
-    'a click on the short id says so beside it, with the row full: nothing cut, the same height',
+    'one thing changed at a time at a width where it decides what leaves: the row is as fitted anew, both ways',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      const fresh = async (session: Session): Promise<string | null> => {
+        await show(session, false);
+        await show(session, true);
+        return leftOf(page);
+      };
+      const row = (more: Row): Session => ({ ...FULL, row: { ...FULL.row, ...more } });
+      const cases: [string, Session, Session][] = [
+        ['the group', FULL, row({ group: 'R' })],
+        ['the directory', FULL, row({ dir: '/w' })],
+        ['the note', FULL, row({ noteHead: ['ok'] })],
+        ['the open pull requests', FULL, row({ prs: [{ ...pr(7, 'draft'), repo: 'a/b' }] })],
+        ['a shell opened', FULL, { ...FULL, shell: false }],
+        ['Park, Unpark', FULL, row({ parked: false })],
+        ['Done, Undone', { ...FULL, runs: false }, { ...row({ done: true }), runs: false }],
+      ];
+      for (const [what, a, b] of cases) {
+        let decides = 0;
+        for (let width = 1120; width <= 1760 && decides < 2; width += 16) {
+          await page.setViewportSize({ width, height: 700 });
+          const [ofA, ofB] = [await fresh(a), await fresh(b)];
+          if (ofA === ofB) continue;
+          decides += 1;
+          await show(a);
+          assert.equal(await leftOf(page), ofA, `${what}, there at ${width} px`);
+          await show(b);
+          assert.equal(await leftOf(page), ofB, `${what}, and back at ${width} px`);
+          assert.deepEqual((await drawn(page)).wrong, [], `${what} at ${width} px`);
+        }
+        assert.equal(decides, 2, `${what} decides at two widths (else this tests nothing)`);
+      }
+    },
+  );
+
+  await t.test(
+    'without an open pull request (merged ones only) the row has no empty place for them',
+    async (t) => {
+      const merged = PRS.slice(3);
+      const { page } = await world(t, chromium, {
+        row: { title: LONG, prs: merged, chip: windowChip(merged as { level: string }[]) },
+        runs: false,
+      });
+      await page.setViewportSize({ width: 1400, height: 700 });
+      await painted(page);
+      const { parts, wrong } = await drawn(page);
+      assert.ok(parts.includes('chip') && !parts.includes('pr-items'), parts.join(' '));
+      assert.deepEqual(wrong, []);
+    },
+  );
+
+  await t.test(
+    'a click on the short id says so in its place, all of it seen, and moves nothing: at the narrowest width that shows the id and where the row is full',
     async (t) => {
       const { page } = await world(t, chromium, FULL);
-      for (const width of [1680, 1920]) {
-        await page.setViewportSize({ width, height: 700 });
-        await page.locator('#cards .header-id').click();
-        await showsText(page, '#cards .header-copied', /copied|could not copy/);
-        const now = await drawn(page);
-        assert.ok(now.parts.indexOf('copied') === now.parts.indexOf('id') + 1, now.parts.join(' '));
-        assert.deepEqual([now.height, now.wrong], [36, []], `at ${width} px`);
+      let narrowest = 1120;
+      for (; ; narrowest += 4) {
+        assert.ok(narrowest < 1920, 'a width that shows the id');
+        await page.setViewportSize({ width: narrowest, height: 700 });
+        await painted(page);
+        if ((await drawn(page)).parts.includes('id')) break;
+      }
+      const places = (): Promise<string[]> =>
+        page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('#cards .card-header *')]
+            .filter((node) => node.checkVisibility())
+            .map((node) => {
+              const r = node.getBoundingClientRect();
+              return `${node.className}: ${r.left} ${r.width} ${node.scrollWidth}`;
+            }),
+        );
+      for (const said of ['could not copy the id', 'id copied']) {
+        if (said === 'id copied') {
+          await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+            origin: new URL(page.url()).origin,
+          });
+          await page.bringToFront();
+        }
+        for (const width of [narrowest, narrowest + 8, narrowest + 112]) {
+          const where = `${said} at ${width} px`;
+          await page.setViewportSize({ width, height: 700 });
+          await page.waitForSelector('#cards .header-id:not([data-said])');
+          await painted(page);
+          const before = await places();
+          await page.locator('#cards .header-id').click();
+          await page.waitForSelector(`#cards .header-id[data-said="${said}"]`);
+          const seen = await page.evaluate(() => {
+            const id = document.querySelector('#cards .header-id') as HTMLElement;
+            const style = getComputedStyle(id, '::after');
+            const pen = document.createElement('canvas').getContext('2d');
+            if (pen === null) throw new Error('no canvas');
+            pen.font = getComputedStyle(id).font;
+            const r = id.getBoundingClientRect();
+            const px = parseFloat(style.width);
+            const y = r.top + r.height / 2;
+            return {
+              text: style.content,
+              room: px - pen.measureText(id.dataset['said'] ?? '').width,
+              // Nothing lies over its ends.
+              ends: [r.right - px + 1, r.right - 1].map(
+                (x) => document.elementFromPoint(x, y) === id,
+              ),
+              covers: px >= r.width,
+            };
+          });
+          assert.equal(seen.text, JSON.stringify(said), where);
+          assert.ok(seen.room >= -0.5, `${where}: ${seen.room} px of room`);
+          assert.deepEqual([seen.ends, seen.covers], [[true, true], true], where);
+          assert.deepEqual(await places(), before, `${where}: nothing moves`);
+          const now = await drawn(page);
+          assert.deepEqual([now.height, now.wrong], [36, []], where);
+        }
+      }
+    },
+  );
+
+  await t.test(
+    'a window made narrower while a button that leaves has the keyboard gives it to the zone; one that stays keeps it',
+    async (t) => {
+      const { page } = await world(t, chromium, FULL);
+      await page.setViewportSize({ width: 1400, height: 700 });
+      await painted(page);
+      const at = (): Promise<string> =>
+        page.evaluate(() => {
+          const node = document.activeElement;
+          if (document.getElementById('terminal')?.contains(node) === true) return 'terminal';
+          return node?.classList.contains('header-done') === true ? 'Done' : (node?.tagName ?? '');
+        });
+      await page.locator('#cards .header-done').focus();
+      await page.setViewportSize({ width: 1140, height: 700 });
+      await sleep(300);
+      assert.equal(await at(), 'Done');
+      await page.setViewportSize({ width: 1400, height: 700 });
+      await painted(page);
+      await page.locator('#cards .header-restart').focus();
+      await page.setViewportSize({ width: 1140, height: 700 });
+      await until(async () => (await at()) === 'terminal', 'the terminal has the keyboard');
+    },
+  );
+
+  await t.test(
+    'One-line header switched while the New session form is shown: the new session gets the rows the terminal area has',
+    async (t) => {
+      for (const to of [true, false]) {
+        const { page, w, show } = await world(t, chromium, BARE_RUNNING);
+        await page.setViewportSize({ width: 1300, height: 700 });
+        const rowsIn = async (oneLine: boolean): Promise<unknown> => {
+          await show(BARE_RUNNING, oneLine);
+          await sleep(800); // the page's resize for it
+          return w.sent.filter((message) => message['t'] === 'resize').at(-1)?.['rows'];
+        };
+        const wanted = await rowsIn(to);
+        assert.notEqual(await rowsIn(!to), wanted, 'the switch changes the rows');
+        await page.keyboard.press('Control+Shift+N');
+        await page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+        await show(BARE_RUNNING, to);
+        await page.fill('input[name="directory"]', '/home/u/project');
+        await page.locator('#cards button', { hasText: 'Start' }).click();
+        const act = await w.act(1);
+        assert.deepEqual([act['kind'], act['rows']], ['new', wanted], `one line: ${to}`);
       }
     },
   );

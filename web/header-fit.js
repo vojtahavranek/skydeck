@@ -18,9 +18,10 @@ export const LAST_STEP = 8;
  * @param {HTMLElement} head the header, in the page
  * @param {HTMLElement} last the row's last button
  * @param {() => string} shows what the row shows that takes room, read without a layout
+ * @param {() => void} keepKeyboard called when a narrower row hid the button that had the keyboard
  * @returns {() => void} fits the row; for after each change of what the header shows
  */
-export function createHeaderFit(head, last, shows) {
+export function createHeaderFit(head, last, shows, keepKeyboard) {
   let width = 0;
   /** What the row was fitted for; '' while it is not one line. */
   let fitted = '';
@@ -31,15 +32,16 @@ export function createHeaderFit(head, last, shows) {
     return last.getBoundingClientRect().right <= end + 0.5;
   };
 
-  const fit = () => {
+  const oneLine = () => {
     const zone = head.closest('.right-zone');
-    if (!(zone instanceof HTMLElement) || zone.dataset['header'] !== 'line') {
+    return zone instanceof HTMLElement && zone.dataset['header'] === 'line';
+  };
+
+  const fit = () => {
+    if (!oneLine()) {
       fitted = '';
       delete head.dataset['left'];
       return;
-    }
-    if (head.hidden || width === 0) {
-      return; // the observer calls once it is laid out, before it is painted
     }
     const now = `${width}\n${shows()}`;
     if (now === fitted) {
@@ -61,7 +63,12 @@ export function createHeaderFit(head, last, shows) {
 
   new ResizeObserver((entries) => {
     width = entries.at(-1)?.contentRect.width ?? 0;
+    const had = document.activeElement;
     fit();
+    // Not after a render's fit: the render itself looks after the keyboard.
+    if (oneLine() && had !== null && head.contains(had) && !had.checkVisibility()) {
+      keepKeyboard();
+    }
   }).observe(head);
   return fit;
 }

@@ -454,6 +454,7 @@ const cards = createCards(dom.cards, {
   unreadAnswered: (sessionId) => state.unreadAnswered.get(sessionId) ?? null,
   // Issue #199: the header's Shell is the header's own session's, which the pane shows.
   shell: () => pressShell(true, true),
+  keepKeyboard: () => keepKeyboard(),
   say: (text) => say(text),
   watchFavourites: (listener) => {
     favouritesListener = listener;
@@ -2935,7 +2936,6 @@ function render() {
   dom.rightZone.dataset.pane = pane.kind;
   dom.rightZone.dataset.paneTerm = pane.kind === 'terminal' ? pane.term.id : '';
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
-  headerHeight(); // the header may have become one line, or four, since it was last drawn
   cards.hide();
   switch (pane.kind) {
     case 'terminal':
@@ -3007,13 +3007,20 @@ function render() {
 
 /**
  * The right side's header's height (`#cards .card-header`, a hook of contract 2.9): as it is now
- * while one is shown, else as last shown; 0 before any was shown (Z1, item 5).
+ * while one is shown, else as the hidden one would be, 0 before any was shown (Z1, item 5): the
+ * window's width or One-line header can have changed since it was last seen.
  * @returns {number}
  */
 function headerHeight() {
   const header = dom.cards.querySelector('.card-header');
-  if (header instanceof HTMLElement && header.checkVisibility()) {
+  if (
+    header instanceof HTMLElement &&
+    (header.checkVisibility() || (header.hidden && state.headerHeight > 0))
+  ) {
+    const { hidden } = header;
+    header.hidden = false; // for the measure only: nothing is painted in between
     state.headerHeight = header.getBoundingClientRect().height;
+    header.hidden = hidden;
   }
   return state.headerHeight;
 }
