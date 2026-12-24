@@ -11,6 +11,7 @@ import { encodeOutputFrame } from '../src/window/protocol.ts';
 import type { StreamSink } from '../src/window/hub.ts';
 import type { RunningServer } from '../src/window/server.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { needsMac, onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { serverKeepers } from '../test/helpers/registry.ts';
 import { readRecords } from '../test/helpers/standin.ts';
@@ -498,7 +499,33 @@ test('the terminal view', async (t) => {
   );
 
   await t.test(
+    'on a Mac: one answer per query, and no input after the command, whose Enter may come with its keys',
+    { skip: needsMac() },
+    async (t) => {
+      const l = await launched(t, chromium);
+      l.d.resumable(S1);
+      await resumeHere(l.page, S1);
+      await untilScreen(l.page, promptOf(S1));
+      await l.page.keyboard.type('/query');
+      await mark(l.page, 'enter');
+      await l.page.keyboard.press('Enter');
+      const answers = (): string[] =>
+        recordsOf(l.d.record, S1).flatMap((entry) => (entry.ev === 'answer' ? [entry.query] : []));
+      await until(() => answers().length >= ANSWERED.length, 'every query answered');
+      await sleep(2500); // the stand-in closes its queries after 2 s; a late answer would be input
+      assert.deepEqual(answers().sort(), [...ANSWERED].sort(), 'one answer for each');
+      assert.equal(inputOf(l.d.record, S1), hexOf('/query\r'), 'the page answered nothing');
+      const sent = after(await logOf(l.page), 'enter').filter(
+        (entry) => entry.e === 'out' && entry.t === 'input',
+      );
+      assert.equal(sent.length, 1, 'the page sent only the Enter');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
     '/query: the stand-in records exactly one answer per query (the screen side’s), and the page sends nothing for any of them',
+    { skip: onMac('a Mac hands keys typed fast to the program in one read, the Enter with them') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);
@@ -659,7 +686,43 @@ test('the terminal view', async (t) => {
   );
 
   await t.test(
+    'on a Mac: OSC 52 writes the clipboard from the shown terminal; not from a hidden one, nor a read, one that is not base64 or a payload over 1 MiB',
+    { skip: needsMac() },
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      await allowClipboard(page, l.server.port);
+      const sinks = captureSinks(l.server);
+      // The latest sink each time: a page that falls behind gets a new one (S2 8.2.8).
+      const osc52 = (term: string, payload: string): void => {
+        const sink = sinks.get(term);
+        assert.ok(sink !== undefined);
+        sink.output(Buffer.from(`\x1b]52;c;${payload}\x07`, 'latin1'));
+      };
+      const base64 = (text: string): string => Buffer.from(text, 'utf8').toString('base64');
+      d.resumable(S1);
+      d.resumable(S2);
+      const hidden = await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      const shown = await resumeHere(page, S2);
+      await untilScreen(page, promptOf(S2));
+      osc52(shown, base64('from-the-shown-one'));
+      await until(async () => (await clipboardText(page)) === 'from-the-shown-one', 'written');
+      osc52(hidden, base64('from-a-hidden-one'));
+      osc52(shown, '?');
+      osc52(shown, '%%% not base64 %%%');
+      osc52(shown, base64('x'.repeat(MiB + 1)));
+      await sleep(1000);
+      assert.equal(await clipboardText(page), 'from-the-shown-one', 'none of them wrote it');
+      osc52(shown, base64('through the same path'));
+      await until(async () => (await clipboardText(page)) === 'through the same path', 'written');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
     'OSC 52 writes the clipboard from the shown terminal of a focused, visible window only; not from a hidden terminal, an unfocused or hidden window, nor a read, a payload over 1 MiB or one that is not base64',
+    { skip: onMac("a Mac's loopback takes less at once than this case sends") },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -840,6 +903,7 @@ test('the terminal view', async (t) => {
 
   await t.test(
     "links: the bar's Open opens a link on the terminal's first row, which the bar covers; the bar goes, the link is no longer armed, and its next Ctrl+click shows the bar again",
+    { skip: onMac('port: until M2a') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -1265,6 +1329,7 @@ test('the terminal view', async (t) => {
 
   await t.test(
     'find: Ctrl+Shift+F finds a line printed 3,000 lines up; a paste into its field works and reaches no program; Esc gives the terminal the keyboard back',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -1314,6 +1379,7 @@ test('the terminal view', async (t) => {
 
   await t.test(
     'input-full (the program stalled, a large paste): shown on its terminal once input is refused and not before, kept while input is refused, gone once input is taken again',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -1693,6 +1759,7 @@ test('the terminal view', async (t) => {
 
   await t.test(
     "text of a notice selected with the mouse stays selected while the terminal's output and sizes arrive, and Ctrl+C copies it; Ctrl+Shift+C copies the terminal's selection; the program's window title is ignored",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;

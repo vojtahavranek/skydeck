@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { isAlive, isLiveFileTrusted, isSessionId, readLiveFiles } from '../../src/claude/live.ts';
 import type { LiveFile, ProcessKey } from '../../src/claude/live.ts';
 import type { Files } from '../../src/platform/types.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   BOOT_A,
   BOOT_B,
@@ -333,49 +334,53 @@ test('readLiveFiles uses a file only when the pid inside is the number in its na
   );
 });
 
-test('readLiveFiles never opens a name other than <digits>.json', (t) => {
-  const { platform, places } = testPlatform(t);
-  const dir = join(places.claudeHome, 'sessions');
-  mkdirSync(dir, { recursive: true });
-  const names = [
-    '4246.json.tmp',
-    '.4242.json.abc.tmp',
-    'abc.json',
-    'credentials.json',
-    '4242.json.bak',
-    '-4242.json',
-    '+4242.json',
-    ' 4242.json',
-    '4242.JSON',
-    '4242json',
-    '.json',
-    'x4242.json',
-  ];
-  for (const name of names) {
-    putVariant(places.claudeHome, name, { pid: 4242 });
-  }
-  mkdirSync(join(dir, 'subdir.json'));
-  const touched: string[] = [];
-  const spy = new Proxy(platform.files, {
-    get(target, prop, receiver) {
-      const member: unknown = Reflect.get(target, prop, receiver);
-      if (typeof member !== 'function' || prop === 'list') return member;
-      return (path: string, ...rest: unknown[]) => {
-        touched.push(path);
-        return (member as (...args: unknown[]) => unknown).call(target, path, ...rest);
-      };
-    },
-  }) as Files;
-  assert.deepEqual(readLiveFiles(spy, places.claudeHome), []);
-  assert.deepEqual(touched, []);
-  // Dot-segments and the directory itself are never opened either.
-  putFixture(places.claudeHome, 'busy.json');
-  assert.equal(readLiveFiles(spy, places.claudeHome).length, 1);
-  assert.deepEqual(
-    touched.filter((path) => !/\/sessions\/[0-9]+\.json$/.test(path)),
-    [],
-  );
-});
+test(
+  'readLiveFiles never opens a name other than <digits>.json',
+  { skip: onMac("a Mac's file system does not tell A from a") },
+  (t) => {
+    const { platform, places } = testPlatform(t);
+    const dir = join(places.claudeHome, 'sessions');
+    mkdirSync(dir, { recursive: true });
+    const names = [
+      '4246.json.tmp',
+      '.4242.json.abc.tmp',
+      'abc.json',
+      'credentials.json',
+      '4242.json.bak',
+      '-4242.json',
+      '+4242.json',
+      ' 4242.json',
+      '4242.JSON',
+      '4242json',
+      '.json',
+      'x4242.json',
+    ];
+    for (const name of names) {
+      putVariant(places.claudeHome, name, { pid: 4242 });
+    }
+    mkdirSync(join(dir, 'subdir.json'));
+    const touched: string[] = [];
+    const spy = new Proxy(platform.files, {
+      get(target, prop, receiver) {
+        const member: unknown = Reflect.get(target, prop, receiver);
+        if (typeof member !== 'function' || prop === 'list') return member;
+        return (path: string, ...rest: unknown[]) => {
+          touched.push(path);
+          return (member as (...args: unknown[]) => unknown).call(target, path, ...rest);
+        };
+      },
+    }) as Files;
+    assert.deepEqual(readLiveFiles(spy, places.claudeHome), []);
+    assert.deepEqual(touched, []);
+    // Dot-segments and the directory itself are never opened either.
+    putFixture(places.claudeHome, 'busy.json');
+    assert.equal(readLiveFiles(spy, places.claudeHome).length, 1);
+    assert.deepEqual(
+      touched.filter((path) => !/\/sessions\/[0-9]+\.json$/.test(path)),
+      [],
+    );
+  },
+);
 
 test('readLiveFiles does not open a file named abc.json whose mode is 000 (and does not throw)', (t) => {
   const { platform, places } = testPlatform(t);
@@ -547,4 +552,15 @@ test('isLiveFileTrusted does not look at the boot id', (t) => {
     processes: { 4242: { stat: statLine(4242, START), cmdline: ['claude'] } },
   });
   assert.equal(isLiveFileTrusted(liveFile(t, 'busy.json'), proc), true);
+});
+
+test("readLiveFiles reads a Mac's procStart, the text of ps -o lstart= in UTC", (t) => {
+  const { platform, places } = testPlatform(t);
+  putVariant(places.claudeHome, '1.json', { pid: 1, procStart: 'Thu Nov  5 09:12:33 2026' });
+  putVariant(places.claudeHome, '2.json', { pid: 2, procStart: 'Fri Nov  5 09:12:33 2026' });
+  putVariant(places.claudeHome, '3.json', { pid: 3, procStart: 'Do Nov  5 09:12:33 2026' });
+  assert.deepEqual(
+    readLiveFiles(platform.files, places.claudeHome).map((f) => f.procStart),
+    [Date.UTC(2026, 10, 5, 9, 12, 33) / 1000, null, null],
+  );
 });

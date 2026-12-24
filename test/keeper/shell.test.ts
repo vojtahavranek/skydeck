@@ -22,6 +22,7 @@ import {
 } from '../helpers/keeper.ts';
 import type { Keeper } from '../helpers/keeper.ts';
 import type { KeeperSpec, ShellSpec } from '../../src/window/frames.ts';
+import { onMac } from '../helpers/mac.ts';
 import { SHELL_PROMPT } from '../helpers/shell-standin.ts';
 
 const OF = 'a1b2c3d4e5f6';
@@ -69,34 +70,38 @@ describe("keeper version 4: a session's shell", { concurrency: true }, () => {
     await gone(k);
   });
 
-  test("`file` runs with the spec's argv as given (argv[0] `-<name>`), in the spec's cwd, with exactly the spec's environment", async (t) => {
-    const box = keeperSandbox(t);
-    const cwd = join(box.s.home, 'project');
-    mkdirSync(cwd);
-    const out = join(box.s.root, 'argv0.json');
-    const script = [
-      "const fs = require('node:fs');",
-      'fs.writeFileSync(process.argv[1], JSON.stringify({',
-      '  argv0: process.argv0, cwd: process.cwd(), env: Object.keys(process.env).sort() }));',
-    ].join('\n');
-    const k = await box.start({
-      shell: { file: process.execPath, argv: ['-argv0-standin', '-e', script, out], cwd },
-    });
-    const { client } = await k.claim();
-    client.send('G');
-    started(await client.next('T'));
-    const x = exit(await client.next('X', 15_000));
-    assert.deepEqual([x.code, x.signal], [0, null], client.output());
+  test(
+    "`file` runs with the spec's argv as given (argv[0] `-<name>`), in the spec's cwd, with exactly the spec's environment",
+    { skip: onMac("a Mac's sh adds variables of its own to the environment") },
+    async (t) => {
+      const box = keeperSandbox(t);
+      const cwd = join(box.s.home, 'project');
+      mkdirSync(cwd);
+      const out = join(box.s.root, 'argv0.json');
+      const script = [
+        "const fs = require('node:fs');",
+        'fs.writeFileSync(process.argv[1], JSON.stringify({',
+        '  argv0: process.argv0, cwd: process.cwd(), env: Object.keys(process.env).sort() }));',
+      ].join('\n');
+      const k = await box.start({
+        shell: { file: process.execPath, argv: ['-argv0-standin', '-e', script, out], cwd },
+      });
+      const { client } = await k.claim();
+      client.send('G');
+      started(await client.next('T'));
+      const x = exit(await client.next('X', 15_000));
+      assert.deepEqual([x.code, x.signal], [0, null], client.output());
 
-    const got = JSON.parse(readFileSync(out, 'utf8')) as {
-      argv0: string;
-      cwd: string;
-      env: string[];
-    };
-    assert.equal(got.argv0, '-argv0-standin');
-    assert.equal(got.cwd, cwd);
-    assert.deepEqual(got.env, Object.keys(k.spec.env).sort());
-  });
+      const got = JSON.parse(readFileSync(out, 'utf8')) as {
+        argv0: string;
+        cwd: string;
+        env: string[];
+      };
+      assert.equal(got.argv0, '-argv0-standin');
+      assert.equal(got.cwd, cwd);
+      assert.deepEqual(got.env, Object.keys(k.spec.env).sort());
+    },
+  );
 
   test('a `file` that is not there: T, then X 127, and the pty line names the file', async (t) => {
     const box = keeperSandbox(t);

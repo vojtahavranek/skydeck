@@ -15,10 +15,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-# Three kinds of job run side by side (S2 17.5), so that a pull request waits for its slowest job
+# Four kinds of job run side by side (S2 17.5), so that a pull request waits for its slowest job
 # (about 10 minutes) and not for the sum of them (about 32 minutes when they ran in one job):
 # - lint: the format check, both type checks, shellcheck and py_compile;
 # - unit: `npm test`, in shards;
+# - unit (macos): `npm test` on a Mac, in shards (Node 24 only), on every pull request too: what a
+#   Mac has not is skipped there by name (`onMac`, test/helpers/mac.ts);
 # - page: `npm run test:page`, in shards (Node 24 only).
 # A shard is Node's own `--test-shard=i/n`: the sorted list of test files is cut into n parts by taking
 # every n-th file, so no file is named here and a new test file needs no upkeep. The option is given
@@ -130,6 +132,28 @@ jobs:
       - run: npm test
         timeout-minutes: 20
         env:
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
+
+  # The suite on a Mac. TMPDIR: the runner's own is too long for the path of a socket in a sandbox.
+  unit-macos:
+    name: unit (macos, ${{ matrix.shard }})
+    runs-on: macos-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm test
+        timeout-minutes: 20
+        env:
+          TMPDIR: /tmp
           NODE_OPTIONS: --test-shard=${{ matrix.shard }}
 
   # The page suite (S2 17.4, 17.5): Node 24 only, with Chromium cached under the pinned Playwright's

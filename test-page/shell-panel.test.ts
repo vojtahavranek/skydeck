@@ -14,6 +14,7 @@ import type { TestContext } from 'node:test';
 
 import type { Browser, Page } from 'playwright';
 
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { stillRuns } from '../test/helpers/keeper.ts';
 import { SHELL_PROMPT } from '../test/helpers/shell-standin.ts';
@@ -615,6 +616,7 @@ test("issue #199: the keyboard between the session's terminal and its shell, and
 
   await t.test(
     'A10: find, copy, the paste and the raw Ctrl+Shift+V act on the terminal that has the keyboard: the shell, then the session',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await withShell(t, chromium);
       const { page, d } = l;

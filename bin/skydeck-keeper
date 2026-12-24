@@ -40,7 +40,8 @@ def _excepthook(kind, value, traceback):
 
 sys.excepthook = _excepthook
 
-import collections  # noqa: E402  (after the hook, so that a failing import is logged by kind too)
+import calendar  # noqa: E402  (after the hook, so that a failing import is logged by kind too)
+import collections  # noqa: E402
 import ctypes  # noqa: E402
 import fcntl  # noqa: E402
 import json  # noqa: E402
@@ -73,6 +74,12 @@ REFUSED = "the server refused the start"
 CANNOT_START = "the program could not be started"
 
 LIBC = ctypes.CDLL(None, use_errno=True)
+
+# Where the process facts come from; an absolute SKYDECK_TEST_PROC is the tests' own.
+PROC = os.environ.get("SKYDECK_TEST_PROC", "")
+if not PROC.startswith("/"):
+    PROC = "/proc"
+MAC = not os.access(PROC + "/self/stat", os.R_OK)  # a Mac has no /proc: ps and sysctl instead
 
 
 def test_number(name, default):
@@ -227,19 +234,78 @@ def read_spec():
     return spec if valid else None
 
 
+def ask(*argv):
+    """What a program prints, in English and UTC; OSError when it fails or takes 2 s (the server
+    waits 5 for a keeper, which asks twice)."""
+    import subprocess  # only a Mac needs it
+
+    # The system's folders last: the PATH of the server that started this may lack /usr/sbin.
+    env = {
+        "PATH": os.environ.get("PATH", "") + ":/usr/bin:/bin:/usr/sbin:/sbin",
+        "LC_ALL": "C",
+        "TZ": "UTC",
+    }
+    try:
+        done = subprocess.run(
+            argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2
+        )
+    except subprocess.SubprocessError:
+        raise OSError(argv[0])
+    if done.returncode != 0:
+        raise OSError(argv[0])
+    return done.stdout.decode("ascii").strip()
+
+
 def proc_start(pid):
-    """Field 22 of /proc/<pid>/stat (design 5.5); OSError, ValueError or IndexError otherwise."""
-    with open("/proc/%d/stat" % pid, "rb") as f:
+    """Field 22 of /proc/<pid>/stat (design 5.5), on a Mac the seconds since 1970 of ps's lstart;
+    OSError, ValueError or IndexError otherwise."""
+    if MAC:
+        text = ask("ps", "-o", "lstart=", "-p", str(pid))
+        return calendar.timegm(time.strptime(text, "%a %b %d %H:%M:%S %Y"))
+    with open("%s/%d/stat" % (PROC, pid), "rb") as f:
         stat = f.read()
     return int(stat[stat.rindex(b")") + 2 :].split(b" ")[19])
 
 
 def boot_id():
-    with open("/proc/sys/kernel/random/boot_id", "rb") as f:
-        text = f.read().decode("ascii").strip()
+    if MAC:
+        text = ask("sysctl", "-n", "kern.bootsessionuuid").lower()
+    else:
+        with open(PROC + "/sys/kernel/random/boot_id", "rb") as f:
+            text = f.read().decode("ascii").strip()
     if not text or any(c.isspace() for c in text):
         raise ValueError("boot id")
     return text
+
+
+def peer_uid(sock):
+    """The user of the process that connected, or -1."""
+    if hasattr(socket, "SO_PEERCRED"):
+        try:
+            cred = sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
+        except OSError:
+            return -1
+        return struct.unpack("3i", cred)[1]
+    uid, gid = ctypes.c_uint32(), ctypes.c_uint32()  # a Mac: uid_t and gid_t
+    failed = LIBC.getpeereid(sock.fileno(), ctypes.byref(uid), ctypes.byref(gid))
+    return -1 if failed else uid.value
+
+
+def forbid_dumps():
+    """No core dump can carry the spec, piped or not (S2 2); a Mac has no prctl, and writes a dump
+    only where the soft core limit allows one."""
+    global _core_soft
+    if MAC:
+        _core_soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, hard))
+        return True
+    try:
+        return LIBC.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
+    except AttributeError:
+        return False
+
+
+_core_soft = None  # a Mac: the soft core limit the program gets back
 
 
 # The second byte of a character whose lead byte allows less than 0x80–0xBF (no overlong form, no
@@ -312,6 +378,8 @@ def run_program(go_r, spec):
                 os._exit(127)
             if spec["coreSoft"] is not None:
                 set_core_soft(spec["coreSoft"])
+            elif _core_soft is not None:
+                resource.setrlimit(resource.RLIMIT_CORE, (_core_soft, resource.getrlimit(resource.RLIMIT_CORE)[1]))
             argv = spec["argv"]
             file = spec.get("file") or argv[0]  # a shell's spec names its program (version 4)
             try:
@@ -626,13 +694,7 @@ class Keeper:
             except OSError:
                 return
             sock.setblocking(False)
-            try:
-                _, uid, _ = struct.unpack(
-                    "3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-                )
-            except OSError:
-                uid = -1
-            if uid != os.getuid():
+            if peer_uid(sock) != os.getuid():
                 log("peer-refused")
                 sock.close()
                 continue
@@ -828,12 +890,7 @@ class Keeper:
 
 
 def main():
-    # Before anything holds the spec: no core dump can carry it, piped or not (S2 2).
-    try:
-        undumpable = LIBC.prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0
-    except AttributeError:
-        undumpable = False
-    if not undumpable:
+    if not forbid_dumps():  # before anything holds the spec
         log("dumpable")
     spec = read_spec()
     if spec is None:

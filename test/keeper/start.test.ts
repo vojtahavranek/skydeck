@@ -22,8 +22,11 @@ import {
   typeLine,
   until,
 } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 type StartRecord = Extract<StandinRecord, { ev: 'start' }>;
 
@@ -208,22 +211,26 @@ describe('keeper: what starts the program', { concurrency: true }, () => {
     assert.equal(later.hello.exited, null);
   });
 
-  test('the program does not inherit python3’s ignored SIGPIPE and SIGXFSZ', async (t) => {
-    const box = keeperSandbox(t);
-    box.s.link('grep');
-    const k = await box.start({ spec: { argv: ['sh', '-c', 'grep SigIgn /proc/$$/status'] } });
-    const { client } = await k.claim();
-    client.send('G');
-    await client.next('X');
-    const match = /SigIgn:\s*([0-9a-f]{16})/.exec(client.output());
-    assert.ok(match?.[1], `no SigIgn line in ${JSON.stringify(client.output())}`);
-    // Bits 13 (SIGPIPE) and 25 (SIGXFSZ); other ignored signals may come from the test runner.
-    assert.equal(BigInt(`0x${match[1]}`) & 0x1001000n, 0n);
-  });
+  test(
+    'the program does not inherit python3’s ignored SIGPIPE and SIGXFSZ',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = keeperSandbox(t);
+      box.s.link('grep');
+      const k = await box.start({ spec: { argv: ['sh', '-c', 'grep SigIgn /proc/$$/status'] } });
+      const { client } = await k.claim();
+      client.send('G');
+      await client.next('X');
+      const match = /SigIgn:\s*([0-9a-f]{16})/.exec(client.output());
+      assert.ok(match?.[1], `no SigIgn line in ${JSON.stringify(client.output())}`);
+      // Bits 13 (SIGPIPE) and 25 (SIGXFSZ); other ignored signals may come from the test runner.
+      assert.equal(BigInt(`0x${match[1]}`) & 0x1001000n, 0n);
+    },
+  );
 });
 
 describe('keeper: the process', { concurrency: true }, () => {
-  test('the keeper is not dumpable; its program is', async (t) => {
+  test('the keeper is not dumpable; its program is', { skip: READS_PROC }, async (t) => {
     const box = keeperSandbox(t);
     const k = await box.start();
     // Non-dumpable: the kernel gives its /proc files to root (there is no Dumpable line in
@@ -241,83 +248,101 @@ describe('keeper: the process', { concurrency: true }, () => {
     assert.ok(readFileSync(`/proc/${t1.pid}/environ`).length > 0);
   });
 
-  test('the program gets the spec soft core limit, not the keeper’s', async (t) => {
-    const box = keeperSandbox(t);
-    if (coreLimits('self').hard === '0') {
-      t.skip('the hard core limit is 0 here: no soft limit can be given to the program');
-      return;
-    }
-    const k = await box.start();
-    const { client } = await k.claim();
-    client.send('G');
-    await client.next('T');
-    const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
-    assert.equal(start.coreSoft, k.spec.coreSoft);
-    assert.notEqual(coreLimits(k.pid).soft, k.spec.coreSoft, 'the keeper has another limit');
-  });
-
-  test('the pid line goes through a temporary name that is never <id>.pid', async (t) => {
-    // Task 15's listKeeperLines reads every file named <12 hex>.pid under terms/.
-    const box = keeperSandbox(t);
-    const seen = new Set<string>();
-    const watcher = watch(box.termsDir, (_event, name) => {
-      if (name !== null) {
-        seen.add(String(name));
+  test(
+    'the program gets the spec soft core limit, not the keeper’s',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = keeperSandbox(t);
+      if (coreLimits('self').hard === '0') {
+        t.skip('the hard core limit is 0 here: no soft limit can be given to the program');
+        return;
       }
-    });
-    try {
       const k = await box.start();
       const { client } = await k.claim();
-      client.send('G'); // the line is written again, with started 1
+      client.send('G');
       await client.next('T');
-      await until(() => k.pidLine()?.keeper?.started === true, 'the line says started 1');
-      await sleep(200);
-      const own = [`${k.spec.id}.pid`, `${k.spec.id}.sock`];
-      const temporaries = [...seen].filter((name) => !own.includes(name));
-      assert.ok(temporaries.length > 0, `a temporary file was seen: ${[...seen].join(' ')}`);
-      for (const name of temporaries) {
-        assert.match(name, new RegExp(`^\\.${k.spec.id}\\.${k.pid}\\.tmp$`));
+      const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
+      assert.equal(start.coreSoft, k.spec.coreSoft);
+      assert.notEqual(coreLimits(k.pid).soft, k.spec.coreSoft, 'the keeper has another limit');
+    },
+  );
+
+  test(
+    'the pid line goes through a temporary name that is never <id>.pid',
+    { skip: onMac('a Mac can name the watched folder itself among its changes') },
+    async (t) => {
+      // Task 15's listKeeperLines reads every file named <12 hex>.pid under terms/.
+      const box = keeperSandbox(t);
+      const seen = new Set<string>();
+      const watcher = watch(box.termsDir, (_event, name) => {
+        if (name !== null) {
+          seen.add(String(name));
+        }
+      });
+      try {
+        const k = await box.start();
+        const { client } = await k.claim();
+        client.send('G'); // the line is written again, with started 1
+        await client.next('T');
+        await until(() => k.pidLine()?.keeper?.started === true, 'the line says started 1');
+        await sleep(200);
+        const own = [`${k.spec.id}.pid`, `${k.spec.id}.sock`];
+        const temporaries = [...seen].filter((name) => !own.includes(name));
+        assert.ok(temporaries.length > 0, `a temporary file was seen: ${[...seen].join(' ')}`);
+        for (const name of temporaries) {
+          assert.match(name, new RegExp(`^\\.${k.spec.id}\\.${k.pid}\\.tmp$`));
+        }
+      } finally {
+        watcher.close();
       }
-    } finally {
-      watcher.close();
-    }
-  });
+    },
+  );
 
-  test('with coreSoft null the program keeps the keeper’s core limit', async (t) => {
-    const box = keeperSandbox(t);
-    const k = await box.start({ spec: { coreSoft: null } });
-    const { client } = await k.claim();
-    client.send('G');
-    started(await client.next('T'));
-    const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
-    assert.equal(start.coreSoft, coreLimits(k.pid).soft);
-  });
+  test(
+    'with coreSoft null the program keeps the keeper’s core limit',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = keeperSandbox(t);
+      const k = await box.start({ spec: { coreSoft: null } });
+      const { client } = await k.claim();
+      client.send('G');
+      started(await client.next('T'));
+      const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
+      assert.equal(start.coreSoft, coreLimits(k.pid).soft);
+    },
+  );
 
-  test('the program runs in the spec directory with exactly the spec environment', async (t) => {
-    const box = keeperSandbox(t);
-    const dir = join(box.s.home, 'project dir');
-    mkdirSync(dir);
-    const base = box.spec({ cwd: dir });
-    const env = { ...base.env, KEEPER_TEST_VALUE: 'a b\tc', WSL_INTEROP: '/run/WSL/7_interop' };
-    const k = await box.start({ spec: { ...base, env, argv: [...base.argv, '--model', 'opus'] } });
-    const { client } = await k.claim();
-    client.send('G');
-    await client.next('T');
-    const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
-    assert.equal(start.cwd, dir);
-    assert.deepEqual(start.envNames, Object.keys(env).sort());
-    assert.deepEqual(start.env, {
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      PWD: dir,
-      WSL_INTEROP: '/run/WSL/7_interop',
-      FORCE_HYPERLINK: '1',
-      SKYDECK_WINDOW: null,
-    });
-    assert.deepEqual(start.argv.slice(-2), ['--model', 'opus']);
-    assert.equal(start.cols, 80);
-    assert.equal(start.rows, 24);
-  });
+  test(
+    'the program runs in the spec directory with exactly the spec environment',
+    { skip: onMac("a Mac's sh adds variables of its own to the environment") },
+    async (t) => {
+      const box = keeperSandbox(t);
+      const dir = join(box.s.home, 'project dir');
+      mkdirSync(dir);
+      const base = box.spec({ cwd: dir });
+      const env = { ...base.env, KEEPER_TEST_VALUE: 'a b\tc', WSL_INTEROP: '/run/WSL/7_interop' };
+      const k = await box.start({
+        spec: { ...base, env, argv: [...base.argv, '--model', 'opus'] },
+      });
+      const { client } = await k.claim();
+      client.send('G');
+      await client.next('T');
+      const start = await waitForRecord(k.record, (r): r is StartRecord => r.ev === 'start', 5000);
+      assert.equal(start.cwd, dir);
+      assert.deepEqual(start.envNames, Object.keys(env).sort());
+      assert.deepEqual(start.env, {
+        TERM: 'xterm-256color',
+        COLORTERM: 'truecolor',
+        PWD: dir,
+        WSL_INTEROP: '/run/WSL/7_interop',
+        FORCE_HYPERLINK: '1',
+        SKYDECK_WINDOW: null,
+      });
+      assert.deepEqual(start.argv.slice(-2), ['--model', 'opus']);
+      assert.equal(start.cols, 80);
+      assert.equal(start.rows, 24);
+    },
+  );
 
   test('the program starts at the size the last Z gave before G', async (t) => {
     const box = keeperSandbox(t);

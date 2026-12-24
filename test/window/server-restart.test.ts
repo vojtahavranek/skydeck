@@ -14,6 +14,7 @@ import type { TestContext } from 'node:test';
 import { loadRows } from '../../src/sessions/load.ts';
 import { ENDED_IN_WINDOW } from '../../src/store/types.ts';
 import type { ListMessage, RowPayload } from '../../src/window/protocol.ts';
+import { onMac } from '../helpers/mac.ts';
 import { S1, S2, S3 } from '../helpers/platform.ts';
 import { readRecords } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
@@ -153,46 +154,51 @@ async function runsAgain(page: TestPage, sessionId: string, old: string): Promis
 }
 
 describe('restarting a session from the window (#166)', () => {
-  test('with other flags, then plainly: one hang-up each, the same number and place, the flags given and then those passed on; not done, an ordinary end; the header’s flags follow', async (t) => {
-    const { d, page, list } = await started(t, [S1, S2, S3]);
-    page.view({ selected: S2 });
-    const old = termOf(list, S2);
-    const flagged = await page.act(
-      { kind: 'restart', term: old, sessionId: S2, flags: '--model example' },
-      20_000,
-    );
-    assert.deepEqual(
-      [flagged.ok, flagged.ended, flagged.sessionId, flagged.error],
-      [true, true, S2, null],
-      JSON.stringify(flagged),
-    );
-    const again = await runsAgain(page, S2, old);
-    assert.deepEqual(drawn(again), ['S1:1', 'S2:2', 'S3:3']);
-    assertNoNumberTwice(again);
-    assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
-    await listWhere(
-      page,
-      again,
-      (candidate) =>
-        JSON.stringify(candidate.selected?.launchFlags) === JSON.stringify(['--model', 'example']),
-      'the header says --model example once the stand-in has started',
-    );
-    // Plainly: the flags of the latest start are passed on.
-    const next = termOf(again, S2);
-    const plain = await page.act({ kind: 'restart', term: next, sessionId: S2 }, 20_000);
-    assert.deepEqual([plain.ok, plain.ended], [true, true], JSON.stringify(plain));
-    const third = await runsAgain(page, S2, next);
-    assert.deepEqual(drawn(third), ['S1:1', 'S2:2', 'S3:3']);
-    assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
-    assert.equal(hups(d), 2, 'one hang-up per restart');
-    assert.equal(d.deck.store.meta(S2)?.doneAtNs ?? null, null, 'never marked done');
-    const ends = d.deck.store
-      .events()
-      .filter((event) => event.sessionId === S2 && event.rawDetail === ENDED_IN_WINDOW);
-    assert.equal(ends.length, 2, 'each end recorded as one the user asked for');
-    const row = loadRows(d.deck).find((one) => one.id === S2);
-    assert.deepEqual(row?.marks, [], 'never ended unexpectedly');
-  });
+  test(
+    'with other flags, then plainly: one hang-up each, the same number and place, the flags given and then those passed on; not done, an ordinary end; the header’s flags follow',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      const { d, page, list } = await started(t, [S1, S2, S3]);
+      page.view({ selected: S2 });
+      const old = termOf(list, S2);
+      const flagged = await page.act(
+        { kind: 'restart', term: old, sessionId: S2, flags: '--model example' },
+        20_000,
+      );
+      assert.deepEqual(
+        [flagged.ok, flagged.ended, flagged.sessionId, flagged.error],
+        [true, true, S2, null],
+        JSON.stringify(flagged),
+      );
+      const again = await runsAgain(page, S2, old);
+      assert.deepEqual(drawn(again), ['S1:1', 'S2:2', 'S3:3']);
+      assertNoNumberTwice(again);
+      assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
+      await listWhere(
+        page,
+        again,
+        (candidate) =>
+          JSON.stringify(candidate.selected?.launchFlags) ===
+          JSON.stringify(['--model', 'example']),
+        'the header says --model example once the stand-in has started',
+      );
+      // Plainly: the flags of the latest start are passed on.
+      const next = termOf(again, S2);
+      const plain = await page.act({ kind: 'restart', term: next, sessionId: S2 }, 20_000);
+      assert.deepEqual([plain.ok, plain.ended], [true, true], JSON.stringify(plain));
+      const third = await runsAgain(page, S2, next);
+      assert.deepEqual(drawn(third), ['S1:1', 'S2:2', 'S3:3']);
+      assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
+      assert.equal(hups(d), 2, 'one hang-up per restart');
+      assert.equal(d.deck.store.meta(S2)?.doneAtNs ?? null, null, 'never marked done');
+      const ends = d.deck.store
+        .events()
+        .filter((event) => event.sessionId === S2 && event.rawDetail === ENDED_IN_WINDOW);
+      assert.equal(ends.length, 2, 'each end recorded as one the user asked for');
+      const row = loadRows(d.deck).find((one) => one.id === S2);
+      assert.deepEqual(row?.marks, [], 'never ended unexpectedly');
+    },
+  );
 
   test('after a move (Open’s order kept): the restarted row keeps its place and number', async (t) => {
     const { d, page, list } = await started(t, [S1, S2, S3]);

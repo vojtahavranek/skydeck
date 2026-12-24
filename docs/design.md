@@ -80,8 +80,8 @@ section first.
 | Word | Meaning |
 |---|---|
 | session | One Claude Code conversation: a session id (UUID) and its transcript file. |
-| process | One running `claude` program, identified by (boot id, pid, process start). It holds exactly one session at a time; which one can change while it runs. |
-| boot | One run of the Linux kernel (one life of the WSL virtual machine), identified by `/proc/sys/kernel/random/boot_id`. |
+| process | One running `claude` program, identified by (boot id, pid, process start; 5.5 says what the start is). It holds exactly one session at a time; which one can change while it runs. |
+| boot | One run of the Linux kernel (one life of the WSL virtual machine), identified by `/proc/sys/kernel/random/boot_id`; on a Mac, one run of macOS, by `kern.bootsessionuuid` in lower case. |
 | launch command | The exact argument list a process was started with. |
 | project directory | The directory a session belongs to: the `cwd` of its first transcript record. |
 | label | A short name for a session, set by the user. |
@@ -129,7 +129,10 @@ spool directory and exits. Rules (principle 3):
   message becomes a space, so every line starts with its time. They never reach stdout or stderr.
 - It always exits 0.
 - It uses only `sh`, `date`, `cat`, `base64`, `mkdir` and `mv` (it reads `/proc` with `sh`'s
-  own `read`).
+  own `read`). A Mac has no `/proc`: there, told by a `/proc/self/stat` that cannot be read, it
+  also uses `ps`, `sysctl` and, only where `date` prints no nanoseconds, `perl`. All of that runs
+  inside the script's function `main`, whose stdout and stderr go nowhere, so nothing a Mac's
+  program prints can reach Claude Code.
 - It does no interpretation. Everything else happens at ingest (5.3).
 
 The settings entries are exactly:
@@ -176,7 +179,12 @@ so no value can add a line to the file.
 | `boot_id` | Content of `/proc/sys/kernel/random/boot_id`. |
 | `stat` | The line of `/proc/<claude_pid>/stat`, may be empty. |
 | `pwd` | `$PWD`. |
+| `lstart` | On a Mac only, and only when `ps` answered: the text of `LC_ALL=C TZ=UTC ps -o lstart= -p <claude_pid>` as it is. A skydeck from before it ignores the key. |
 | `argv_b64` | Base64 of `/proc/<claude_pid>/cmdline`. `SessionStart` only. |
+
+On a Mac `uptime`, `stat` and `argv_b64` are empty, `boot_id` is the output of `sysctl -n
+kern.bootsessionuuid` (upper case there; ingest takes it in lower case), and `time_ns` comes from
+`perl`'s `gettimeofday` where `date +%s%N` prints anything but digits.
 
 The inputs of these two events contain no conversation content.
 
@@ -280,7 +288,8 @@ event skydeck has of a copy's process is already that of a session the process `
 the spool files of both the copy's start and its end were lost, or no hook spoke at all and
 reconcile is the first to see a process that had cleared already (it started before `skydeck
 install`, or its hook did not run) —, that cleared session is linked in the copy's place. It heals
-itself at that session's first prompt (7.2).
+itself at that session's first prompt (7.2). On a Mac no copy is recorded, at ingest or at
+reconcile: both read a process's arguments, which skydeck does not have there.
 
 **Order.** "Earlier" and "latest" for events mean ordering by (`time_ns`, `id`), but among the
 events of ONE process (same boot, pid and process start): those are ordered by (`uptime_cs`,
@@ -295,7 +304,8 @@ files of one process take the places their names give them, in the process's ord
 process's previous event (for a link, a scripted end, the stored launch command) in it. The
 uptime's resolution is a hundredth of a second: two events in the same hundredth fall back to
 their stamps. Orders across processes stay on time. Times that are stored or shown stay wall-clock
-times.
+times. On a Mac no event has an uptime (there is no `/proc/uptime`, and no other clock is taken in
+its place), so one process's events are ordered by (`time_ns`, `id`).
 
 ### 5.4 Reconcile with live processes
 
@@ -336,6 +346,13 @@ A process recorded as (boot id, pid, process start) is alive if and only if:
 3. its start time (field 22, after the last `)`) equals the recorded process start.
 
 A live-session file is trusted only when its `pid` and `procStart` satisfy 2 and 3.
+
+On a Mac the process start is the text of `ps -o lstart=`, asked in English and UTC, as whole
+seconds since 1970: the hook writes that text, Claude Code writes it into the live-session file
+(14), and skydeck reads it itself, all through one parser (`procStartFromLstart`). skydeck answers
+from one snapshot of all processes that is at most a second old and is dropped at every refresh; a
+pid the kernel says is gone is gone at once, and one the snapshot does not hold is asked alone. Only
+a `ps` that ends with 1 and prints nothing means "no such process"; any other failure is an error.
 
 "Does not exist" means exactly that: the file is not there. When the boot id or
 `/proc/<pid>/stat` cannot be read for another reason (no permission, too many open files), the
@@ -1096,8 +1113,8 @@ could not be resumed; see above`).
   before it creates anything, and the question is asked before anything is created too, so a refusal
   or a no to `Add them?` leaves no directory, database or link behind (apart from the compile cache
   under `~/.cache/skydeck` that every run of the launcher creates, 10). First of all, before
-  config.json is read, a system without a boot id (5.5; macOS, for now) stops it with one line, exit
-  1: skydeck works on Linux and on Windows with WSL2 only, and nothing was changed; a boot id that
+  config.json is read, a system without a boot id (5.5) stops it with one line, exit 1: skydeck
+  works on Linux, on Windows with WSL2 and on a Mac only, and nothing was changed; a boot id that
   cannot be read for another reason stops it naming the cause (follow-up F23; decided by the boot
   id, not by the system's name). Then: a link is created or re-pointed only where there is nothing
   or a symbolic link; a settings file that cannot be read or is not JSON stops it; so does a
@@ -1202,7 +1219,8 @@ could not be resumed; see above`).
 - **`skydeck doctor`** reports and exits 1 on any problem: hook entries present, in either form
   (5.1), with one `info` line, never a problem and whatever `window.sessionHint` says, for a
   `SessionStart` entry of the older form that names `skydeck install`, and `<hookPath>` resolvable;
-  Node.js version; database writable; spool size, and the files in `spool/bad/` with their ages
+  Node.js version; on a Mac Apple's developer tools, one problem line when they are missing and none
+  otherwise; database writable; spool size, and the files in `spool/bad/` with their ages
   (they are removed after seven days); age of the last event; the last lines of `hook.log`; scripted
   runs dropped; what the last refresh skipped (a spool file, a process, a transcript folder or file
   that could not be read); whether `<claudeHome>/sessions` and every folder and file under
@@ -1264,7 +1282,8 @@ could not be resumed; see above`).
   after 5 s`, `exited <n>`, `ended by a signal`, `printed no version`, `could not be started:
   <code>`, or `the configuration cannot be read`, when nothing is started: the configuration's
   problem line follows the three). (3) `system: <PRETTY_NAME of /etc/os-release>, Linux <kernel
-  release>` (`Proc.kernelRelease`, `/proc/sys/kernel/osrelease`), each part `unknown` when it
+  release>` (`Proc.kernelRelease`, `/proc/sys/kernel/osrelease`), on a Mac `system: macOS
+  <ProductVersion of SystemVersion.plist>, Darwin <kern.osrelease>`, each part `unknown` when it
   cannot be read. The time limits end the program skydeck started, not what that program started
   (the inner program of a wrapper script runs on), but for the fresh shell of design-step-2.md
   16.3, whose limit ends its whole process group.
@@ -1277,6 +1296,12 @@ could not be resumed; see above`).
   names the variables the window's server's copy of the environment lacks, or has with another
   value, compared with this terminal's (inside the window: with a fresh login shell's), names
   only (design-step-2.md 5.2 and 16.3).
+
+On a Mac without Apple's developer tools `/usr/bin/git` and `/usr/bin/python3` are stubs that open
+an install window. The platform layer starts neither there: a start that leads to one of them fails
+as for a program that is not there, so every caller's words for a missing git or python3 apply.
+Whether the tools are there is asked (`xcode-select -p`, and a git in the folder it prints) only
+when one of the two is about to be started; only a yes is kept.
 
 `docs/install.md` is the guide for setting skydeck up on another machine.
 
@@ -1585,6 +1610,7 @@ inspecting local files, unless marked otherwise.
 | `-n <name>` together with `--resume <id>` keeps the session id and gives the session that name; a later `-n` wins over a stored name, and a resume without `-n` keeps the stored name. | observed |
 | Closing the terminal (SIGHUP, or the terminal side of the pty closing) fires `SessionEnd` with reason `other` and removes the live-session file, also in the middle of a turn. SIGKILL fires nothing and leaves the file with its last `status`. | observed |
 | `claude -p` and SDK runs write no live-session file that is left behind: all the files in `<claudeHome>/sessions/` on one machine where `claude -p` runs too (left-over ones of killed processes included) had `entrypoint` `cli` and `kind` `interactive`. So the hook, not a live-session file, is what shows that a scripted run holds a session (5.3). A `claude -p` prompt is written to the transcript with `turnOrigin` `sdk`, so it is not user input (5.6). | observed (local files) |
+| On a Mac a live-session file's `procStart` is the text of `ps -o lstart=` in English and UTC (`Thu Nov  5 09:12:33 2026`), and a hook gets `$CLAUDE_PID` (the `claude` process), `$CLAUDE_CODE_SESSION_ID` and `$CLAUDE_CODE_ENTRYPOINT` as on Linux; its `PATH` holds `/usr/sbin`, where `sysctl` is. | observed (Claude Code 2.1.358, macOS 26.7.1) |
 | In a hook's environment `$CLAUDE_CODE_ENTRYPOINT` is `cli` for an interactive session and `sdk-cli` for `claude -p`. Hooks fire for `-p` runs, and their command line contains `-p`. After `/clear`, the environment and the hook input both carry the new session id. | observed |
 | A session that never received a prompt has no transcript. | observed |
 | `←` on the empty prompt of a session started in a terminal moves its conversation into a background session with a new id and opens agent view in that terminal; what is typed there then goes to the background session. Its program runs under a `claude bg-pty-host` process whose parent is init, outside the terminal's process tree. The live-session file of the background session has `kind` `bg` and a `jobId` (in the one case seen, the first eight hex digits of the new session's id); the live-session file of the terminal's own program gets `parkedJobId` with the same value. skydeck reads only `kind`, and only to choose its words (follow-up F34, design-step-2.md 7.9): a holder whose trusted live-session file has `kind` `bg` runs the session in Claude Code's background; any other value, none, or a file that is not trusted reads as a session in another terminal. It reads neither `jobId` nor `parkedJobId`, and stores nothing of the three. Whether `claude --bg`, `/bg` and a copy made by `/fork` write the same `kind` was not observed. | observed (Claude Code 2.1.311, 2026-11-16, follow-up F11); `kind` `bg`, `jobId`, `parkedJobId` not documented |
@@ -1610,4 +1636,5 @@ inspecting local files, unless marked otherwise.
   itself). From follow-up F40 the window asks, on the new session, whether to carry them over
   (7.1, "Carry over after `/clear`"); nothing is copied without that answer.
 - Jumping to a terminal tab that is already open (step 2 leaves it out too).
-- macOS (no `/proc`); the process facts sit behind `src/platform/` for that reason.
+- On a Mac: the window, and the flags a process was started with (5.3 "Copies" and 7.6 rest on
+  them). `docs/plans/mac-port.md` plans both.

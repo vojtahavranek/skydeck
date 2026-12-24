@@ -16,10 +16,13 @@ import { promisify } from 'node:util';
 import type { Page } from 'playwright';
 
 import { httpHandler, loadAssets, securityHeaders } from '../src/window/assets.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { testPlatform } from '../test/helpers/platform.ts';
 import { sandbox } from '../test/helpers/sandbox.ts';
 import type { Sandbox } from '../test/helpers/sandbox.ts';
 import { browser, newPage, NOT_INSTALLED } from './helpers/browser.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const checkout = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '');
 const FIXTURE = join(checkout, 'test-page/fixtures/xterm-smoke');
@@ -139,6 +142,7 @@ test('the page suite: headless Chromium', async (t) => {
 
   await t.test(
     "Chromium runs with a sandbox's environment: another home, no display, its temporary directory and its profile in the sandbox",
+    { skip: READS_PROC },
     async () => {
       const cdp = await chromium.newBrowserCDPSession();
       const { processInfo } = await cdp.send('SystemInfo.getProcessInfo');
@@ -192,6 +196,7 @@ test('the page suite: headless Chromium', async (t) => {
 
   await t.test(
     'a page reaches nothing but 127.0.0.1: no host name resolves, and neither fetch, a WebSocket nor WebRTC reaches another loopback address',
+    { skip: onMac("only 127.0.0.1 is up on a Mac's loopback") },
     async (t) => {
       const { platform } = testPlatform(t);
       // The page's own server, without the window's policy (which would refuse these itself).
@@ -312,17 +317,21 @@ test('without Chromium for Playwright the page suite fails with the command that
   assert.deepEqual(readdirSync(tmp), []);
 });
 
-test('a browser that fails to close: its sandbox is removed all the same, and the test fails', async (t) => {
-  const s = sandbox(t);
-  const tmp = join(s.root, 'tmp');
-  mkdirSync(tmp);
+test(
+  'a browser that fails to close: its sandbox is removed all the same, and the test fails',
+  { skip: onMac("the test looks for Playwright's browsers in ~/.cache") },
+  async (t) => {
+    const s = sandbox(t);
+    const tmp = join(s.root, 'tmp');
+    mkdirSync(tmp);
 
-  const { code, stdout } = await runChild(s, 'close-fails.ts', {
-    PLAYWRIGHT_BROWSERS_PATH: BROWSERS,
-    TMPDIR: tmp,
-  });
+    const { code, stdout } = await runChild(s, 'close-fails.ts', {
+      PLAYWRIGHT_BROWSERS_PATH: BROWSERS,
+      TMPDIR: tmp,
+    });
 
-  assert.equal(code, 1);
-  assert.deepEqual(errorLines(stdout), ["error: 'the close failed on purpose'"]);
-  assert.deepEqual(readdirSync(tmp), []);
-});
+    assert.equal(code, 1);
+    assert.deepEqual(errorLines(stdout), ["error: 'the close failed on purpose'"]);
+    assert.deepEqual(readdirSync(tmp), []);
+  },
+);

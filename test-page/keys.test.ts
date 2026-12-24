@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { browser } from './helpers/browser.ts';
 import type { Logged } from './helpers/shell.ts';
@@ -60,6 +61,7 @@ test('keys in the terminal view', async (t) => {
 
   await t.test(
     'Shift+Enter → 0a; Ctrl+Shift+V → 16; Ctrl+V with text on the clipboard → a bracketed paste and never 16; Ctrl+Shift+P → nothing, the switcher shown; Esc → nothing, the switcher hidden',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;
@@ -98,71 +100,75 @@ test('keys in the terminal view', async (t) => {
     },
   );
 
-  await t.test('a paste of 2 MiB arrives whole, in input messages of at most 64 KiB', async (t) => {
-    const l = await launched(t, chromium);
-    const { page, d } = l;
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
-      origin: `http://127.0.0.1:${l.server.port}`,
-    });
-    d.resumable(S1);
-    await resumeHere(page, S1);
-    await untilScreen(page, promptOf(S1));
-    // The sizes of the input messages the page sends (under the recorder's WebSocket).
-    await page.evaluate(() => {
-      const sizes: number[] = [];
-      Reflect.set(globalThis, 'inputSizes', sizes);
-      const proto = Object.getPrototypeOf(WebSocket.prototype) as WebSocket;
-      const send = proto.send;
-      proto.send = function (this: WebSocket, data) {
-        if (typeof data === 'string') {
-          const message = JSON.parse(data) as { t?: string; data?: string };
-          if (message.t === 'input' && typeof message.data === 'string') {
-            sizes.push(new TextEncoder().encode(message.data).length);
+  await t.test(
+    'a paste of 2 MiB arrives whole, in input messages of at most 64 KiB',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page, d } = l;
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], {
+        origin: `http://127.0.0.1:${l.server.port}`,
+      });
+      d.resumable(S1);
+      await resumeHere(page, S1);
+      await untilScreen(page, promptOf(S1));
+      // The sizes of the input messages the page sends (under the recorder's WebSocket).
+      await page.evaluate(() => {
+        const sizes: number[] = [];
+        Reflect.set(globalThis, 'inputSizes', sizes);
+        const proto = Object.getPrototypeOf(WebSocket.prototype) as WebSocket;
+        const send = proto.send;
+        proto.send = function (this: WebSocket, data) {
+          if (typeof data === 'string') {
+            const message = JSON.parse(data) as { t?: string; data?: string };
+            if (message.t === 'input' && typeof message.data === 'string') {
+              sizes.push(new TextEncoder().encode(message.data).length);
+            }
           }
-        }
-        send.call(this, data);
-      };
-    });
-    const text = Array.from({ length: 2 * 1024 * 16 }, (_, i) =>
-      `${String(i).padStart(7, '0')} ${'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+'.slice(0, 55)}`.padEnd(
-        64,
-        '.',
-      ),
-    ).join('');
-    assert.equal(text.length, 2 * 1024 * 1024);
-    await clipboard(page, text);
-    const before = inputOf(d.record, S1).length;
-    await page.keyboard.press('Control+V');
-    const expected = bracketed(text);
-    await until(
-      () => inputSince(d.record, before).length >= expected.length,
-      'the whole paste read by the program',
-      60_000,
-    );
-    assert.ok(inputSince(d.record, before) === expected, 'the paste arrives whole and in order');
-    const sizes = await page.evaluate(() => Reflect.get(globalThis, 'inputSizes') as number[]);
-    assert.ok(sizes.length >= 32, `${sizes.length} messages`);
-    assert.ok(
-      sizes.every((size) => size <= 64 * 1024),
-      `at most 64 KiB each: ${Math.max(...sizes)}`,
-    );
-    assert.equal(
-      sizes.reduce((sum, size) => sum + size, 0),
-      expected.length / 2,
-    );
-    // xterm.js does not cancel a paste: the page does, so that the pasted text does not stay in
-    // xterm.js's hidden textarea (megabytes there make the page slow at everything after).
-    assert.equal(
-      await page.evaluate(
-        () =>
-          (document.querySelector('#terminal .xterm-helper-textarea') as HTMLTextAreaElement).value
-            .length,
-      ),
-      0,
-      'nothing of the paste is left in the textarea',
-    );
-    assert.deepEqual(l.problems, [], 'the page reports no problem');
-  });
+          send.call(this, data);
+        };
+      });
+      const text = Array.from({ length: 2 * 1024 * 16 }, (_, i) =>
+        `${String(i).padStart(7, '0')} ${'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-+'.slice(0, 55)}`.padEnd(
+          64,
+          '.',
+        ),
+      ).join('');
+      assert.equal(text.length, 2 * 1024 * 1024);
+      await clipboard(page, text);
+      const before = inputOf(d.record, S1).length;
+      await page.keyboard.press('Control+V');
+      const expected = bracketed(text);
+      await until(
+        () => inputSince(d.record, before).length >= expected.length,
+        'the whole paste read by the program',
+        60_000,
+      );
+      assert.ok(inputSince(d.record, before) === expected, 'the paste arrives whole and in order');
+      const sizes = await page.evaluate(() => Reflect.get(globalThis, 'inputSizes') as number[]);
+      assert.ok(sizes.length >= 32, `${sizes.length} messages`);
+      assert.ok(
+        sizes.every((size) => size <= 64 * 1024),
+        `at most 64 KiB each: ${Math.max(...sizes)}`,
+      );
+      assert.equal(
+        sizes.reduce((sum, size) => sum + size, 0),
+        expected.length / 2,
+      );
+      // xterm.js does not cancel a paste: the page does, so that the pasted text does not stay in
+      // xterm.js's hidden textarea (megabytes there make the page slow at everything after).
+      assert.equal(
+        await page.evaluate(
+          () =>
+            (document.querySelector('#terminal .xterm-helper-textarea') as HTMLTextAreaElement)
+              .value.length,
+        ),
+        0,
+        'nothing of the paste is left in the textarea',
+      );
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
 
   await t.test(
     'F5, Ctrl+R, Shift+F5 and Ctrl+F5: with the terminal holding the keyboard they reach the program; with the find bar holding it they reload, after the server’s proof',
@@ -282,6 +288,7 @@ test('keys in the terminal view', async (t) => {
 
   await t.test(
     'a paste that holds ESC [ 2 0 1 ~ cannot end its own bracketed paste: the program reads one paste, the end marker once, at its end',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;

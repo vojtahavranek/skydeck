@@ -24,6 +24,8 @@ export function refresh(
   deck: Deck,
   progress?: (done: number, total: number) => void,
 ): RefreshResult {
+  // What follows, and the rows loaded after it, judge processes as they are now (the resume guard).
+  deck.platform.proc.dropSnapshot?.();
   const ingest = ingestSpool(deck);
   const { observed } = reconcile(deck);
   const scan = scanTranscripts(deck, progress);

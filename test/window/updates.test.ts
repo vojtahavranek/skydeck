@@ -38,6 +38,7 @@ import type { Updates } from '../../src/window/updates.ts';
 import { offersUpdateNow } from '../../web/update-text.js';
 import { deckWith, testDeck } from '../helpers/deck.ts';
 import type { TestDeck } from '../helpers/deck.ts';
+import { onMac } from '../helpers/mac.ts';
 import { fakeProcesses, T0 } from '../helpers/platform.ts';
 import type { FakeProcesses, FakeRunner } from '../helpers/platform.ts';
 import { sandbox } from '../helpers/sandbox.ts';
@@ -53,6 +54,8 @@ import {
   updateSeam,
 } from '../helpers/update.ts';
 import type { ScriptedRepo } from '../helpers/update.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 /** Lets every pending promise of the scripted git and the checker run. */
 async function flush(): Promise<void> {
@@ -1675,20 +1678,28 @@ os.execv(sys.argv[1], sys.argv[1:])`;
     return (/^Max core file size\s+(\S+)\s+(\S+)/m.exec(out) ?? []).slice(1, 3);
   }
 
-  test("a soft limit of 1 is set back to the given one, the hard one kept; the command is exec'd", (t) => {
-    const r = runProgram(t, { soft: 1, hard: 1_000_000 }, { coreSoft: '4096', ctype: null }, {});
-    assert.equal(r.status, 0, r.err);
-    assert.ok(r.ran);
-    assert.deepEqual(limitsOf(r.out), ['4096', '1000000']);
-  });
-
-  test('a limit above the hard one is clamped to it; `unlimited` too', (t) => {
-    for (const coreSoft of ['5000000', 'unlimited']) {
-      const r = runProgram(t, { soft: 1, hard: 1_000_000 }, { coreSoft, ctype: null }, {});
+  test(
+    "a soft limit of 1 is set back to the given one, the hard one kept; the command is exec'd",
+    { skip: READS_PROC },
+    (t) => {
+      const r = runProgram(t, { soft: 1, hard: 1_000_000 }, { coreSoft: '4096', ctype: null }, {});
       assert.equal(r.status, 0, r.err);
-      assert.deepEqual(limitsOf(r.out), ['1000000', '1000000'], coreSoft);
-    }
-  });
+      assert.ok(r.ran);
+      assert.deepEqual(limitsOf(r.out), ['4096', '1000000']);
+    },
+  );
+
+  test(
+    'a limit above the hard one is clamped to it; `unlimited` too',
+    { skip: READS_PROC },
+    (t) => {
+      for (const coreSoft of ['5000000', 'unlimited']) {
+        const r = runProgram(t, { soft: 1, hard: 1_000_000 }, { coreSoft, ctype: null }, {});
+        assert.equal(r.status, 0, r.err);
+        assert.deepEqual(limitsOf(r.out), ['1000000', '1000000'], coreSoft);
+      }
+    },
+  );
 
   test("LC_CTYPE as given: unset stays unset, a value stays that value (python3's own coercion undone)", (t) => {
     const unset = runProgram(

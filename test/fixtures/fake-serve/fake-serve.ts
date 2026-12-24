@@ -110,6 +110,7 @@ import {
   runtimeFiles,
   writeServerJson,
 } from '../../../src/window/runtime.ts';
+import { IS_MAC, psField } from '../../helpers/mac.ts';
 
 const env = process.env;
 const home = env.SKYDECK_HOME;
@@ -120,15 +121,19 @@ if (env.SKYDECK_TEST_NO_WINDOWS !== '1' || home === undefined || !home.startsWit
 
 const record = env.FAKE_SERVE_RECORD;
 if (record !== undefined) {
-  const stat = readFileSync('/proc/self/stat', 'utf8');
-  const session = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[3];
+  // On a Mac ps gives no session id: the leader of a session leads its process group too, and what
+  // the input is cannot be read.
+  const stat = IS_MAC ? '' : readFileSync('/proc/self/stat', 'utf8');
+  const session = IS_MAC
+    ? psField(process.pid, 'pgid')
+    : stat.slice(stat.lastIndexOf(')') + 2).split(' ')[3];
   writeFileSync(
     record,
     JSON.stringify({
       argv: process.argv.slice(2),
       cwd: process.cwd(),
       env,
-      stdin: readlinkSync('/proc/self/fd/0'),
+      stdin: IS_MAC ? '' : readlinkSync('/proc/self/fd/0'),
       sessionLeader: session === String(process.pid),
     }),
   );

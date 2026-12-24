@@ -17,6 +17,7 @@ import {
   quietEnv,
 } from '../../src/update/git.ts';
 import { gitCheckout, gitTestEnv } from '../helpers/git-checkout.ts';
+import { onMac } from '../helpers/mac.ts';
 import { realTestPlatform, runResult, testPlatform } from '../helpers/platform.ts';
 
 describe('the quiet fetch on the fake runner', () => {
@@ -252,23 +253,27 @@ describe('the quiet fetch with the real git', () => {
     return { platform: tp.platform, root: c.root, record, stubPid };
   }
 
-  test('an ssh remote: no terminal, the switches there, a timeout ends it, and no lock is left', async (t) => {
-    const r = sshRemote(t);
+  test(
+    'an ssh remote: no terminal, the switches there, a timeout ends it, and no lock is left',
+    { skip: onMac('half a second can be too short for the first run of a new script on a Mac') },
+    async (t) => {
+      const r = sshRemote(t);
 
-    const started = Date.now();
-    const line = await gitOn(r.platform, r.root).fetchQuietly('origin', { timeoutMs: 500 });
+      const started = Date.now();
+      const line = await gitOn(r.platform, r.root).fetchQuietly('origin', { timeoutMs: 500 });
 
-    assert.equal(line, 'git fetch from origin failed: no answer within 0.5 s');
-    assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
-    const recorded = readFileSync(r.record, 'utf8');
-    assert.match(recorded, /^tty: none$/m);
-    assert.match(recorded, /^GIT_TERMINAL_PROMPT=0$/m);
-    assert.match(recorded, /^GIT_ASKPASS=$/m);
-    assert.match(recorded, /^SSH_ASKPASS_REQUIRE=never$/m);
-    assert.match(recorded, /^GCM_INTERACTIVE=never$/m);
-    assert.match(recorded, /^SSH_ASKPASS=\/bin\/false$/m);
-    assert.deepEqual(locks(join(r.root, '.git')), []);
-  });
+      assert.equal(line, 'git fetch from origin failed: no answer within 0.5 s');
+      assert.ok(Date.now() - started < 5000, `took ${Date.now() - started} ms`);
+      const recorded = readFileSync(r.record, 'utf8');
+      assert.match(recorded, /^tty: none$/m);
+      assert.match(recorded, /^GIT_TERMINAL_PROMPT=0$/m);
+      assert.match(recorded, /^GIT_ASKPASS=$/m);
+      assert.match(recorded, /^SSH_ASKPASS_REQUIRE=never$/m);
+      assert.match(recorded, /^GCM_INTERACTIVE=never$/m);
+      assert.match(recorded, /^SSH_ASKPASS=\/bin\/false$/m);
+      assert.deepEqual(locks(join(r.root, '.git')), []);
+    },
+  );
 
   test('an ssh remote, the fetch aborted: it rejects with an AbortError and no lock is left', async (t) => {
     const r = sshRemote(t);

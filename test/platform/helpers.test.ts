@@ -28,6 +28,7 @@ import { capture } from '../helpers/capture.ts';
 import { testContext } from '../helpers/context.ts';
 import { testDeck } from '../helpers/deck.ts';
 import { keepersToKill, killKeepersIn } from '../helpers/kill.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   BOOT_A,
   BOOT_B,
@@ -50,6 +51,8 @@ import type { Sandbox } from '../helpers/sandbox.ts';
 import { SHELL_PROMPT, shellStandin } from '../helpers/shell-standin.ts';
 import { writeWindowConfig } from '../helpers/window-config.ts';
 import { serverSandbox } from '../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const bytes = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -1084,7 +1087,7 @@ describe('realTestPlatform (A36)', () => {
     'readlink',
   ];
 
-  test('the real clock, /proc, boot id and pid', (t) => {
+  test('the real clock, /proc, boot id and pid', { skip: READS_PROC }, (t) => {
     const { platform } = realTestPlatform(t);
     const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
     const procStart = procStartFromStat(platform.proc.stat(process.pid) ?? '');
@@ -1111,13 +1114,17 @@ describe('realTestPlatform (A36)', () => {
     assert.equal(tp.platform.processes, tp.processes);
   });
 
-  test('bootId overrides only the boot id; every other /proc read stays real', (t) => {
-    const { platform } = realTestPlatform(t, { bootId: BOOT_B });
+  test(
+    'bootId overrides only the boot id; every other /proc read stays real',
+    { skip: onMac('port: until M3') },
+    (t) => {
+      const { platform } = realTestPlatform(t, { bootId: BOOT_B });
 
-    assert.equal(platform.proc.bootId(), BOOT_B);
-    assert.ok(platform.proc.stat(process.pid)?.startsWith(`${process.pid} (`));
-    assert.notEqual(platform.proc.memAvailableMb(), null);
-  });
+      assert.equal(platform.proc.bootId(), BOOT_B);
+      assert.ok(platform.proc.stat(process.pid)?.startsWith(`${process.pid} (`));
+      assert.notEqual(platform.proc.memAvailableMb(), null);
+    },
+  );
 
   test('lives inside the sandbox with its environment; appRoot is the checkout', (t) => {
     const tp = realTestPlatform(t, { env: (s) => ({ EXTRA: s.root }) });
@@ -1195,7 +1202,7 @@ describe('realTestPlatform (A36)', () => {
     assert.equal(existsSync(`${s.root}/marker`), false);
   });
 
-  test('testDeck(t, { real: true }) opens a deck on it', (t) => {
+  test('testDeck(t, { real: true }) opens a deck on it', { skip: READS_PROC }, (t) => {
     const d = testDeck(t, { real: true, config: { claudeCommand: '/bin/true' } });
 
     assert.equal(d.platform.pid, process.pid);
@@ -1391,34 +1398,42 @@ describe('killKeepersIn (A34)', () => {
 
   const alive = (pid: number): boolean => realPlatform().proc.stat(pid) !== null;
 
-  test('a directory outside the sandbox fails the assertion and nothing is signalled', async (t) => {
-    const s = sandbox(t);
-    const keeper = await sleeper(t, s);
-    const dir = outside(t);
-    writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
+  test(
+    'a directory outside the sandbox fails the assertion and nothing is signalled',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const keeper = await sleeper(t, s);
+      const dir = outside(t);
+      writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
 
-    assert.throws(() => killKeepersIn(s, dir), assert.AssertionError);
+      assert.throws(() => killKeepersIn(s, dir), assert.AssertionError);
 
-    assert.equal(await exitWithin(keeper, 300), 'running');
-    assert.equal(alive(keeper.pid), true);
-  });
+      assert.equal(await exitWithin(keeper, 300), 'running');
+      assert.equal(alive(keeper.pid), true);
+    },
+  );
 
-  test('a symlink inside the sandbox that points out fails the assertion too', async (t) => {
-    const s = sandbox(t);
-    const keeper = await sleeper(t, s);
-    const dir = outside(t);
-    writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
-    symlinkSync(dir, `${s.root}/run`);
-    mkdirSync(`${s.root}/run2`);
-    symlinkSync(`${dir}/terms`, `${s.root}/run2/terms`);
+  test(
+    'a symlink inside the sandbox that points out fails the assertion too',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const keeper = await sleeper(t, s);
+      const dir = outside(t);
+      writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
+      symlinkSync(dir, `${s.root}/run`);
+      mkdirSync(`${s.root}/run2`);
+      symlinkSync(`${dir}/terms`, `${s.root}/run2/terms`);
 
-    assert.throws(() => killKeepersIn(s, `${s.root}/run`), assert.AssertionError);
-    assert.throws(() => killKeepersIn(s, `${s.root}/run2`), assert.AssertionError);
-    assert.throws(() => killKeepersIn(s, `${s.root}/run/../../`), assert.AssertionError);
+      assert.throws(() => killKeepersIn(s, `${s.root}/run`), assert.AssertionError);
+      assert.throws(() => killKeepersIn(s, `${s.root}/run2`), assert.AssertionError);
+      assert.throws(() => killKeepersIn(s, `${s.root}/run/../../`), assert.AssertionError);
 
-    assert.equal(await exitWithin(keeper, 300), 'running');
-    assert.equal(alive(keeper.pid), true);
-  });
+      assert.equal(await exitWithin(keeper, 300), 'running');
+      assert.equal(alive(keeper.pid), true);
+    },
+  );
 
   test('the sandbox root itself is not a runtime directory under it', (t) => {
     const s = sandbox(t);
@@ -1426,67 +1441,79 @@ describe('killKeepersIn (A34)', () => {
     assert.throws(() => killKeepersIn(s, s.root), assert.AssertionError);
   });
 
-  test('inside: a live keeper line is killed at once; a dead line, another process start and another boot are skipped', async (t) => {
-    const s = sandbox(t);
-    const keeper = await sleeper(t, s);
-    const reused = await sleeper(t, s);
-    const otherBoot = await sleeper(t, s);
-    const stranger = await sleeper(t, s);
-    writeLine(outside(t), 'aaaaaaaaaaaa', `${stranger.pid} ${stranger.procStart} ${BOOT()} 1 1`);
-    const dir = `${s.skydeckHome}/run`;
-    writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
-    writeLine(dir, 'bbbbbbbbbbbb', `${reused.pid} ${reused.procStart + 1} ${BOOT()} 1 1`);
-    writeLine(dir, 'cccccccccccc', `${otherBoot.pid} ${otherBoot.procStart} ${BOOT_B} 1 1`);
-    writeLine(dir, 'dddddddddddd', `999999999 1 ${BOOT()} 1 0`);
-    writeLine(dir, 'eeeeeeeeeeee', 'garbage');
-    writeFileSync(
-      `${dir}/terms/.ffffffffffff.pid.1a2b.tmp`,
-      `${reused.pid} ${reused.procStart} ${BOOT()} 1 1\n`,
-    );
+  test(
+    'inside: a live keeper line is killed at once; a dead line, another process start and another boot are skipped',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const keeper = await sleeper(t, s);
+      const reused = await sleeper(t, s);
+      const otherBoot = await sleeper(t, s);
+      const stranger = await sleeper(t, s);
+      writeLine(outside(t), 'aaaaaaaaaaaa', `${stranger.pid} ${stranger.procStart} ${BOOT()} 1 1`);
+      const dir = `${s.skydeckHome}/run`;
+      writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
+      writeLine(dir, 'bbbbbbbbbbbb', `${reused.pid} ${reused.procStart + 1} ${BOOT()} 1 1`);
+      writeLine(dir, 'cccccccccccc', `${otherBoot.pid} ${otherBoot.procStart} ${BOOT_B} 1 1`);
+      writeLine(dir, 'dddddddddddd', `999999999 1 ${BOOT()} 1 0`);
+      writeLine(dir, 'eeeeeeeeeeee', 'garbage');
+      writeFileSync(
+        `${dir}/terms/.ffffffffffff.pid.1a2b.tmp`,
+        `${reused.pid} ${reused.procStart} ${BOOT()} 1 1\n`,
+      );
 
-    killKeepersIn(s, dir);
+      killKeepersIn(s, dir);
 
-    assert.deepEqual(await exitWithin(keeper, 5000), { code: null, signal: 'SIGKILL' });
-    for (const [other, why] of [
-      [reused, 'another process start'],
-      [otherBoot, 'another boot'],
-      [stranger, 'a line outside the sandbox'],
-    ] as const) {
-      assert.equal(await exitWithin(other, 100), 'running', why);
-      assert.equal(alive(other.pid), true, why);
-    }
-  });
+      assert.deepEqual(await exitWithin(keeper, 5000), { code: null, signal: 'SIGKILL' });
+      for (const [other, why] of [
+        [reused, 'another process start'],
+        [otherBoot, 'another boot'],
+        [stranger, 'a line outside the sandbox'],
+      ] as const) {
+        assert.equal(await exitWithin(other, 100), 'running', why);
+        assert.equal(alive(other.pid), true, why);
+      }
+    },
+  );
 
-  test('an entry that vanished or is not a file is skipped: the keepers after it are still killed', async (t) => {
-    const s = sandbox(t);
-    const keeper = await sleeper(t, s);
-    const dir = `${s.skydeckHome}/run`;
-    writeLine(dir, 'bbbbbbbbbbbb', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
-    // Sorted before the live line: a keeper that ended removed its file, a link left dangling.
-    symlinkSync(`${dir}/terms/gone.pid`, `${dir}/terms/aaaaaaaaaaaa.pid`);
-    mkdirSync(`${dir}/terms/aaaaaaaaaaab.pid`);
+  test(
+    'an entry that vanished or is not a file is skipped: the keepers after it are still killed',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const keeper = await sleeper(t, s);
+      const dir = `${s.skydeckHome}/run`;
+      writeLine(dir, 'bbbbbbbbbbbb', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
+      // Sorted before the live line: a keeper that ended removed its file, a link left dangling.
+      symlinkSync(`${dir}/terms/gone.pid`, `${dir}/terms/aaaaaaaaaaaa.pid`);
+      mkdirSync(`${dir}/terms/aaaaaaaaaaab.pid`);
 
-    killKeepersIn(s, dir);
+      killKeepersIn(s, dir);
 
-    assert.deepEqual(await exitWithin(keeper, 5000), { code: null, signal: 'SIGKILL' });
-  });
+      assert.deepEqual(await exitWithin(keeper, 5000), { code: null, signal: 'SIGKILL' });
+    },
+  );
 
-  test('a .pid file that leads out of the sandbox fails the assertion before any keeper is signalled', async (t) => {
-    const s = sandbox(t);
-    const keeper = await sleeper(t, s);
-    const elsewhere = await sleeper(t, s);
-    const out = outside(t);
-    writeLine(out, 'cccccccccccc', `${elsewhere.pid} ${elsewhere.procStart} ${BOOT()} 1 1`);
-    const dir = `${s.skydeckHome}/run`;
-    writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
-    // Sorted after the live line, so a helper that signalled as it read would have signalled already.
-    symlinkSync(`${out}/terms/cccccccccccc.pid`, `${dir}/terms/zzzzzzzzzzzz.pid`);
+  test(
+    'a .pid file that leads out of the sandbox fails the assertion before any keeper is signalled',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const keeper = await sleeper(t, s);
+      const elsewhere = await sleeper(t, s);
+      const out = outside(t);
+      writeLine(out, 'cccccccccccc', `${elsewhere.pid} ${elsewhere.procStart} ${BOOT()} 1 1`);
+      const dir = `${s.skydeckHome}/run`;
+      writeLine(dir, 'aaaaaaaaaaaa', `${keeper.pid} ${keeper.procStart} ${BOOT()} 1 1`);
+      // Sorted after the live line, so a helper that signalled as it read would have signalled already.
+      symlinkSync(`${out}/terms/cccccccccccc.pid`, `${dir}/terms/zzzzzzzzzzzz.pid`);
 
-    assert.throws(() => killKeepersIn(s, dir), assert.AssertionError);
+      assert.throws(() => killKeepersIn(s, dir), assert.AssertionError);
 
-    assert.equal(await exitWithin(keeper, 300), 'running');
-    assert.equal(await exitWithin(elsewhere, 0), 'running');
-  });
+      assert.equal(await exitWithin(keeper, 300), 'running');
+      assert.equal(await exitWithin(elsewhere, 0), 'running');
+    },
+  );
 
   test('keepersToKill: alive lines are to kill, unreadable ones unknown; dead, garbled and own ones neither', () => {
     const proc = fakeProc({
@@ -1537,53 +1564,68 @@ describe('killKeepersIn (A34)', () => {
     });
   });
 
-  test('a line whose process cannot be read is not signalled; the others are, then it throws', async (t) => {
-    const s = sandbox(t);
-    const first = await sleeper(t, s);
-    const unreadable = await sleeper(t, s);
-    const last = await sleeper(t, s);
-    const dir = `${s.skydeckHome}/run`;
-    writeLine(dir, 'aaaaaaaaaaaa', `${first.pid} ${first.procStart} ${BOOT()} 1 1`);
-    writeLine(dir, 'bbbbbbbbbbbb', `${unreadable.pid} ${unreadable.procStart} ${BOOT()} 1 1`);
-    writeLine(dir, 'cccccccccccc', `${last.pid} ${last.procStart} ${BOOT()} 1 1`);
-    // /proc/<pid>/stat of the middle one fails as it would without permission (EACCES).
-    const readFileSync = fs.readFileSync;
-    const denied = `/proc/${unreadable.pid}/stat`;
-    const mocked = t.mock.method(fs, 'readFileSync', (...args: Parameters<typeof readFileSync>) => {
-      if (args[0] === denied) {
-        throw Object.assign(new Error(`EACCES: permission denied, open '${denied}'`), {
-          code: 'EACCES',
-        });
+  test(
+    'a line whose process cannot be read is not signalled; the others are, then it throws',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      const first = await sleeper(t, s);
+      const unreadable = await sleeper(t, s);
+      const last = await sleeper(t, s);
+      const dir = `${s.skydeckHome}/run`;
+      writeLine(dir, 'aaaaaaaaaaaa', `${first.pid} ${first.procStart} ${BOOT()} 1 1`);
+      writeLine(dir, 'bbbbbbbbbbbb', `${unreadable.pid} ${unreadable.procStart} ${BOOT()} 1 1`);
+      writeLine(dir, 'cccccccccccc', `${last.pid} ${last.procStart} ${BOOT()} 1 1`);
+      // /proc/<pid>/stat of the middle one fails as it would without permission (EACCES).
+      const readFileSync = fs.readFileSync;
+      const denied = `/proc/${unreadable.pid}/stat`;
+      const mocked = t.mock.method(
+        fs,
+        'readFileSync',
+        (...args: Parameters<typeof readFileSync>) => {
+          if (args[0] === denied) {
+            throw Object.assign(new Error(`EACCES: permission denied, open '${denied}'`), {
+              code: 'EACCES',
+            });
+          }
+          return readFileSync(...args);
+        },
+      );
+      syncBuiltinESMExports(); // the named imports of node:fs (real.ts, kill.ts) now see the mock
+      let thrown: unknown;
+      try {
+        killKeepersIn(s, dir);
+      } catch (error) {
+        thrown = error;
+      } finally {
+        mocked.mock.restore();
+        syncBuiltinESMExports();
       }
-      return readFileSync(...args);
-    });
-    syncBuiltinESMExports(); // the named imports of node:fs (real.ts, kill.ts) now see the mock
-    let thrown: unknown;
-    try {
-      killKeepersIn(s, dir);
-    } catch (error) {
-      thrown = error;
-    } finally {
-      mocked.mock.restore();
-      syncBuiltinESMExports();
-    }
 
-    assert.match(String(thrown), new RegExp(`could not tell whether ${unreadable.pid} still run`));
-    assert.deepEqual(await exitWithin(first, 5000), { code: null, signal: 'SIGKILL' });
-    assert.deepEqual(await exitWithin(last, 5000), { code: null, signal: 'SIGKILL' });
-    assert.equal(await exitWithin(unreadable, 300), 'running');
-  });
+      assert.match(
+        String(thrown),
+        new RegExp(`could not tell whether ${unreadable.pid} still run`),
+      );
+      assert.deepEqual(await exitWithin(first, 5000), { code: null, signal: 'SIGKILL' });
+      assert.deepEqual(await exitWithin(last, 5000), { code: null, signal: 'SIGKILL' });
+      assert.equal(await exitWithin(unreadable, 300), 'running');
+    },
+  );
 
-  test('a line that names this process is skipped: the test lives on', (t) => {
-    const s = sandbox(t);
-    const self = procStartFromStat(realPlatform().proc.stat(process.pid) ?? '');
-    writeLine(`${s.skydeckHome}/run`, 'aaaaaaaaaaaa', `${process.pid} ${self} ${BOOT()} 1 1`);
-    const kill = t.mock.method(process, 'kill', () => true);
+  test(
+    'a line that names this process is skipped: the test lives on',
+    { skip: READS_PROC },
+    (t) => {
+      const s = sandbox(t);
+      const self = procStartFromStat(realPlatform().proc.stat(process.pid) ?? '');
+      writeLine(`${s.skydeckHome}/run`, 'aaaaaaaaaaaa', `${process.pid} ${self} ${BOOT()} 1 1`);
+      const kill = t.mock.method(process, 'kill', () => true);
 
-    killKeepersIn(s, `${s.skydeckHome}/run`);
+      killKeepersIn(s, `${s.skydeckHome}/run`);
 
-    assert.equal(kill.mock.callCount(), 0);
-  });
+      assert.equal(kill.mock.callCount(), 0);
+    },
+  );
 
   test('a runtime directory that does not exist (yet) is nothing to do', (t) => {
     const s = sandbox(t);

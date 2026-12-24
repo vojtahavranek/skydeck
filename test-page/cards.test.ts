@@ -14,6 +14,7 @@ import type { Page } from 'playwright';
 
 import { prepareResumeById } from '../src/sessions/resume-by-id.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { readRecords } from '../test/helpers/standin.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
@@ -1780,6 +1781,7 @@ async function realServerCases(
 
   await t.test(
     'a session running in another terminal shows the card with its pid; /exit in a terminal → the bar with status 0; Resume on the bar starts it again; Close forgets the terminal',
+    { skip: onMac('port: until M3') },
     async (t) => {
       const ends: (() => Promise<void>)[] = [];
       t.after(async () => {

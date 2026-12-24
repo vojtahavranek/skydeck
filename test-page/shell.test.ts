@@ -13,6 +13,7 @@ import type { Detached, Platform } from '../src/platform/types.ts';
 import { securityHeaders } from '../src/window/assets.ts';
 import { controlClient } from '../src/window/client.ts';
 import { procStartOf, sleep, stillRuns, until } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { startTestServer } from '../test/helpers/window.ts';
 import type { ServerSandbox } from '../test/helpers/window.ts';
@@ -525,6 +526,7 @@ test('the page shell', async (t) => {
 
   await t.test(
     'a keepalive-lost notice → "WSL is not kept running" in the title bar until keepalive-back',
+    { skip: onMac('the keep-alive is for WSL') },
     async (t) => {
       // The keep-alive on wsl, its wsl.exe never run: the script it would run runs in its place, a
       // process this test started and ends itself (as in test/window/server.test.ts).
@@ -1714,6 +1716,7 @@ test('the page shell', async (t) => {
 
   await t.test(
     "with a terminal whose keyboard holder is a text control (as xterm.js's is): a drag over a notice's text keeps the selection and Ctrl+C copies it, reaching no program; a list that arrives meanwhile takes nothing; a plain click gives the terminal the keyboard again (ruled, review 2 of task 26)",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const secret = new Uint8Array(32).fill(20);
       const page = await newPage(t, chromium);

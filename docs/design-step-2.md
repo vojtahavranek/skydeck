@@ -1044,7 +1044,9 @@ The keeper:
 
 1. makes itself non-dumpable (2) before it reads the spec — when `prctl` fails it writes
    `keeper -: dumpable` and goes on, dumpable, under the 1-byte soft core limit it inherits from
-   `serve` (ruled, plan task 9) — creates its socket (mode 600; the directory is 700) and writes
+   `serve` (ruled, plan task 9); on a Mac, which has no `prctl` and writes a dump only where the
+   soft core limit allows one, it sets its own soft limit to 0 and the program gets the old one back
+   — creates its socket (mode 600; the directory is 700) and writes
    its `<id>.pid` line (4.2) with `started` 0. It does **not** start the program. A connection alone never starts it either: only the start message `G` of a
    screen side does (8.1), and only while the clock (`time.time_ns()`) is before `startBy`. Then it
    forks the program with `pty.fork()` at the current size, sends `T` with the program's pid and
@@ -1065,7 +1067,8 @@ The keeper:
    `uninstall` read the `.pid` lines and `/proc`, or ask the server (16.2, 16.3). A connection is
    passive until its first frame, which must be `C` (**claim**, 8.1): it makes the connection the
    screen side, replacing an earlier one (a restarted server must not wait for a half-dead
-   connection to time out). It accepts only a peer with its own user id (`SO_PEERCRED`).
+   connection to time out). It accepts only a peer with its own user id (`SO_PEERCRED`; on a Mac
+   `getpeereid`).
 4. reads the pty and keeps every chunk as a record in the tail; never interprets it, but for one
    rule: a record never ends inside a UTF-8 character. The first bytes (at most three) of a
    character the program has not finished writing wait for the next read and go in front of it;
@@ -1094,6 +1097,11 @@ The keeper:
 8. ends as 7.8 says.
 
 Memory: about 12 MB plus the snapshot and the tail (verified with the prototype, section 21).
+
+On a Mac (told by a `/proc/self/stat` that cannot be read) the keeper reads a process start with
+`LC_ALL=C TZ=UTC ps -o lstart= -p <pid>`, as whole seconds since 1970, and the boot id with `sysctl
+-n kern.bootsessionuuid`, in lower case: the numbers design 5.5 gives. What it says is the same, so
+its version is.
 
 ### 7.2 The screen side
 
@@ -7497,21 +7505,23 @@ each page's storage (follow-up F41, 12.14) unless a case asks for a context with
 - CI, on every pull request and every push to `main`, runs the newest leg of the Node matrix
   (Node 24). The oldest leg (Node 24.12) runs only when the workflow is started by hand
   (`workflow_dispatch`: the owner's decision, to save CI minutes), and a run started by hand runs
-  both legs. The work is split into three kinds of job that run side by side, so that a pull
+  both legs. The work is split into four kinds of job that run side by side, so that a pull
   request waits for its slowest job (about 10 minutes) and not for the sum of them (about 32
-  minutes when they ran in one job). The jobs are named `lint (node 24)`, `unit (node 24, 1/3)` and
-  `page (1/3)`: the Node version is in the name of the first two because a run started by hand has
-  both legs of them. `lint` runs format check, type checks,
+  minutes when they ran in one job). The jobs are named `lint (node 24)`, `unit (node 24, 1/3)`,
+  `unit (macos, 1/3)` and `page (1/3)`: the Node version is in the name of the first two because a
+  run started by hand has both legs of them. `lint` runs format check, type checks,
   `python3 -m py_compile bin/skydeck-keeper` and `shellcheck` on the shell scripts by name —
   `bin/skydeck`, `bin/skydeck-hook`, `bin/skydeck-keepalive` — because today's `shellcheck
   bin/skydeck*` would also match the python keeper; it also checks the shard lists (below).
   `unit (i/n)` runs `npm test` (keeper and
   server tests included; Ubuntu runners have python3; the vendored-files check of 16.6,
   `test/vendor/vendor.test.ts`, is a test in `npm test` that needs the packages `npm ci`
-  installed, so it has no step of its own). `page (i/n)` runs the page suite. CI does not run
+  installed, so it has no step of its own). `unit (macos, i/n)` runs `npm test` on a Mac with
+  Node 24, where the cases of what a Mac has not are skipped by name (`onMac`). `page (i/n)` runs
+  the page suite. CI does not run
   `npm run check` (format check, both type checks and the two suites in a row; it has neither
-  `shellcheck` nor `py_compile`). A suite runs in n shards, each a job of its own (three for each
-  suite; the job's `shard` list in the workflow holds `1/n` to `n/n`, each entry naming the count
+  `shellcheck` nor `py_compile`). A suite runs in n shards, each a job of its own (three for
+  each; the job's `shard` list in the workflow holds `1/n` to `n/n`, each entry naming the count
   too, so a wrong list, an entry added or left out, would leave files unrun or run twice with
   every job still green; a step of `lint` therefore reads the workflow as text and fails unless
   every `shard` list is exactly `1/n` to `n/n` for one n, there are as many lists as steps that

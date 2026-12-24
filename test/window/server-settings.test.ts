@@ -14,6 +14,7 @@ import { describe, test } from 'node:test';
 import type { Detached, Platform } from '../../src/platform/types.ts';
 import type { ListMessage, SettingsPayload } from '../../src/window/protocol.ts';
 import { sleep, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { S1, S2 } from '../helpers/platform.ts';
 import { waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
@@ -377,25 +378,29 @@ describe('AT ONCE: the next restore (G4)', () => {
     assert.equal(answer.texts().at(-1), 'restore finished: 3 started');
   });
 
-  test('restoreMinFreeMb 1 changed to 999999999: the next restore stops before its first batch', async (t) => {
-    const r = restoreSandbox(t);
-    threeSessions(r);
-    const test = await r.d.start();
-    const page = await connectTestPage(t, r.d, test.server);
-    const set = await page.act({
-      kind: 'setting-set',
-      key: 'restoreMinFreeMb',
-      value: 999_999_999,
-    });
-    assert.equal(set.ok, true, JSON.stringify(set));
-    const answer = postRestore(r.d, { sessionIds: [X1, X2], all: false });
-    assert.equal((await answer.ended).status, 200);
-    assert.match(
-      answer.texts()[0] ?? '',
-      /^stopped: only [0-9]+ MiB of memory available, less than restoreMinFreeMb \(999999999 MiB\)$/,
-    );
-    assert.equal(r.waiting(X1) || r.waiting(X2), false, 'no program');
-  });
+  test(
+    'restoreMinFreeMb 1 changed to 999999999: the next restore stops before its first batch',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      const r = restoreSandbox(t);
+      threeSessions(r);
+      const test = await r.d.start();
+      const page = await connectTestPage(t, r.d, test.server);
+      const set = await page.act({
+        kind: 'setting-set',
+        key: 'restoreMinFreeMb',
+        value: 999_999_999,
+      });
+      assert.equal(set.ok, true, JSON.stringify(set));
+      const answer = postRestore(r.d, { sessionIds: [X1, X2], all: false });
+      assert.equal((await answer.ended).status, 200);
+      assert.match(
+        answer.texts()[0] ?? '',
+        /^stopped: only [0-9]+ MiB of memory available, less than restoreMinFreeMb \(999999999 MiB\)$/,
+      );
+      assert.equal(r.waiting(X1) || r.waiting(X2), false, 'no program');
+    },
+  );
 
   test('restoreStartTimeoutSeconds 120 changed to 1: the next restore gives up on a session that does not start', async (t) => {
     const r = restoreSandbox(t, { config: { restoreStartTimeoutSeconds: 120 } });

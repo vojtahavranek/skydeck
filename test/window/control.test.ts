@@ -32,6 +32,7 @@ import { prepareRuntimeDir, runtimeFiles } from '../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../src/window/runtime.ts';
 import { testDeck } from '../helpers/deck.ts';
 import type { TestDeck } from '../helpers/deck.ts';
+import { onMac } from '../helpers/mac.ts';
 import { BOOT_A, S1, S2, SEC, T0 } from '../helpers/platform.ts';
 
 const PING: PingAnswer = {
@@ -471,23 +472,27 @@ test('the answer of a refusal names the kind, as JSON', async (t) => {
   });
 });
 
-test('a body over 64 KiB is 413 and nothing is minted; one of exactly 64 KiB is read', async (t) => {
-  const c = await startControl(t);
-  const exact = `{"seconds":30${' '.repeat(LIMIT - '{"seconds":30}'.length)}}`;
-  assert.equal(Buffer.byteLength(exact), LIMIT);
-  const over = `{"seconds":30${' '.repeat(LIMIT + 1 - '{"seconds":30}'.length)}}`;
-  assert.equal((await raw(c.files.serverSock, 'POST', '/token', over)).status, 413);
-  assert.equal((await raw(c.files.serverSock, 'POST', '/token', over, true)).status, 413);
-  assert.equal(c.calls.mint, 0);
-  assert.equal((await raw(c.files.serverSock, 'POST', '/token', exact)).status, 200);
-  assert.equal((await raw(c.files.serverSock, 'POST', '/token', exact, true)).status, 200);
-  assert.equal(c.calls.mint, 2);
-  // A much bigger one, as the commands' client sends it, and the server still answers after.
-  const huge = await ask(c, 'POST', '/token', { seconds: 30, pad: 'x'.repeat(1024 * 1024) });
-  assert.deepEqual(huge, { status: 413, body: { error: 'body: too large' } });
-  assert.deepEqual(await c.client.ping(), PING);
-  assert.equal(c.calls.mint, 2);
-});
+test(
+  'a body over 64 KiB is 413 and nothing is minted; one of exactly 64 KiB is read',
+  { skip: onMac("a Mac's small socket buffers give the test's client EPIPE before the answer") },
+  async (t) => {
+    const c = await startControl(t);
+    const exact = `{"seconds":30${' '.repeat(LIMIT - '{"seconds":30}'.length)}}`;
+    assert.equal(Buffer.byteLength(exact), LIMIT);
+    const over = `{"seconds":30${' '.repeat(LIMIT + 1 - '{"seconds":30}'.length)}}`;
+    assert.equal((await raw(c.files.serverSock, 'POST', '/token', over)).status, 413);
+    assert.equal((await raw(c.files.serverSock, 'POST', '/token', over, true)).status, 413);
+    assert.equal(c.calls.mint, 0);
+    assert.equal((await raw(c.files.serverSock, 'POST', '/token', exact)).status, 200);
+    assert.equal((await raw(c.files.serverSock, 'POST', '/token', exact, true)).status, 200);
+    assert.equal(c.calls.mint, 2);
+    // A much bigger one, as the commands' client sends it, and the server still answers after.
+    const huge = await ask(c, 'POST', '/token', { seconds: 30, pad: 'x'.repeat(1024 * 1024) });
+    assert.deepEqual(huge, { status: 413, body: { error: 'body: too large' } });
+    assert.deepEqual(await c.client.ping(), PING);
+    assert.equal(c.calls.mint, 2);
+  },
+);
 
 test('a body that is not UTF-8 is 400', async (t) => {
   const c = await startControl(t);

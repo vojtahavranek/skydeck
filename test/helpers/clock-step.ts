@@ -24,6 +24,8 @@
  */
 import { fileURLToPath } from 'node:url';
 
+import { IS_MAC } from './mac.ts';
+
 const VARIABLE = 'SKYDECK_TEST_CLOCK_STEP';
 const NS_PER_MS = 1_000_000n;
 
@@ -106,13 +108,18 @@ if (steps !== null) {
 
 const HERE = fileURLToPath(import.meta.url);
 
+/** python's reading of the clock of `process.hrtime`; on a Mac its monotonic_ns is another one. */
+const MONOTONIC_NS = IS_MAC
+  ? 'time.clock_gettime_ns(time.CLOCK_MONOTONIC_RAW)'
+  : 'time.monotonic_ns()';
+
 /** The python code that steps `time.time()` and `time.time_ns()` as this module steps `Date`. */
 const PYTHON_CLOCK = `import os, re, time
 _m = re.match(r'^([0-9]+)/([0-9]+)@([0-9]+)$', os.environ.get('${VARIABLE}', ''))
 _step, _period, _start = (int(_m.group(1)) * 1000000, int(_m.group(2)) * 1000000, int(_m.group(3))) if _m else (0, 1, 0)
 _real_time_ns = time.time_ns
 def _back():
-    m = time.monotonic_ns()
+    m = ${MONOTONIC_NS}
     return 0 if m < _start else _step * ((m - _start) // _period)
 def _time_ns():
     return _real_time_ns() - _back()
@@ -139,7 +146,12 @@ own = ('-d', '--date', '-r', '--reference', '-f', '--file', '-s', '--set')
 if any(arg in own or arg.split('=')[0] in own or re.match(r'^-[^-]*[drfs]', arg) for arg in args):
     os.execv('/usr/bin/date', ['date'] + args)
 ns = _time_ns()
-os.execv('/usr/bin/date', ['date', '-d', '@%d.%09d' % (ns // 1000000000, ns % 1000000000)] + args)
+${
+  IS_MAC
+    ? `args = [arg.replace('%N', '%09d' % (ns % 1000000000)) for arg in args]
+os.execv('/bin/date', ['date', '-r', str(ns // 1000000000)] + args)`
+    : `os.execv('/usr/bin/date', ['date', '-d', '@%d.%09d' % (ns // 1000000000, ns % 1000000000)] + args)`
+}
 `;
 
 function shellWord(text: string): string {

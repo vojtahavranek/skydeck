@@ -9,6 +9,7 @@ import type { KeeperExit } from '../../src/window/frames.ts';
 import type { ListMessage, ServerMessage } from '../../src/window/protocol.ts';
 import { sizeAfter } from '../../src/window/size.ts';
 import type { SizeState } from '../../src/window/size.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   challengeOf,
   connectPage,
@@ -537,88 +538,99 @@ describe('pages: a page that goes', () => {
 });
 
 describe('pages: backpressure', () => {
-  test('a page that does not read gets no output while more than 1 MiB is queued, then a fresh snap for each stream that lost something; the hub is never paused', async (t) => {
-    const f = await startPages(t);
-    f.hub.add(T1);
-    f.hub.add(T2);
-    f.hub.add(T3);
-    const { client } = await openPage(t, f);
-    const old1 = await attach(client, T1);
-    const old2 = await attach(client, T2);
-    const old3 = await attach(client, T3);
-    const callsBefore = f.hub.calls.length;
-    client.ws.pause();
+  test(
+    'a page that does not read gets no output while more than 1 MiB is queued, then a fresh snap for each stream that lost something; the hub is never paused',
+    { skip: onMac("a Mac's loopback takes in more than the queue the test fills") },
+    async (t) => {
+      const f = await startPages(t);
+      f.hub.add(T1);
+      f.hub.add(T2);
+      f.hub.add(T3);
+      const { client } = await openPage(t, f);
+      const old1 = await attach(client, T1);
+      const old2 = await attach(client, T2);
+      const old3 = await attach(client, T3);
+      const callsBefore = f.hub.calls.length;
+      client.ws.pause();
 
-    const RECORDS = 400;
-    for (let i = 0; i < RECORDS; i++) {
-      f.hub.output(T1, record(i)); // the hub's call returns at once: nothing waits for the page
-    }
-    // While behind: a resize of T1 and the exit of T2 are dropped too; the fresh snaps carry the
-    // size, and the hub gives T2's exit after its snapshot. T3 has nothing: it keeps its stream.
-    f.hub.size(T1, 90, 30);
-    f.hub.exit(T2, EXIT, false);
-    f.hub.setScreen(T1, 'fresh screen of T1');
-    await delay(100);
-    assert.deepEqual(f.hub.calls.slice(callsBefore), [], 'nothing was asked of the hub');
-    client.ws.resume();
-
-    const before: number[] = [];
-    const after: ServerMessage[] = [];
-    while (after.filter((m) => m.t === 'snap').length < 2) {
-      const item = await client.next('the fresh snaps');
-      if ('binary' in item) {
-        const view = new DataView(item.binary.buffer, item.binary.byteOffset);
-        assert.equal(view.getUint32(1), old1, 'output before the snaps is the old stream');
-        before.push(view.getUint32(5));
-      } else {
-        after.push(item.text);
+      const RECORDS = 400;
+      for (let i = 0; i < RECORDS; i++) {
+        f.hub.output(T1, record(i)); // the hub's call returns at once: nothing waits for the page
       }
-    }
-    assert.ok(before.length > 0, 'some output went out before the queue grew');
-    assert.ok(before.length < RECORDS, `output was dropped (${before.length} of ${RECORDS} came)`);
-    assert.deepEqual(before, [...before.keys()], 'what came is the stream up to a point, in order');
-    assert.ok(before.length * 64 * 1024 > MiB, 'nothing was dropped before 1 MiB was queued');
+      // While behind: a resize of T1 and the exit of T2 are dropped too; the fresh snaps carry the
+      // size, and the hub gives T2's exit after its snapshot. T3 has nothing: it keeps its stream.
+      f.hub.size(T1, 90, 30);
+      f.hub.exit(T2, EXIT, false);
+      f.hub.setScreen(T1, 'fresh screen of T1');
+      await delay(100);
+      assert.deepEqual(f.hub.calls.slice(callsBefore), [], 'nothing was asked of the hub');
+      client.ws.resume();
 
-    const snap1 = after.find((m) => m.t === 'snap' && m.term === T1);
-    const snap2 = after.find((m) => m.t === 'snap' && m.term === T2);
-    assert.ok(snap1?.t === 'snap' && snap2?.t === 'snap');
-    assert.equal(snap1.data, 'fresh screen of T1');
-    assert.deepEqual([snap1.cols, snap1.rows], [90, 30]);
-    assert.ok(![old1, old2, old3].includes(snap1.ch) && ![old1, old2, old3].includes(snap2.ch));
-    assert.notEqual(snap1.ch, snap2.ch);
-    assert.ok(!after.some((m) => m.t === 'size'), 'no size while behind: the snap has it');
-    assert.deepEqual(f.hub.calls.slice(callsBefore), [
-      { kind: 'detach', term: T1 },
-      { kind: 'attach', term: T1 },
-      { kind: 'detach', term: T2 },
-      { kind: 'attach', term: T2 },
-    ]);
+      const before: number[] = [];
+      const after: ServerMessage[] = [];
+      while (after.filter((m) => m.t === 'snap').length < 2) {
+        const item = await client.next('the fresh snaps');
+        if ('binary' in item) {
+          const view = new DataView(item.binary.buffer, item.binary.byteOffset);
+          assert.equal(view.getUint32(1), old1, 'output before the snaps is the old stream');
+          before.push(view.getUint32(5));
+        } else {
+          after.push(item.text);
+        }
+      }
+      assert.ok(before.length > 0, 'some output went out before the queue grew');
+      assert.ok(
+        before.length < RECORDS,
+        `output was dropped (${before.length} of ${RECORDS} came)`,
+      );
+      assert.deepEqual(
+        before,
+        [...before.keys()],
+        'what came is the stream up to a point, in order',
+      );
+      assert.ok(before.length * 64 * 1024 > MiB, 'nothing was dropped before 1 MiB was queued');
 
-    // T2's exit follows its fresh snap; then output flows again on the new channel, and T3's on
-    // the channel it had.
-    const rest = [...after.slice(after.indexOf(snap2) + 1), ...(await textsUntilPong(client))];
-    assert.deepEqual(rest, [
-      {
-        t: 'exit',
-        term: T2,
-        code: 0,
-        signal: null,
-        atNs: EXIT.atNs,
-        lost: false,
-        notStarted: null,
-      },
-    ]);
-    f.hub.output(T1, 'again');
-    f.hub.output(T3, 'three');
-    assert.deepEqual(await client.nextOutput(), {
-      channel: snap1.ch,
-      bytes: new TextEncoder().encode('again'),
-    });
-    assert.deepEqual(await client.nextOutput(), {
-      channel: old3,
-      bytes: new TextEncoder().encode('three'),
-    });
-  });
+      const snap1 = after.find((m) => m.t === 'snap' && m.term === T1);
+      const snap2 = after.find((m) => m.t === 'snap' && m.term === T2);
+      assert.ok(snap1?.t === 'snap' && snap2?.t === 'snap');
+      assert.equal(snap1.data, 'fresh screen of T1');
+      assert.deepEqual([snap1.cols, snap1.rows], [90, 30]);
+      assert.ok(![old1, old2, old3].includes(snap1.ch) && ![old1, old2, old3].includes(snap2.ch));
+      assert.notEqual(snap1.ch, snap2.ch);
+      assert.ok(!after.some((m) => m.t === 'size'), 'no size while behind: the snap has it');
+      assert.deepEqual(f.hub.calls.slice(callsBefore), [
+        { kind: 'detach', term: T1 },
+        { kind: 'attach', term: T1 },
+        { kind: 'detach', term: T2 },
+        { kind: 'attach', term: T2 },
+      ]);
+
+      // T2's exit follows its fresh snap; then output flows again on the new channel, and T3's on
+      // the channel it had.
+      const rest = [...after.slice(after.indexOf(snap2) + 1), ...(await textsUntilPong(client))];
+      assert.deepEqual(rest, [
+        {
+          t: 'exit',
+          term: T2,
+          code: 0,
+          signal: null,
+          atNs: EXIT.atNs,
+          lost: false,
+          notStarted: null,
+        },
+      ]);
+      f.hub.output(T1, 'again');
+      f.hub.output(T3, 'three');
+      assert.deepEqual(await client.nextOutput(), {
+        channel: snap1.ch,
+        bytes: new TextEncoder().encode('again'),
+      });
+      assert.deepEqual(await client.nextOutput(), {
+        channel: old3,
+        bytes: new TextEncoder().encode('three'),
+      });
+    },
+  );
 
   test('a second page that reads gets every record, in order, while the first is behind', async (t) => {
     const f = await startPages(t);
@@ -842,35 +854,41 @@ describe('pages: a page that does not read', () => {
     assert.deepEqual(f.logs, []);
   });
 
-  test('a terminal attached while the page is behind gets its snap at the drain', async (t) => {
-    const f = await startPages(t);
-    f.hub.add(T1);
-    f.hub.add(T2);
-    const { client } = await openPage(t, f);
-    await attach(client, T1);
-    client.ws.pause();
-    for (let i = 0; i < 400; i++) f.hub.output(T1, record(i));
-    client.send({ t: 'attach', term: T2, cols: 80, rows: 24 });
-    await until('the attach of T2', () => attachCalls(f) === 2);
-    await delay(50); // its snapshot came while the page was behind
-    client.ws.resume();
-    await until('a snap of T2', () => snapsIn(client).some((m) => m.t === 'snap' && m.term === T2));
-    await roundTrip(client);
-    const snaps2 = snapsIn(client).filter((m) => m.t === 'snap' && m.term === T2);
-    assert.equal(snaps2.length, 1, 'one snap of T2');
-    assert.deepEqual(
-      f.hub.calls.filter((call) => call.kind === 'attach' && call.term === T2).length,
-      2,
-      'T2 attached again at the drain',
-    );
-    const snap2 = snaps2[0];
-    assert.ok(snap2?.t === 'snap');
-    f.hub.output(T2, 'two');
-    assert.deepEqual(await client.nextOutput(), {
-      channel: snap2.ch,
-      bytes: new TextEncoder().encode('two'),
-    });
-  });
+  test(
+    'a terminal attached while the page is behind gets its snap at the drain',
+    { skip: onMac("a Mac's loopback takes in more than the queue the test fills") },
+    async (t) => {
+      const f = await startPages(t);
+      f.hub.add(T1);
+      f.hub.add(T2);
+      const { client } = await openPage(t, f);
+      await attach(client, T1);
+      client.ws.pause();
+      for (let i = 0; i < 400; i++) f.hub.output(T1, record(i));
+      client.send({ t: 'attach', term: T2, cols: 80, rows: 24 });
+      await until('the attach of T2', () => attachCalls(f) === 2);
+      await delay(50); // its snapshot came while the page was behind
+      client.ws.resume();
+      await until('a snap of T2', () =>
+        snapsIn(client).some((m) => m.t === 'snap' && m.term === T2),
+      );
+      await roundTrip(client);
+      const snaps2 = snapsIn(client).filter((m) => m.t === 'snap' && m.term === T2);
+      assert.equal(snaps2.length, 1, 'one snap of T2');
+      assert.deepEqual(
+        f.hub.calls.filter((call) => call.kind === 'attach' && call.term === T2).length,
+        2,
+        'T2 attached again at the drain',
+      );
+      const snap2 = snaps2[0];
+      assert.ok(snap2?.t === 'snap');
+      f.hub.output(T2, 'two');
+      assert.deepEqual(await client.nextOutput(), {
+        channel: snap2.ch,
+        bytes: new TextEncoder().encode('two'),
+      });
+    },
+  );
 
   test('a view that arrives while the page is behind is answered at the drain, even unchanged', async (t) => {
     const f = await startPages(t);

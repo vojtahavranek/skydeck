@@ -27,6 +27,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
 
+import { IS_MAC, psField } from '../../helpers/mac.ts';
 import type { StandinRecord } from '../../helpers/standin.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -159,8 +160,11 @@ function argument(flags: string[]): string | null {
   return at === -1 ? null : (args[at + 1] ?? null);
 }
 
-/** Field 22 of /proc/self/stat (the process start), as a decimal string. */
+/** Field 22 of /proc/self/stat (the process start), as a decimal string; on a Mac ps's text. */
 function ownProcStart(): string | null {
+  if (IS_MAC) {
+    return psField(process.pid, 'lstart');
+  }
   const line = readFileSync('/proc/self/stat', 'utf8');
   const fields = line
     .slice(line.lastIndexOf(')') + 1)
@@ -169,8 +173,11 @@ function ownProcStart(): string | null {
   return fields[19] ?? null;
 }
 
-/** The soft "Max core file size" of /proc/self/limits as written there. */
+/** The soft "Max core file size" of /proc/self/limits as written there; null on a Mac. */
 function coreSoft(): string | null {
+  if (IS_MAC) {
+    return null;
+  }
   const limits = readFileSync('/proc/self/limits', 'utf8');
   return /^Max core file size\s+(\S+)/m.exec(limits)?.[1] ?? null;
 }
@@ -356,8 +363,24 @@ process.stdin.on('data', (chunk: Buffer) => {
   }
 });
 
-function receive(chunk: Buffer): void {
-  if (chunk.length > 0) {
+let received = false;
+
+/**
+ * Typed before the stand-in put its terminal in raw mode, Enter comes as "\n". A Mac starts it
+ * slowly enough under load for a test to type that early; there the first input gets its "\r" back.
+ * A lone "\n" is a key of its own (Shift+Enter), never a line typed early.
+ */
+function asTyped(chunk: Buffer): Buffer {
+  if (IS_MAC && !received && chunk.length > 1 && chunk.at(-1) === 0x0a) {
+    return Buffer.concat([chunk.subarray(0, -1), Buffer.from('\r')]);
+  }
+  return chunk;
+}
+
+function receive(bytes: Buffer): void {
+  if (bytes.length > 0) {
+    const chunk = asTyped(bytes);
+    received = true;
     record({ ev: 'input', hex: chunk.toString('hex') });
     pending += decoder.write(chunk);
   }

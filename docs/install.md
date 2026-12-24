@@ -51,15 +51,16 @@ and every session started in it — also by `resume --window`, `new --window` an
 
 ## Prerequisites
 
-- **Linux, or Windows with WSL2 (Ubuntu).** skydeck reads `/proc`. Native Windows and macOS are not
-  supported. On Windows, run everything below inside the WSL distribution.
-  `skydeck install` refuses on a system skydeck cannot work on (one without
-  `/proc/sys/kernel/random/boot_id`), macOS included for now, and changes nothing there.
+- **Linux, Windows with WSL2 (Ubuntu), or a Mac.** Native Windows is not supported: on Windows, run
+  everything below inside the WSL distribution. On a Mac the commands work and the window does not
+  yet; see "On a Mac" below. `skydeck install` refuses on a system that gives it no boot id, and
+  changes nothing there.
 - **Node.js 24.12 or newer.** Check with `node --version`. If there is none, or the default `node` is
   older, see "On a fresh WSL" below, and "Install", step 2, for a newer one beside an older default.
   skydeck has no runtime dependencies.
-- **Claude Code, installed on this Linux side and started at least once**, so that `~/.claude`
-  exists. skydeck relies on the file formats of Claude Code 2.1.3xx (design section 14).
+- **Claude Code, installed on this side (on Windows: inside WSL) and started at least once**, so
+  that `~/.claude` exists. skydeck relies on the file formats of Claude Code 2.1.3xx (design
+  section 14).
 - **`git`** to clone the repository.
 - **`gh`, the GitHub command line, logged in** (`gh auth login`; check with `gh auth status`), only
   for the status of pull requests and GitHub issues; the clone does not need it. Without it
@@ -70,7 +71,27 @@ and every session started in it — also by `resume --window`, `new --window` an
   (Ubuntu ships it) inside WSL, and Edge on the Windows side. The commands do not need either. See
   "The window (step 2)".
 
-The hook uses `sh`, `date`, `cat`, `base64`, `mkdir` and `mv`, which a standard Ubuntu has.
+The hook uses `sh`, `date`, `cat`, `base64`, `mkdir` and `mv`, which a standard Ubuntu has; on a Mac
+also `ps`, `sysctl` and, where `date` knows no nanoseconds, `perl`, which every Mac has.
+
+## On a Mac
+
+skydeck needs Apple's developer tools: it uses their `git` and `python3`. `xcode-select --install`
+installs them. Without them `skydeck doctor` says so, and skydeck starts neither program (macOS
+would open an install window for each). The rest of this guide holds, but for what it says of WSL
+and Windows.
+
+Known limits of the commands on a Mac:
+
+- The window does not work yet. On a Mac without the developer tools `skydeck window` opens Apple's
+  install window.
+- skydeck does not know the flags a session was started with: `skydeck show` says `launch: unknown`,
+  and `resume` and `restore` start `claude --resume <id>` without flags, saying so.
+- A copy of a session that Claude Code's background feature makes (agent view, `/bg`) shows as a
+  session of its own, not as a copy of its original.
+- The events of one process are ordered by the clock alone. When the clock steps back between two
+  events that follow each other closely (the end and the start of a `/clear`), they can be taken in
+  the wrong order.
 
 ## On a fresh WSL
 
@@ -2627,6 +2648,7 @@ broken installation.
 | hook entries | `SessionStart` or `SessionEnd` has no entry in the settings file that is exactly what install writes, or wrote before, for `<dataDir>/skydeck-hook`. Run `skydeck install`. An entry of the older form (the `SessionStart` command ending in `>/dev/null 2>&1 \|\| true`) is no problem, but one `info` line says so: `info     the SessionStart hook entry in <file> is of an older form: a session in a window terminal is not told about skydeck doctor; run skydeck install to replace it` (it shows whatever `window.sessionHint` says; see "What a session in the window is told"). |
 | the hook link | `<dataDir>/skydeck-hook` does not resolve to a file. Run `bin/skydeck install` from the checkout. |
 | Node.js | The Node.js that runs `doctor` is older than 24.12. |
+| Apple's developer tools (a Mac only) | They are not installed, so skydeck starts neither `git` nor `python3`. Run `xcode-select --install`. There is no line while they are there. |
 | database | The database does not exist (run `skydeck install`), cannot be opened, or is not writable. |
 | spool, last event | `info`: how many hook events wait to be read, and how long ago the last one came. A problem only above 1000 waiting files. `no events yet` is normal until the first session starts after the install. |
 | `spool/bad` | Hook files that could not be read are kept there for seven days, then removed. The line gives their count and age. |

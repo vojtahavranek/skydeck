@@ -34,6 +34,7 @@ import {
 } from '../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../src/window/runtime.ts';
 import { deckWith, testDeck } from '../helpers/deck.ts';
+import { onMac } from '../helpers/mac.ts';
 import { BOOT_A, BOOT_B, realTestPlatform, statLine } from '../helpers/platform.ts';
 import type { RealTestPlatform } from '../helpers/platform.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
@@ -440,32 +441,36 @@ test('findServer follows the store record of the runtime directory', async (t) =
 // ---------------------------------------------------------------------------------------------
 // startServe
 
-test('startServe: bin/skydeck serve detached in /, stdin /dev/null, output to server.log, the command env with SKYDECK_ENV_ORIGIN', async (t) => {
-  const h = harness(t, (s) => ({
-    FAKE_SERVE_RECORD: join(s.root, 'serve-record.json'),
-    LIFECYCLE_TEST_MARK: 'kept',
-  }));
-  const result = await startServe(h.deck, { startMs: START_MS });
-  assert.equal(result.ok, true, result.ok ? '' : result.line);
-  assert.equal(h.started.length, 1);
-  const recorded = JSON.parse(readFileSync(join(h.s.root, 'serve-record.json'), 'utf8')) as {
-    argv: string[];
-    cwd: string;
-    env: Record<string, string>;
-    stdin: string;
-    sessionLeader: boolean;
-  };
-  assert.deepEqual(recorded.argv, ['serve']);
-  assert.equal(recorded.cwd, '/');
-  assert.equal(recorded.stdin, '/dev/null');
-  assert.equal(recorded.sessionLeader, true);
-  assert.equal(recorded.env.SKYDECK_ENV_ORIGIN, h.project);
-  assert.equal(recorded.env.LIFECYCLE_TEST_MARK, 'kept');
-  assert.equal(recorded.env.SKYDECK_HOME, h.s.skydeckHome);
-  const log = serverLog(h);
-  assert.match(log, /fake-serve: a line on stdout/);
-  assert.match(log, /fake-serve: a line on stderr/);
-});
+test(
+  'startServe: bin/skydeck serve detached in /, stdin /dev/null, output to server.log, the command env with SKYDECK_ENV_ORIGIN',
+  { skip: onMac('a Mac cannot tell the stand-in what its input is') },
+  async (t) => {
+    const h = harness(t, (s) => ({
+      FAKE_SERVE_RECORD: join(s.root, 'serve-record.json'),
+      LIFECYCLE_TEST_MARK: 'kept',
+    }));
+    const result = await startServe(h.deck, { startMs: START_MS });
+    assert.equal(result.ok, true, result.ok ? '' : result.line);
+    assert.equal(h.started.length, 1);
+    const recorded = JSON.parse(readFileSync(join(h.s.root, 'serve-record.json'), 'utf8')) as {
+      argv: string[];
+      cwd: string;
+      env: Record<string, string>;
+      stdin: string;
+      sessionLeader: boolean;
+    };
+    assert.deepEqual(recorded.argv, ['serve']);
+    assert.equal(recorded.cwd, '/');
+    assert.equal(recorded.stdin, '/dev/null');
+    assert.equal(recorded.sessionLeader, true);
+    assert.equal(recorded.env.SKYDECK_ENV_ORIGIN, h.project);
+    assert.equal(recorded.env.LIFECYCLE_TEST_MARK, 'kept');
+    assert.equal(recorded.env.SKYDECK_HOME, h.s.skydeckHome);
+    const log = serverLog(h);
+    assert.match(log, /fake-serve: a line on stdout/);
+    assert.match(log, /fake-serve: a line on stderr/);
+  },
+);
 
 test('startServe: ok with the ping of the server it started, of this checkout, build and boot', async (t) => {
   const h = harness(t);

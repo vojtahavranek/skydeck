@@ -36,6 +36,7 @@ import type {
 import { parsePidLine } from '../../src/window/pidline.ts';
 import type { PidLine } from '../../src/window/pidline.ts';
 import { killKeepersIn } from './kill.ts';
+import { IS_MAC, macProcStart } from './mac.ts';
 import { realTestPlatform } from './platform.ts';
 import type { RealTestPlatform } from './platform.ts';
 import type { Sandbox } from './sandbox.ts';
@@ -88,8 +89,11 @@ export function isRecord(frame: Frame): boolean {
   return frame.type === 'D' || frame.type === 'R';
 }
 
-/** Field 22 of /proc/<pid>/stat, or null when there is no such process (or no number). */
+/** Field 22 of /proc/<pid>/stat (a Mac: ps's start); null without such a process or a number. */
 export function procStartOf(pid: number): number | null {
+  if (IS_MAC) {
+    return macProcStart(pid);
+  }
   try {
     return procStartFromStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch {

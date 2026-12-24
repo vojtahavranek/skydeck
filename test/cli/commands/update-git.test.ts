@@ -13,9 +13,12 @@ import type { Platform } from '../../../src/platform/types.ts';
 import { gitCheckout, gitTestEnv, insideSandbox } from '../../helpers/git-checkout.ts';
 import type { GitCheckout, GitCheckoutOptions } from '../../helpers/git-checkout.ts';
 import type { Run } from '../../helpers/install.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { realTestPlatform } from '../../helpers/platform.ts';
 import type { RealTestPlatform } from '../../helpers/platform.ts';
 import { runUpdate } from '../../helpers/update.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 interface Real {
   tp: RealTestPlatform;
@@ -218,45 +221,49 @@ describe('the merge in a session of its own (ruled by the plan owner, review 2 S
     return { pgrp: fields[2] ?? '', session: fields[3] ?? '' };
   }
 
-  test("the merge's git is in neither this process's session nor its process group; the other calls are", async (t) => {
-    const r = real(t);
-    r.c.push('add a file', { 'a.txt': 'a\n' });
-    // git on the sandbox's PATH becomes a wrapper that records its own process group and session
-    // (as /proc/self/stat says them to the shell that is about to exec git), then runs git.
-    const record = join(r.tp.sandbox.root, 'git-calls.txt');
-    const wrapper = join(r.tp.sandbox.bin, 'git');
-    rmSync(wrapper);
-    writeFileSync(
-      wrapper,
-      `#!/bin/sh\nread -r skydeck_stat </proc/self/stat\nprintf '%s\\t%s\\n' "$*" "$skydeck_stat" >>'${record}'\nexec '${r.c.gitPath}' "$@"\n`,
-      { mode: 0o755 },
-    );
-    const mine = groupAndSession(readFileSync('/proc/self/stat', 'utf8'));
+  test(
+    "the merge's git is in neither this process's session nor its process group; the other calls are",
+    { skip: READS_PROC },
+    async (t) => {
+      const r = real(t);
+      r.c.push('add a file', { 'a.txt': 'a\n' });
+      // git on the sandbox's PATH becomes a wrapper that records its own process group and session
+      // (as /proc/self/stat says them to the shell that is about to exec git), then runs git.
+      const record = join(r.tp.sandbox.root, 'git-calls.txt');
+      const wrapper = join(r.tp.sandbox.bin, 'git');
+      rmSync(wrapper);
+      writeFileSync(
+        wrapper,
+        `#!/bin/sh\nread -r skydeck_stat </proc/self/stat\nprintf '%s\\t%s\\n' "$*" "$skydeck_stat" >>'${record}'\nexec '${r.c.gitPath}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const mine = groupAndSession(readFileSync('/proc/self/stat', 'utf8'));
 
-    const u = await runUpdate({ ...r.platform, appRoot: r.c.root }, r.tp.sandbox);
+      const u = await runUpdate({ ...r.platform, appRoot: r.c.root }, r.tp.sandbox);
 
-    assert.equal(u.code, 0, u.stderr);
-    const calls = readFileSync(record, 'utf8')
-      .split('\n')
-      .filter((line) => line !== '')
-      .map((line) => {
-        const [args = '', stat = ''] = line.split('\t');
-        return { args, ...groupAndSession(stat) };
-      });
-    const merges = calls.filter((c) => c.args.includes(' merge --ff-only '));
-    assert.equal(merges.length, 1, JSON.stringify(calls));
-    const [mergeCall] = merges;
-    assert.notEqual(mergeCall?.session, mine.session, 'not in this session');
-    assert.notEqual(mergeCall?.pgrp, mine.pgrp, 'not in this process group');
-    const top = calls.find((c) => c.args.endsWith('rev-parse --show-toplevel'));
-    assert.equal(top?.session, mine.session, 'the control: a call before the merge shares it');
-    // The look at HEAD after the merge is in a session of its own too (the re-check's M1).
-    const after = calls.slice(calls.findIndex((c) => c.args.includes(' merge --ff-only ')) + 1);
-    const look = after.find((c) => c.args.endsWith('rev-parse --verify HEAD^{commit}'));
-    assert.ok(look !== undefined, JSON.stringify(after));
-    assert.notEqual(look.session, mine.session, 'the look after the merge: not in this session');
-    assert.notEqual(look.pgrp, mine.pgrp);
-  });
+      assert.equal(u.code, 0, u.stderr);
+      const calls = readFileSync(record, 'utf8')
+        .split('\n')
+        .filter((line) => line !== '')
+        .map((line) => {
+          const [args = '', stat = ''] = line.split('\t');
+          return { args, ...groupAndSession(stat) };
+        });
+      const merges = calls.filter((c) => c.args.includes(' merge --ff-only '));
+      assert.equal(merges.length, 1, JSON.stringify(calls));
+      const [mergeCall] = merges;
+      assert.notEqual(mergeCall?.session, mine.session, 'not in this session');
+      assert.notEqual(mergeCall?.pgrp, mine.pgrp, 'not in this process group');
+      const top = calls.find((c) => c.args.endsWith('rev-parse --show-toplevel'));
+      assert.equal(top?.session, mine.session, 'the control: a call before the merge shares it');
+      // The look at HEAD after the merge is in a session of its own too (the re-check's M1).
+      const after = calls.slice(calls.findIndex((c) => c.args.includes(' merge --ff-only ')) + 1);
+      const look = after.find((c) => c.args.endsWith('rev-parse --verify HEAD^{commit}'));
+      assert.ok(look !== undefined, JSON.stringify(after));
+      assert.notEqual(look.session, mine.session, 'the look after the merge: not in this session');
+      assert.notEqual(look.pgrp, mine.pgrp);
+    },
+  );
 });
 
 describe("git's own refusals of the fast-forward: the first line that reaches the command's line (the re-check's T1)", () => {

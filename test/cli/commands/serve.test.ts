@@ -29,10 +29,13 @@ import { readServerJson } from '../../../src/window/runtime.ts';
 import type { ServerJson } from '../../../src/window/runtime.ts';
 import { procStartOf, sleep, stillRuns, until, within } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { freshNonce } from '../../helpers/pages.ts';
 import { readRecords, waitForRecord } from '../../helpers/standin.ts';
 import { connectTestPage, serverSandbox, startDone, WAIT_MS } from '../../helpers/window.ts';
 import type { ServerSandbox } from '../../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const LAUNCHER = fileURLToPath(new URL('../../../bin/skydeck', import.meta.url));
 const MARKER = 'marker-7f3a9c';
@@ -255,103 +258,115 @@ describe('skydeck serve (S2 5.2)', () => {
     assert.equal(d.deck.store.getKv('window_server'), null);
   });
 
-  test("the server's soft core limit is 1 byte with the old hard limit; a keeper's program gets the soft limit back", async (t) => {
-    const { d, serve, started } = serveSandbox(t);
-    const own = coreLimits('self');
-    const server = await started(serve());
-    assert.deepEqual(coreLimits(server.json.pid), { soft: '1', hard: own.hard });
+  test(
+    "the server's soft core limit is 1 byte with the old hard limit; a keeper's program gets the soft limit back",
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve, started } = serveSandbox(t);
+      const own = coreLimits('self');
+      const server = await started(serve());
+      assert.deepEqual(coreLimits(server.json.pid), { soft: '1', hard: own.hard });
 
-    const dir = join(d.s.home, 'fresh');
-    mkdirSync(dir);
-    const page = await connectTestPage(t, d, server.json);
-    const result = await page.act({
-      kind: 'new',
-      dir,
-      label: '',
-      group: '',
-      flags: '',
-      cols: 80,
-      rows: 24,
-    });
-    assert.equal(result.ok, true, JSON.stringify(result));
-    const start = await waitForRecord(d.record, (record) => record.ev === 'start', WAIT_MS);
-    assert.ok(start.ev === 'start');
-    assert.equal(start.coreSoft, own.soft);
-  });
-
-  test('a malformed hello, start and input carrying a marker leave it in no line of server.log', async (t) => {
-    const { d, serve, started } = serveSandbox(t);
-    const server = await started(serve({ foreground: false }));
-    const origin = `http://127.0.0.1:${server.json.port}`;
-    const secret = ensureSecret(d.deck.store, d.platform.randomBytes);
-
-    /** A connection that has the challenge; `hello` true: proven, too (start not sent). */
-    const connect = async (hello: boolean) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${server.json.port}/ws`, { origin });
-      t.after(() => {
-        ws.terminate();
+      const dir = join(d.s.home, 'fresh');
+      mkdirSync(dir);
+      const page = await connectTestPage(t, d, server.json);
+      const result = await page.act({
+        kind: 'new',
+        dir,
+        label: '',
+        group: '',
+        flags: '',
+        cols: 80,
+        rows: 24,
       });
-      ws.on('error', () => {});
-      const messages: string[] = [];
-      ws.on('message', (data) => {
-        messages.push((data as Buffer).toString('utf8'));
-      });
-      const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
-      await until(() => messages.length > 0, 'the challenge', WAIT_MS);
-      const sN = (JSON.parse(messages[0] ?? '{}') as { nonce: string }).nonce;
-      if (hello) {
-        const cN = freshNonce();
-        ws.send(
-          JSON.stringify({
-            t: 'hello',
-            protocol: 1,
-            mode: 'key',
-            nonce: cN,
-            proof: pageProof(secret, 'key', sN, cN, origin),
-          }),
-        );
-        await until(() => messages.length > 1, 'the welcome', WAIT_MS);
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const start = await waitForRecord(d.record, (record) => record.ev === 'start', WAIT_MS);
+      assert.ok(start.ev === 'start');
+      assert.equal(start.coreSoft, own.soft);
+    },
+  );
+
+  test(
+    'a malformed hello, start and input carrying a marker leave it in no line of server.log',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve, started } = serveSandbox(t);
+      const server = await started(serve({ foreground: false }));
+      const origin = `http://127.0.0.1:${server.json.port}`;
+      const secret = ensureSecret(d.deck.store, d.platform.randomBytes);
+
+      /** A connection that has the challenge; `hello` true: proven, too (start not sent). */
+      const connect = async (hello: boolean) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${server.json.port}/ws`, { origin });
+        t.after(() => {
+          ws.terminate();
+        });
+        ws.on('error', () => {});
+        const messages: string[] = [];
+        ws.on('message', (data) => {
+          messages.push((data as Buffer).toString('utf8'));
+        });
+        const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()));
+        await until(() => messages.length > 0, 'the challenge', WAIT_MS);
+        const sN = (JSON.parse(messages[0] ?? '{}') as { nonce: string }).nonce;
+        if (hello) {
+          const cN = freshNonce();
+          ws.send(
+            JSON.stringify({
+              t: 'hello',
+              protocol: 1,
+              mode: 'key',
+              nonce: cN,
+              proof: pageProof(secret, 'key', sN, cN, origin),
+            }),
+          );
+          await until(() => messages.length > 1, 'the welcome', WAIT_MS);
+        }
+        return { ws, closed };
+      };
+
+      const one = await connect(false);
+      one.ws.send(`{"t":"hello","protocol":1,"mode":"key","nonce":"${MARKER}","proof":"${MARKER}`);
+      await within(one.closed, 'the first connection closed', WAIT_MS);
+      const two = await connect(true);
+      two.ws.send(
+        JSON.stringify({
+          t: 'start',
+          assetVersion: MARKER,
+          windowId: MARKER,
+          focused: true,
+          theme: { fg: MARKER, bg: MARKER },
+        }),
+      );
+      await within(two.closed, 'the second connection closed', WAIT_MS);
+      const page = await connectTestPage(t, d, server.json);
+      page.sendRaw(JSON.stringify({ t: 'input', term: MARKER, data: MARKER }));
+      await within(page.closed, 'the page closed', WAIT_MS);
+
+      const log = readFileSync(join(d.s.skydeckHome, 'state', 'server.log'), 'utf8');
+      assert.ok(log.includes('hello refused'), log);
+      assert.equal(log.includes(MARKER), false, log);
+    },
+  );
+
+  test(
+    'SIGTERM: every page gets bye, then exit 0 after S2 5.5',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve, started } = serveSandbox(t);
+      const server = await started(serve());
+      const page = await connectTestPage(t, d, server.json);
+      assert.ok(ownServer(d, server.child) !== null, 'still the child’s own server');
+      process.kill(server.json.pid, 'SIGTERM');
+      const bye = await page.next('bye', 'the bye', WAIT_MS);
+      assert.match(bye.reason, /stopped/);
+      assert.equal(await within(server.exited, 'serve to exit', WAIT_MS), 0, server.stderr());
+      for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
+        assert.equal(existsSync(path), false, `${path} is gone`);
       }
-      return { ws, closed };
-    };
-
-    const one = await connect(false);
-    one.ws.send(`{"t":"hello","protocol":1,"mode":"key","nonce":"${MARKER}","proof":"${MARKER}`);
-    await within(one.closed, 'the first connection closed', WAIT_MS);
-    const two = await connect(true);
-    two.ws.send(
-      JSON.stringify({
-        t: 'start',
-        assetVersion: MARKER,
-        windowId: MARKER,
-        focused: true,
-        theme: { fg: MARKER, bg: MARKER },
-      }),
-    );
-    await within(two.closed, 'the second connection closed', WAIT_MS);
-    const page = await connectTestPage(t, d, server.json);
-    page.sendRaw(JSON.stringify({ t: 'input', term: MARKER, data: MARKER }));
-    await within(page.closed, 'the page closed', WAIT_MS);
-
-    const log = readFileSync(join(d.s.skydeckHome, 'state', 'server.log'), 'utf8');
-    assert.ok(log.includes('hello refused'), log);
-    assert.equal(log.includes(MARKER), false, log);
-  });
-
-  test('SIGTERM: every page gets bye, then exit 0 after S2 5.5', async (t) => {
-    const { d, serve, started } = serveSandbox(t);
-    const server = await started(serve());
-    const page = await connectTestPage(t, d, server.json);
-    assert.ok(ownServer(d, server.child) !== null, 'still the child’s own server');
-    process.kill(server.json.pid, 'SIGTERM');
-    const bye = await page.next('bye', 'the bye', WAIT_MS);
-    assert.match(bye.reason, /stopped/);
-    assert.equal(await within(server.exited, 'serve to exit', WAIT_MS), 0, server.stderr());
-    for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
-      assert.equal(existsSync(path), false, `${path} is gone`);
-    }
-    assert.equal(d.deck.store.getKv('window_server'), null);
-  });
+      assert.equal(d.deck.store.getKv('window_server'), null);
+    },
+  );
   test('an error nobody caught: one log line with its name and frames only, exit 1, its files left as a crash leaves them', async (t) => {
     const { d, serve } = serveSandbox(t);
     // A module loaded into the server's node (and only there) that throws once the server runs.
@@ -383,44 +398,52 @@ describe('skydeck serve (S2 5.2)', () => {
     assert.notEqual(d.deck.store.getKv('window_server'), null, 'the lock is left');
   });
 
-  test('SIGTERM while the server starts: the start is finished, then the stop; exit 0, nothing left', async (t) => {
-    const { d, serve } = serveSandbox(t);
-    // The server's python3 check (on its PATH) takes 3 s: the signal comes in the middle, after
-    // server.json is written (it comes before server.sock answers; ruled, server-findable).
-    const python = join(d.s.bin, 'python3');
-    unlinkSync(python);
-    writeFileSync(python, '#!/bin/sh\nsleep 3\nexec /usr/bin/python3 "$@"\n', { mode: 0o755 });
-    const entry = serve();
-    await until(() => existsSync(d.files.serverJson), 'server.json written', WAIT_MS);
-    assert.doesNotMatch(entry.stderr(), /listening on/, 'still starting');
-    const node = serveNode(entry.child);
-    assert.ok(node !== null, "the child's node process");
-    process.kill(node, 'SIGTERM');
-    assert.equal(await within(entry.exited, 'serve to exit', WAIT_MS), 0, entry.stderr());
-    assert.match(entry.stderr(), /listening on/, 'the start was finished first');
-    for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
-      assert.equal(existsSync(path), false, `${path} is gone`);
-    }
-    assert.equal(d.deck.store.getKv('window_server'), null);
-  });
+  test(
+    'SIGTERM while the server starts: the start is finished, then the stop; exit 0, nothing left',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve } = serveSandbox(t);
+      // The server's python3 check (on its PATH) takes 3 s: the signal comes in the middle, after
+      // server.json is written (it comes before server.sock answers; ruled, server-findable).
+      const python = join(d.s.bin, 'python3');
+      unlinkSync(python);
+      writeFileSync(python, '#!/bin/sh\nsleep 3\nexec /usr/bin/python3 "$@"\n', { mode: 0o755 });
+      const entry = serve();
+      await until(() => existsSync(d.files.serverJson), 'server.json written', WAIT_MS);
+      assert.doesNotMatch(entry.stderr(), /listening on/, 'still starting');
+      const node = serveNode(entry.child);
+      assert.ok(node !== null, "the child's node process");
+      process.kill(node, 'SIGTERM');
+      assert.equal(await within(entry.exited, 'serve to exit', WAIT_MS), 0, entry.stderr());
+      assert.match(entry.stderr(), /listening on/, 'the start was finished first');
+      for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
+        assert.equal(existsSync(path), false, `${path} is gone`);
+      }
+      assert.equal(d.deck.store.getKv('window_server'), null);
+    },
+  );
 
-  test('SIGTERM while the server holds only its lock (the start seam, ruled, server-findable): the start is finished, then the stop; exit 0, nothing left', async (t) => {
-    const { d, serve } = serveSandbox(t);
-    const entry = serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '3000' } });
-    await until(() => d.deck.store.getKv('window_server') !== null, 'the lock taken', WAIT_MS);
-    assert.equal(existsSync(d.files.serverJson), false, 'not recorded yet');
-    const node = serveNode(entry.child);
-    assert.ok(node !== null, "the child's node process");
-    process.kill(node, 'SIGTERM');
-    assert.equal(await within(entry.exited, 'serve to exit', WAIT_MS), 0, entry.stderr());
-    assert.match(entry.stderr(), /listening on/, 'the start was finished first');
-    for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
-      assert.equal(existsSync(path), false, `${path} is gone`);
-    }
-    assert.equal(d.deck.store.getKv('window_server'), null);
-  });
+  test(
+    'SIGTERM while the server holds only its lock (the start seam, ruled, server-findable): the start is finished, then the stop; exit 0, nothing left',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve } = serveSandbox(t);
+      const entry = serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '3000' } });
+      await until(() => d.deck.store.getKv('window_server') !== null, 'the lock taken', WAIT_MS);
+      assert.equal(existsSync(d.files.serverJson), false, 'not recorded yet');
+      const node = serveNode(entry.child);
+      assert.ok(node !== null, "the child's node process");
+      process.kill(node, 'SIGTERM');
+      assert.equal(await within(entry.exited, 'serve to exit', WAIT_MS), 0, entry.stderr());
+      assert.match(entry.stderr(), /listening on/, 'the start was finished first');
+      for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
+        assert.equal(existsSync(path), false, `${path} is gone`);
+      }
+      assert.equal(d.deck.store.getKv('window_server'), null);
+    },
+  );
 
-  test('SIGINT stops it as SIGTERM does', async (t) => {
+  test('SIGINT stops it as SIGTERM does', { skip: READS_PROC }, async (t) => {
     const { d, serve, started } = serveSandbox(t);
     const server = await started(serve());
     assert.ok(ownServer(d, server.child) !== null);
@@ -432,43 +455,53 @@ describe('skydeck serve (S2 5.2)', () => {
 });
 
 describe('a marked test sandbox ends its server by itself (ruled, task 25, review 2; A31)', () => {
-  test('after SKYDECK_TEST_SERVE_MAX_SECONDS: the orderly stop, exit 0, nothing left', async (t) => {
-    const { d, serve, started } = serveSandbox(t);
-    const startedAt = performance.now();
-    const server = await started(serve({ env: { SKYDECK_TEST_SERVE_MAX_SECONDS: '3' } }));
+  test(
+    'after SKYDECK_TEST_SERVE_MAX_SECONDS: the orderly stop, exit 0, nothing left',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve, started } = serveSandbox(t);
+      const startedAt = performance.now();
+      const server = await started(serve({ env: { SKYDECK_TEST_SERVE_MAX_SECONDS: '3' } }));
 
-    assert.equal(await within(server.exited, 'serve to exit', WAIT_MS), 0, server.stderr());
-    assert.ok(performance.now() - startedAt >= 2500, 'not before its time');
-    assert.match(server.stderr(), /server: stopping: the test sandbox's 3 s are over/);
-    for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
-      assert.equal(existsSync(path), false, `${path} is gone`);
-    }
-    assert.equal(d.deck.store.getKv('window_server'), null);
-  });
+      assert.equal(await within(server.exited, 'serve to exit', WAIT_MS), 0, server.stderr());
+      assert.ok(performance.now() - startedAt >= 2500, 'not before its time');
+      assert.match(server.stderr(), /server: stopping: the test sandbox's 3 s are over/);
+      for (const path of [d.files.serverJson, d.files.serverPid, d.files.serverSock]) {
+        assert.equal(existsSync(path), false, `${path} is gone`);
+      }
+      assert.equal(d.deck.store.getKv('window_server'), null);
+    },
+  );
 
   for (const slow of [false, true]) {
-    test(`once its SKYDECK_HOME is gone: the orderly stop within a tick or two${slow ? ' — also when its start goes on for 3 s after server.json (the home moved only once the start is done)' : ''}`, async (t) => {
-      const { d, serve, started } = serveSandbox(t);
-      if (slow) {
-        // The python3 check comes after server.json (ruled, server-findable): a home moved as soon as
-        // server.json is there would vanish under the rest of the start.
-        const python = join(d.s.bin, 'python3');
-        unlinkSync(python);
-        writeFileSync(python, '#!/bin/sh\nsleep 3\nexec /usr/bin/python3 "$@"\n', { mode: 0o755 });
-      }
-      const server = await started(serve());
-      const moved = `${d.s.skydeckHome}.moved`;
-      renameSync(d.s.skydeckHome, moved);
-      let code: number | null;
-      try {
-        code = await within(server.exited, 'serve to exit', WAIT_MS);
-      } finally {
-        renameSync(moved, d.s.skydeckHome); // the sandbox's own cleanup looks there
-      }
-      assert.match(server.stderr(), /server: stopping: the test sandbox is gone/);
-      assert.match(server.stderr(), /server: stopped/, 'the orderly stop of S2 5.5, not an exit');
-      assert.equal(code, 0, server.stderr());
-    });
+    test(
+      `once its SKYDECK_HOME is gone: the orderly stop within a tick or two${slow ? ' — also when its start goes on for 3 s after server.json (the home moved only once the start is done)' : ''}`,
+      { skip: READS_PROC },
+      async (t) => {
+        const { d, serve, started } = serveSandbox(t);
+        if (slow) {
+          // The python3 check comes after server.json (ruled, server-findable): a home moved as soon as
+          // server.json is there would vanish under the rest of the start.
+          const python = join(d.s.bin, 'python3');
+          unlinkSync(python);
+          writeFileSync(python, '#!/bin/sh\nsleep 3\nexec /usr/bin/python3 "$@"\n', {
+            mode: 0o755,
+          });
+        }
+        const server = await started(serve());
+        const moved = `${d.s.skydeckHome}.moved`;
+        renameSync(d.s.skydeckHome, moved);
+        let code: number | null;
+        try {
+          code = await within(server.exited, 'serve to exit', WAIT_MS);
+        } finally {
+          renameSync(moved, d.s.skydeckHome); // the sandbox's own cleanup looks there
+        }
+        assert.match(server.stderr(), /server: stopping: the test sandbox is gone/);
+        assert.match(server.stderr(), /server: stopped/, 'the orderly stop of S2 5.5, not an exit');
+        assert.equal(code, 0, server.stderr());
+      },
+    );
   }
 
   test('sandboxLimits: only in a marked sandbox; 600 s by default; a value that is not whole seconds gives the default and says so', () => {
@@ -501,27 +534,35 @@ describe('a marked test sandbox ends its server by itself (ruled, task 25, revie
 });
 
 describe('the start seam SKYDECK_TEST_SERVE_START_DELAY_MS (A31; ruled, server-findable)', () => {
-  test('in a marked sandbox: the lock held, server.json and server.sock not there for the delay; then the server as always', async (t) => {
-    const { d, serve, started } = serveSandbox(t);
-    const begun = performance.now();
-    const entry = serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '2000' } });
-    await until(() => d.deck.store.getKv('window_server') !== null, 'the lock taken', WAIT_MS);
-    assert.equal(existsSync(d.files.serverJson), false);
-    assert.equal(existsSync(d.files.serverPid), false);
-    assert.equal(existsSync(d.files.serverSock), false);
-    const server = await started(entry);
-    assert.ok(performance.now() - begun >= 2000, `${performance.now() - begun} ms`);
-    assert.ok(ownServer(d, server.child) !== null);
-  });
+  test(
+    'in a marked sandbox: the lock held, server.json and server.sock not there for the delay; then the server as always',
+    { skip: READS_PROC },
+    async (t) => {
+      const { d, serve, started } = serveSandbox(t);
+      const begun = performance.now();
+      const entry = serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '2000' } });
+      await until(() => d.deck.store.getKv('window_server') !== null, 'the lock taken', WAIT_MS);
+      assert.equal(existsSync(d.files.serverJson), false);
+      assert.equal(existsSync(d.files.serverPid), false);
+      assert.equal(existsSync(d.files.serverSock), false);
+      const server = await started(entry);
+      assert.ok(performance.now() - begun >= 2000, `${performance.now() - begun} ms`);
+      assert.ok(ownServer(d, server.child) !== null);
+    },
+  );
 
-  test('a value that is not a whole number of ms: no delay, and one line says so', async (t) => {
-    const { serve, started } = serveSandbox(t);
-    const server = await started(serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '2s' } }));
-    assert.match(
-      server.stderr(),
-      /server: SKYDECK_TEST_SERVE_START_DELAY_MS is not a whole number of milliseconds up to 60000; the start is not delayed/,
-    );
-  });
+  test(
+    'a value that is not a whole number of ms: no delay, and one line says so',
+    { skip: READS_PROC },
+    async (t) => {
+      const { serve, started } = serveSandbox(t);
+      const server = await started(serve({ env: { SKYDECK_TEST_SERVE_START_DELAY_MS: '2s' } }));
+      assert.match(
+        server.stderr(),
+        /server: SKYDECK_TEST_SERVE_START_DELAY_MS is not a whole number of milliseconds up to 60000; the start is not delayed/,
+      );
+    },
+  );
 
   test('startDelayOf: only in a marked sandbox; 0 when unset; a value that is not whole ms is 0 and invalid', () => {
     assert.deepEqual(startDelayOf({ SKYDECK_TEST_SERVE_START_DELAY_MS: '500' }), {

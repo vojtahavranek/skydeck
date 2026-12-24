@@ -18,10 +18,13 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 import { readRecords, standinCommand, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const S1 = '0b5f3c1e-8d2a-4f6b-9c3d-2e1f0a9b8c7d';
 const S2 = '1c6a4d2f-9e3b-4a7c-8d4e-3f2a1b0c9d8e';
@@ -432,36 +435,40 @@ function inputs(record: string): string[] {
 }
 
 describe('stand-in: start', () => {
-  test('records its arguments, directory, environment and core limit', async (t) => {
-    const { s, start } = await startStandin(t, {
-      args: ['--session-id', S1, '--model', 'opus', 'a prompt'],
-      env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', WSL_INTEROP: '/run/WSL/9_interop' },
-      cols: 100,
-      rows: 30,
-    });
+  test(
+    'records its arguments, directory, environment and core limit',
+    { skip: READS_PROC },
+    async (t) => {
+      const { s, start } = await startStandin(t, {
+        args: ['--session-id', S1, '--model', 'opus', 'a prompt'],
+        env: { TERM: 'xterm-256color', COLORTERM: 'truecolor', WSL_INTEROP: '/run/WSL/9_interop' },
+        cols: 100,
+        rows: 30,
+      });
 
-    assert.deepEqual(start.argv, ['--session-id', S1, '--model', 'opus', 'a prompt']);
-    assert.equal(start.cwd, s.home);
-    assert.deepEqual(start.env, {
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      PWD: s.home,
-      WSL_INTEROP: '/run/WSL/9_interop',
-      FORCE_HYPERLINK: null,
-      SKYDECK_WINDOW: null,
-    });
-    const names = [...start.envNames];
-    assert.deepEqual(names, [...names].sort());
-    for (const name of ['HOME', 'PATH', 'SKYDECK_HOME', 'CLAUDE_CONFIG_DIR', 'STANDIN_RECORD']) {
-      assert.ok(names.includes(name), `${name} in ${names.join(' ')}`);
-    }
-    const limits = readFileSync('/proc/self/limits', 'utf8');
-    const ours = /^Max core file size\s+(\S+)/m.exec(limits)?.[1];
-    assert.equal(start.coreSoft, ours);
-    assert.equal(start.cols, 100);
-    assert.equal(start.rows, 30);
-    assert.ok(Math.abs(start.ms - Date.now()) < 10_000);
-  });
+      assert.deepEqual(start.argv, ['--session-id', S1, '--model', 'opus', 'a prompt']);
+      assert.equal(start.cwd, s.home);
+      assert.deepEqual(start.env, {
+        TERM: 'xterm-256color',
+        COLORTERM: 'truecolor',
+        PWD: s.home,
+        WSL_INTEROP: '/run/WSL/9_interop',
+        FORCE_HYPERLINK: null,
+        SKYDECK_WINDOW: null,
+      });
+      const names = [...start.envNames];
+      assert.deepEqual(names, [...names].sort());
+      for (const name of ['HOME', 'PATH', 'SKYDECK_HOME', 'CLAUDE_CONFIG_DIR', 'STANDIN_RECORD']) {
+        assert.ok(names.includes(name), `${name} in ${names.join(' ')}`);
+      }
+      const limits = readFileSync('/proc/self/limits', 'utf8');
+      const ours = /^Max core file size\s+(\S+)/m.exec(limits)?.[1];
+      assert.equal(start.coreSoft, ours);
+      assert.equal(start.cols, 100);
+      assert.equal(start.rows, 30);
+      assert.ok(Math.abs(start.ms - Date.now()) < 10_000);
+    },
+  );
 
   test('sends DA1, then CPR, and records both answers', async (t) => {
     const { pty, record } = await startStandin(t);
@@ -508,32 +515,36 @@ describe('stand-in: start', () => {
     assert.ok(pty.output().includes(CPR));
   });
 
-  test('runs the hook with SessionStart and its pid, and writes an idle live file', async (t) => {
-    const { s, start } = await startStandin(t);
+  test(
+    'runs the hook with SessionStart and its pid, and writes an idle live file',
+    { skip: READS_PROC },
+    async (t) => {
+      const { s, start } = await startStandin(t);
 
-    const events = spoolEvents(s);
-    assert.equal(events.length, 1);
-    const [event] = events;
-    assert.equal(event?.event, 'SessionStart');
-    assert.equal(event?.claudePid, String(start.pid));
-    assert.equal(event?.sessionEnv, S1);
-    assert.equal(event?.entrypointEnv, 'cli');
-    assert.equal(event?.input['session_id'], S1);
-    assert.equal(event?.input['hook_event_name'], 'SessionStart');
-    assert.equal(event?.input['source'], 'startup');
-    assert.equal(event?.input['cwd'], s.home);
-    assert.equal(typeof event?.input['transcript_path'], 'string');
+      const events = spoolEvents(s);
+      assert.equal(events.length, 1);
+      const [event] = events;
+      assert.equal(event?.event, 'SessionStart');
+      assert.equal(event?.claudePid, String(start.pid));
+      assert.equal(event?.sessionEnv, S1);
+      assert.equal(event?.entrypointEnv, 'cli');
+      assert.equal(event?.input['session_id'], S1);
+      assert.equal(event?.input['hook_event_name'], 'SessionStart');
+      assert.equal(event?.input['source'], 'startup');
+      assert.equal(event?.input['cwd'], s.home);
+      assert.equal(typeof event?.input['transcript_path'], 'string');
 
-    const live = liveFile(s, start.pid);
-    assert.ok(live);
-    assert.equal(live['pid'], start.pid);
-    assert.equal(live['sessionId'], S1);
-    assert.equal(live['status'], 'idle');
-    assert.equal(live['cwd'], s.home);
-    assert.equal(live['procStart'], procStat(start.pid)[19]);
-    assert.equal(typeof live['startedAt'], 'number');
-    assert.equal(typeof live['updatedAt'], 'number');
-  });
+      const live = liveFile(s, start.pid);
+      assert.ok(live);
+      assert.equal(live['pid'], start.pid);
+      assert.equal(live['sessionId'], S1);
+      assert.equal(live['status'], 'idle');
+      assert.equal(live['cwd'], s.home);
+      assert.equal(live['procStart'], procStat(start.pid)[19]);
+      assert.equal(typeof live['startedAt'], 'number');
+      assert.equal(typeof live['updatedAt'], 'number');
+    },
+  );
 
   test('$STANDIN_HOOK is not honoured: it always runs bin/skydeck-hook', async (t) => {
     const s = ptySandbox(t);
@@ -575,17 +586,21 @@ describe('stand-in: start', () => {
     assert.ok(pty.output().includes(`${PROMPT}${(id as string).slice(0, 8)}> `));
   });
 
-  test('standinCommand: the program replaces the script; with wrapper: true it is its child', async (t) => {
-    const direct = await startStandin(t);
-    const wrapped = await startStandin(t, { wrapper: true });
+  test(
+    'standinCommand: the program replaces the script; with wrapper: true it is its child',
+    { skip: READS_PROC },
+    async (t) => {
+      const direct = await startStandin(t);
+      const wrapped = await startStandin(t, { wrapper: true });
 
-    assert.equal(direct.start.pid, await direct.pty.pid);
-    const wrapperPid = await wrapped.pty.pid;
-    assert.notEqual(wrapped.start.pid, wrapperPid);
-    assert.equal(Number(procStat(wrapped.start.pid)[1]), wrapperPid);
-    const wrapperArgv = readFileSync(`/proc/${wrapperPid}/cmdline`, 'utf8').split('\0');
-    assert.ok(wrapperArgv.includes(join(wrapped.s.bin, 'claude-standin')), wrapperArgv.join(' '));
-  });
+      assert.equal(direct.start.pid, await direct.pty.pid);
+      const wrapperPid = await wrapped.pty.pid;
+      assert.notEqual(wrapped.start.pid, wrapperPid);
+      assert.equal(Number(procStat(wrapped.start.pid)[1]), wrapperPid);
+      const wrapperArgv = readFileSync(`/proc/${wrapperPid}/cmdline`, 'utf8').split('\0');
+      assert.ok(wrapperArgv.includes(join(wrapped.s.bin, 'claude-standin')), wrapperArgv.join(' '));
+    },
+  );
 });
 
 describe('stand-in: session commands', () => {
@@ -861,22 +876,26 @@ describe('stand-in: drawing commands', () => {
     assert.ok(pty.output().indexOf('\x1b[?1049l', back) !== -1);
   });
 
-  test('/flood <bytes> writes exactly that many bytes of numbered lines', async (t) => {
-    const { pty } = await startStandin(t);
-    const prompt = `${PROMPT}${S1.slice(0, 8)}> `;
+  test(
+    '/flood <bytes> writes exactly that many bytes of numbered lines',
+    { skip: onMac("a Mac's terminal can repeat a \\r when its buffer is full") },
+    async (t) => {
+      const { pty } = await startStandin(t);
+      const prompt = `${PROMPT}${S1.slice(0, 8)}> `;
 
-    await typeLine(pty, '/flood 100000');
+      await typeLine(pty, '/flood 100000');
 
-    const out = pty.output();
-    const start = out.indexOf('/flood 100000\r\n') + '/flood 100000\r\n'.length;
-    const end = out.indexOf(prompt, start);
-    // The program writes "\n"; the terminal's ONLCR (kept by Node's raw mode, as for Claude
-    // Code) turns each into "\r\n" on the way.
-    const flood = out.subarray(start, end).toString('latin1').replaceAll('\r\n', '\n');
-    assert.equal(flood.length, 100000);
-    assert.match(flood, /^flood 0*1 /);
-    assert.ok(flood.includes('flood 00000100 '));
-  });
+      const out = pty.output();
+      const start = out.indexOf('/flood 100000\r\n') + '/flood 100000\r\n'.length;
+      const end = out.indexOf(prompt, start);
+      // The program writes "\n"; the terminal's ONLCR (kept by Node's raw mode, as for Claude
+      // Code) turns each into "\r\n" on the way.
+      const flood = out.subarray(start, end).toString('latin1').replaceAll('\r\n', '\n');
+      assert.equal(flood.length, 100000);
+      assert.match(flood, /^flood 0*1 /);
+      assert.ok(flood.includes('flood 00000100 '));
+    },
+  );
 
   test('an unknown command says so', async (t) => {
     const { pty } = await startStandin(t);
@@ -1142,39 +1161,47 @@ describe("stand-in: this file's pty helper", () => {
   // asynchronously; it must not fail the file ("generated asynchronous activity after the test
   // ended … write EPIPE", seen in a full run under load).
   for (let round = 1; round <= 20; round++) {
-    test(`a helper gone before its after hook runs fails nothing (round ${round})`, (t) => {
-      const s = ptySandbox(t);
-      s.link('true');
-      const pty = inPty(t, join(s.bin, 'true'), [], s.env(), { cwd: s.home });
+    test(
+      `a helper gone before its after hook runs fails nothing (round ${round})`,
+      { skip: onMac('the test reads a process state from /proc') },
+      (t) => {
+        const s = ptySandbox(t);
+        s.link('true');
+        const pty = inPty(t, join(s.bin, 'true'), [], s.env(), { cwd: s.home });
 
-      const deadline = performance.now() + 5000;
-      while (procState(pty.helperPid) !== 'Z') {
-        assert.ok(performance.now() < deadline, 'the pty helper did not end');
-        blockFor(5);
-      }
-    });
+        const deadline = performance.now() + 5000;
+        while (procState(pty.helperPid) !== 'Z') {
+          assert.ok(performance.now() < deadline, 'the pty helper did not end');
+          blockFor(5);
+        }
+      },
+    );
   }
 
   // A moment earlier: the helper has reaped the program but not yet exited (Python is ending), so
   // `killgroup` is taken in but never read, and the helper's exit resets the socket: Node's read
   // of the pipe fails with ECONNRESET. It must not fail the file either (review 2 of #62).
   for (let round = 1; round <= 20; round++) {
-    test(`a helper still ending when its after hook runs fails nothing (round ${round})`, (t) => {
-      const s = ptySandbox(t);
-      s.link('true');
-      const pty = inPty(t, join(s.bin, 'true'), [], s.env(), { cwd: s.home });
+    test(
+      `a helper still ending when its after hook runs fails nothing (round ${round})`,
+      { skip: onMac('the test reads a process state from /proc') },
+      (t) => {
+        const s = ptySandbox(t);
+        s.link('true');
+        const pty = inPty(t, join(s.bin, 'true'), [], s.env(), { cwd: s.home });
 
-      const deadline = performance.now() + 5000;
-      let started = false;
-      for (;;) {
-        const children = childrenOf(pty.helperPid);
-        started ||= children.length > 0;
-        const state = procState(pty.helperPid);
-        if (state === 'Z' || (started && children.length === 0 && state !== null)) break;
-        assert.ok(performance.now() < deadline, 'the pty helper did not reap its program');
-        blockFor(0.2);
-      }
-    });
+        const deadline = performance.now() + 5000;
+        let started = false;
+        for (;;) {
+          const children = childrenOf(pty.helperPid);
+          started ||= children.length > 0;
+          const state = procState(pty.helperPid);
+          if (state === 'Z' || (started && children.length === 0 && state !== null)) break;
+          assert.ok(performance.now() < deadline, 'the pty helper did not reap its program');
+          blockFor(0.2);
+        }
+      },
+    );
   }
 });
 

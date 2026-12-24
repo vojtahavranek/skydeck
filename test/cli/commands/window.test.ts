@@ -53,9 +53,12 @@ import type { Presented } from '../../fixtures/fake-edge/page.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
 import { procStartOf, sleep, stillRuns, until } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { readRecords } from '../../helpers/standin.ts';
 import { connectTestPage, serverSandbox, untilStartDone, WAIT_MS } from '../../helpers/window.ts';
 import type { ServerSandbox } from '../../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const FAKE_EDGE = fileURLToPath(new URL('../../fixtures/fake-edge/msedge', import.meta.url));
 const FAKE_SERVE = fileURLToPath(new URL('../../fixtures/fake-serve/bin/skydeck', import.meta.url));
@@ -2140,25 +2143,33 @@ describe('a server that is starting is found by every command (ruled, server-fin
     assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
   });
 
-  test('--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done', async (t) => {
-    const h = windowHarness(t);
-    const first = await startingServer(h, 5000);
+  test(
+    '--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done',
+    { skip: READS_PROC },
+    async (t) => {
+      const h = windowHarness(t);
+      const first = await startingServer(h, 5000);
 
-    const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
-    assertTruthfulStarter(h, await first.done);
+      const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
+      assertTruthfulStarter(h, await first.done);
 
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(
-      r.stdout,
-      "stopped skydeck's window server; 0 terminals in the window keep running\n",
-    );
-    assert.deepEqual(
-      h.signals.map(({ pid, signal }) => ({ pid, signal })),
-      [{ pid: first.pid, signal: 'SIGTERM' }],
-    );
-    assert.ok(ended(first));
-    assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
-  });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(
+        r.stdout,
+        "stopped skydeck's window server; 0 terminals in the window keep running\n",
+      );
+      assert.deepEqual(
+        h.signals.map(({ pid, signal }) => ({ pid, signal })),
+        [{ pid: first.pid, signal: 'SIGTERM' }],
+      );
+      assert.ok(ended(first));
+      assert.equal(
+        h.d.deck.store.getKv('window_server'),
+        null,
+        'its lock released: an orderly stop',
+      );
+    },
+  );
 
   test('--restart while a server starts: that server is stopped and a new one started, with the restart line', async (t) => {
     const h = windowHarness(t);

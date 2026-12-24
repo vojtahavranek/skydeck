@@ -4,6 +4,7 @@
 import { unknownFlags } from '../claude/launch.ts';
 import { isSessionId } from '../claude/live.ts';
 import { RefError, ResumeRefusedError, SkydeckError } from '../platform/errors.ts';
+import { bootIdSource } from '../platform/paths.ts';
 import { NS_PER_MINUTE, NS_PER_SECOND } from '../platform/time.ts';
 import type { Ns } from '../platform/types.ts';
 import type { EventRow } from '../store/types.ts';
@@ -190,7 +191,7 @@ export function restorePlan(
   const { bootId } = first.session;
   if (bootId === null) {
     throw new SkydeckError(
-      'cannot read the boot id (/proc/sys/kernel/random/boot_id): restore cannot tell which sessions are still running',
+      `cannot read the boot id (${bootIdSource(deck.platform.system)}): restore cannot tell which sessions are still running`,
     );
   }
   const inOrder = flatRows(

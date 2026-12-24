@@ -22,7 +22,10 @@ import {
   within,
 } from '../helpers/keeper.ts';
 import type { Keeper, KeeperClient } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 /** A shell line's program, started, its T read: the program's pid and start. */
 async function startShell(
@@ -207,20 +210,24 @@ describe('keeper: the hang-up (E)', { concurrency: true }, () => {
     assert.doesNotMatch(client.output(), /child-hup/);
   });
 
-  test('E continues a stopped program, as a closed terminal does: SIGHUP, then SIGCONT', async (t) => {
-    const box = keeperSandbox(t);
-    // It stops itself; continued, its pending hang-up's trap ends it with 5 (6: continued without).
-    const program = `trap 'echo hup; exit 5' HUP; echo ready; kill -STOP $$; echo continued-without-hup; exit 6`;
-    const k = await box.start({ spec: { argv: ['sh', '-c', program] } });
-    const { client, pid } = await startShell(k);
-    await client.waitForOutput('ready');
-    await until(() => procState(pid) === 'T', 'the program stopped');
-    client.send('E');
-    const x = exit(await client.next('X'));
-    assert.deepEqual([x.code, x.signal], [5, null]);
-    assert.match(client.output(), /hup/);
-    assert.doesNotMatch(client.output(), /continued-without-hup/);
-  });
+  test(
+    'E continues a stopped program, as a closed terminal does: SIGHUP, then SIGCONT',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = keeperSandbox(t);
+      // It stops itself; continued, its pending hang-up's trap ends it with 5 (6: continued without).
+      const program = `trap 'echo hup; exit 5' HUP; echo ready; kill -STOP $$; echo continued-without-hup; exit 6`;
+      const k = await box.start({ spec: { argv: ['sh', '-c', program] } });
+      const { client, pid } = await startShell(k);
+      await client.waitForOutput('ready');
+      await until(() => procState(pid) === 'T', 'the program stopped');
+      client.send('E');
+      const x = exit(await client.next('X'));
+      assert.deepEqual([x.code, x.signal], [5, null]);
+      assert.match(client.output(), /hup/);
+      assert.doesNotMatch(client.output(), /continued-without-hup/);
+    },
+  );
 
   test('a hello after E names the program as before (a server that claims it again)', async (t) => {
     const box = keeperSandbox(t);

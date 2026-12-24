@@ -11,6 +11,7 @@ import type { TestContext } from 'node:test';
 import type { Browser, Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import {
@@ -354,6 +355,7 @@ test('stage D: the dialogs, the Undo toast and the list keys', async (t) => {
 
   await t.test(
     "the label dialog: `l` opens it with the label and the keyboard in its field, Enter sends `act label`, a refusal stays under the field with the text, `ok` closes it with the keyboard back on the list at once; F2 is `l`; a title that is not the label is the field's placeholder",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const d = await deck(t, chromium, {
         sections: {

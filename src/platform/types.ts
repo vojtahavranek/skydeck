@@ -104,13 +104,19 @@ export interface Files {
 }
 
 /**
- * Linux /proc. bootId and stat, by which liveness is judged (design 5.5), return null only when
+ * Linux /proc; on a Mac the same answers from `ps` and `sysctl` (mac.ts), null for what M1 of the
+ * port leaves out. bootId and stat, by which liveness is judged (design 5.5), return null only when
  * the file is not there (ENOENT, ENOTDIR, ESRCH: the process is gone, or /proc is not Linux's) and
  * throw any other failure (EACCES, EMFILE …) as a SkydeckError carrying its `code`: a process that
  * could not be read is never taken for one that is gone. The other methods return null when the
  * file cannot be read.
  */
 export interface Proc {
+  /**
+   * Forgets what `stat` may still answer from: a Mac's snapshot of all processes, up to a second
+   * old. Called before rows are loaded for a decision (`refresh`). Absent: every read is fresh.
+   */
+  dropSnapshot?(): void;
   /** /proc/sys/kernel/random/boot_id without the trailing newline. */
   bootId(): string | null;
   /** The single line of /proc/<pid>/stat without the trailing newline; null for a pid ≤ 0. */
@@ -316,6 +322,13 @@ export type Env = Readonly<Record<string, string | undefined>>;
 
 /** Everything the outside world provides. Tests build one with test/helpers/platform.ts. */
 export interface Platform {
+  /** Which system this is; absent means Linux. Only realPlatform asks the process. */
+  system?: 'linux' | 'mac';
+  /**
+   * On a Mac: whether Apple's developer tools are installed, whose git and python3 skydeck uses.
+   * Absent on Linux.
+   */
+  developerTools?: () => boolean;
   clock: Clock;
   files: Files;
   proc: Proc;

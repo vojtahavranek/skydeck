@@ -15,6 +15,7 @@ import { test } from 'node:test';
 
 import type { Page } from 'playwright';
 
+import { onMac } from '../test/helpers/mac.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { PALETTES } from '../web/theme-text.js';
 import { browser } from './helpers/browser.ts';
@@ -353,6 +354,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
 
   await t.test(
     "the keyboard: the switcher's > settings opens it, the keyboard on Mode; Tab reaches Advanced's button, Enter and Space open and close it; Tab and Shift+Tab stay inside; Enter saves the field it is in; Esc closes and the keyboard goes back where it was",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);
@@ -429,6 +431,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
 
   await t.test(
     "a save (Enter, Space on Save), a refusal, Default and another window's change move neither the keyboard nor the dialog's scroll; typing goes on",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium, { config: { prRefreshMinutes: 7 } });
       await l.page.setViewportSize({ width: 1000, height: 600 });

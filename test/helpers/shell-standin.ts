@@ -9,6 +9,7 @@
 import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { IS_MAC } from './mac.ts';
 import type { Sandbox } from './sandbox.ts';
 
 /** What the stand-in prints before it reads each line. */
@@ -70,6 +71,25 @@ export interface LoginShellStandin {
   starts(): LoginShellStart[];
 }
 
+const RECORD = `cat /proc/$$/environ > "$run.env"
+cat /proc/$$/stat > "$run.stat"
+readlink /proc/$$/fd/0 > "$run.fd0"
+readlink /proc/$$/fd/2 > "$run.fd2"
+readlink /proc/$$/cwd > "$run.cwd"
+`;
+
+/**
+ * On a Mac: the environment through env (it holds what sh itself sets too), the folder, and a stat
+ * line of the fields `starts` reads (a session's leader leads its process group); what the input
+ * and stderr are stays empty.
+ */
+const RECORD_ON_MAC = `/usr/bin/env -0 > "$run.env"
+printf '%s (sh) ? 0 0 %s\\n' $$ "$(/bin/ps -o pgid= -p $$ | tr -d ' ')" > "$run.stat"
+: > "$run.fd0"
+: > "$run.fd2"
+pwd -P > "$run.cwd"
+`;
+
 /**
  * Issue #235: writes `<s.root>/login-shells/<name>` (mode 755), a `#!/bin/sh` script, so no
  * profile is read. Each start records itself (its arguments, the targets of descriptors 0 and 2,
@@ -93,12 +113,7 @@ export function loginShellStandin(
 i=1
 while [ -e '${runs}/'$i.args ]; do i=$((i + 1)); done
 run='${runs}/'$i
-cat /proc/$$/environ > "$run.env"
-cat /proc/$$/stat > "$run.stat"
-readlink /proc/$$/fd/0 > "$run.fd0"
-readlink /proc/$$/fd/2 > "$run.fd2"
-readlink /proc/$$/cwd > "$run.cwd"
-printf '%s\\0' "$@" > "$run.args"
+${IS_MAC ? RECORD_ON_MAC : RECORD}printf '%s\\0' "$@" > "$run.args"
 [ "$#" -eq 4 ] && [ "$1" = -i ] && [ "$2" = -l ] && [ "$3" = -c ] || exit 64
 ${script.before ?? ''}
 eval "$4"

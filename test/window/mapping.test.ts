@@ -18,6 +18,7 @@ import type { TerminalInfo } from '../../src/window/hub.ts';
 import { lostProgramMayRun, mapTerminals } from '../../src/window/mapping.ts';
 import { windowTerminal } from '../../src/window/window-terminal.ts';
 import { ds } from '../helpers/derived.ts';
+import { onMac } from '../helpers/mac.ts';
 import { BOOT_A, BOOT_B, S1, S2, S3, SEC, T0, fakeProc, statLine } from '../helpers/platform.ts';
 import type { FakeProc } from '../helpers/platform.ts';
 import {
@@ -32,6 +33,8 @@ import type { Mirror, TestRegistry } from '../helpers/registry.ts';
 import { standinCommand } from '../helpers/standin.ts';
 import { windowDeck } from '../helpers/window-deck.ts';
 import type { WindowDeck } from '../helpers/window-deck.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const TIMEOUT: Ns = 120n * SEC;
 
@@ -925,22 +928,26 @@ describe('mapTerminals with real programs', { concurrency: true }, () => {
     assert.equal(got.elsewhere.size, 0);
   });
 
-  test('a holder of another terminal (a stand-in in a pty of its own) → elsewhere, with its pid and fd 0', async (t) => {
-    const { w, r, id } = await launched(t);
-    const other = await w.start({ spec: { argv: [w.standin, '--resume', S2] } });
-    const { client } = await other.claim();
-    client.send('G');
-    const started = startedFrame(await client.next('T', 15_000));
-    await client.waitForOutput(DA1, 15_000);
-    client.send('I', DA1_ANSWER);
-    await client.waitForOutput(CPR, 15_000);
-    client.send('I', CPR_ANSWER);
-    await client.waitForOutput(`standin ${S2.slice(0, 8)}> `, 15_000); // its start hook has run
-    const got = mapNow(w, r);
-    assert.equal(got.shown.get(id), S1);
-    const tty = readlinkSync(`/proc/${started.pid}/fd/0`);
-    assert.match(tty, /^\/dev\/pts\/[0-9]+$/);
-    assert.deepEqual(got.elsewhere.get(S2), { pid: started.pid, tty });
-    assert.equal(got.elsewhere.has(S1), false);
-  });
+  test(
+    'a holder of another terminal (a stand-in in a pty of its own) → elsewhere, with its pid and fd 0',
+    { skip: READS_PROC },
+    async (t) => {
+      const { w, r, id } = await launched(t);
+      const other = await w.start({ spec: { argv: [w.standin, '--resume', S2] } });
+      const { client } = await other.claim();
+      client.send('G');
+      const started = startedFrame(await client.next('T', 15_000));
+      await client.waitForOutput(DA1, 15_000);
+      client.send('I', DA1_ANSWER);
+      await client.waitForOutput(CPR, 15_000);
+      client.send('I', CPR_ANSWER);
+      await client.waitForOutput(`standin ${S2.slice(0, 8)}> `, 15_000); // its start hook has run
+      const got = mapNow(w, r);
+      assert.equal(got.shown.get(id), S1);
+      const tty = readlinkSync(`/proc/${started.pid}/fd/0`);
+      assert.match(tty, /^\/dev\/pts\/[0-9]+$/);
+      assert.deepEqual(got.elsewhere.get(S2), { pid: started.pid, tty });
+      assert.equal(got.elsewhere.has(S1), false);
+    },
+  );
 });
