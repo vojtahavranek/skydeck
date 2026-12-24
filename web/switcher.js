@@ -27,7 +27,7 @@
 import { activityTime } from './banner-text.js';
 import { ageBetween } from './format.js';
 import { switcherKey } from './keys.js';
-import { rowText, sanitize } from './list-text.js';
+import { iconTip, rowText, sanitize } from './list-text.js';
 import { cutWords, highlightParts, rankHeading, switcherFooter } from './search-text.js';
 
 const PLACEHOLDER = 'Switch to a session…  (title, group, note, PR, ticket, directory, short id)';
@@ -344,7 +344,7 @@ export function createSwitcher(root, deps) {
     setData(made.root, 'rank', String(item.rank));
     setData(made.root, 'done', String(row.done === true));
     setData(made.icon, 'icon', text.icon);
-    setTip(made.icon, text.icon === 'crashed' ? 'not running: it ended unexpectedly' : text.icon);
+    setTip(made.icon, iconTip(text.icon));
     setText(made.group, text.group);
     // The title as the server sent it, its found ranges marked (task 93: the ranges are of
     // `row.title`, the key included); each part sanitised again, as every text of the page.

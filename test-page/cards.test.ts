@@ -204,37 +204,51 @@ test('the right side', async (t) => {
 
       // The state words of stage A (S2 19), the detail in brackets (design 7.4); one PR; no chip
       // and no group when there are none.
-      for (const [fields, state, chip] of [
+      for (const [fields, state, chip, icon] of [
         [
           { state: 'working', stateDetail: null, chip: { level: 'draft', open: 1, merged: 0 } },
           'working',
           'PR · draft',
+          'working',
         ],
-        [{ state: 'waiting', stateDetail: 'permission' }, 'waiting (permission)', ''],
+        [{ state: 'waiting', stateDetail: 'permission' }, 'waiting (permission)', '', 'waiting'],
         [
           { state: 'running', elsewhere: { pid: 77, tty: null, dir: null } },
           'running in another terminal',
           '',
+          'running',
         ],
         // F34: a session Claude Code runs in its background; `false` is another terminal's.
         [
           { state: 'running', elsewhere: { pid: 77, tty: null, dir: null, background: true } },
           "running in Claude Code's background",
           '',
+          'running',
         ],
         [
           { state: 'running', elsewhere: { pid: 77, tty: null, dir: null, background: false } },
           'running in another terminal',
           '',
+          'running',
         ],
-        [{ state: 'not-running', starting: true }, 'starting…', ''],
+        [{ state: 'not-running', starting: true }, 'starting…', '', 'starting'],
+        // The diamond's words are the list's.
+        [
+          { state: 'not-running', marks: ['ended-unexpectedly'] },
+          'not running: it ended unexpectedly',
+          '',
+          'crashed',
+        ],
       ] as const) {
         s.serve(
           listWith([[{ id: S1, terminal: null, slot: null }], []], {
             rows: { [S1]: { group: null, groupSource: null, chip: null, ...fields } },
           }),
         );
-        await showsState(s.page, state, 'starting' in fields ? 'starting' : fields.state);
+        await showsState(s.page, state, icon);
+        const listed = s.page.locator(`#list [data-id="${S1}"] .row-icon`);
+        assert.equal(await listed.getAttribute('data-icon'), icon, `${state}: the list's icon`);
+        if (icon === 'crashed') assert.equal(await listed.getAttribute('title'), state);
         assert.deepEqual(await texts(s.page, '.card-header .header-chip'), [chip]);
         assert.deepEqual(await texts(s.page, '.card-header .header-group'), ['']);
       }

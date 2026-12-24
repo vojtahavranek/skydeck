@@ -4073,13 +4073,13 @@ and no mark.
 
 ### 12.5 The header
 
-For the selected session: the state, as the list's dot (a row's state icon, 12.2; `starting` while a restart
-holds the terminal) before the title, its words the dot's tooltip and accessible name (an image
-named by them; the state pill that held the words is no longer drawn), the title (a click edits the
-label, stage D), the group chip (dashed `+G` when none; its tooltip says when the group comes
-from the title; a ✎ beside it edits it), the project directory, "opened <time> · last active <age>", the short id (a
-click copies the whole id), where the title comes from, from follow-up F16 the flags the session
-was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
+For the selected session: the state, as the list's dot (a row's state icon, 12.2; `starting` while a
+restart holds the terminal) before the title, its words the dot's tooltip and accessible name (an
+image named by them; for a session that ended unexpectedly the words of the list's icon), the title
+(a click edits the label, stage D), the group chip (dashed `+G` when none; its tooltip says when the
+group comes from the title; a ✎ beside it edits it), the project directory, "opened <time> · last
+active <age>", the short id (a click copies the whole id), where the title comes from, from
+follow-up F16 the flags the session was started with (below), and buttons Note, from issue #166 Restart (12.10: only while the row is
 `endable` and not marked done), Done / Undone and, from follow-up F44, Park / Unpark (12.15:
 tooltips `park it: it waits under Parked (k)` and `back under Open (k)`), and last `Unread` /
 `Read` (12.4: `Read` while the session has a mark seeing clears — ended, finished or unread —,
@@ -4088,13 +4088,12 @@ it (e)`; the act and the toast are those of `e`, 12.9). From issue #228 the lett
 list key is underlined in its label while the list's keys work (12.9). The buttons give way, none is cut (ruled
 for #166): Restart is not shown while the header is 450 px wide inside or less, Unread / Read while
 it is 382 px or less, and Park / Unpark while it is 290 px or less (measured in the suite's font:
-with Restart, Unpark and Unread a button is cut below 372 px and the state lies under Note below
-403 px; with Unpark and Unread, below 306 and 338 px; with Unpark alone, below 241 and 272 px; the
-rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
+with Restart, Unpark and Unread a button is cut below 364 px and the group chip lies under its ✎
+below 379 px; with Unpark and Unread, below 299 and 314 px; with Unpark alone, below 234 and 248 px;
+the rules leave slack for other fonts). With the list 400 px wide a window up to about 878 px wide
 shows no Restart, one up to about 810 px no Unread / Read and one up to about 718 px no Park /
-Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain. A done row at the narrowest windows (below about
-650 px, with the list at 400 px) is the one case where the state may lie under Note (`Undone` is
-wider than `Done`); no button is cut there. From issue #199 a button **Shell** stands before
+Unpark (at 640 px Park was cut before); `r`, `e`, `k` and `skydeck park` remain.
+From issue #199 a button **Shell** stands before
 Restart (before Done without it) while the pane is a terminal of the window that is not ended
 (7.10): a click opens the session's shell, shows a hidden one, or hides a shown one, and takes no
 keyboard itself (12.9): a shell it opens or shows gets the keyboard, as the key's does, since the
@@ -4105,8 +4104,8 @@ shell is open: show it (Ctrl+Shift+S)` and `hide the shell: what runs in it keep
 its word, `Shell ●` (its tooltip and label `a shell is open`): the header's only mark of a shell,
 nothing is on the list's row. Shell needs about 60 px more of the line, so while it is there
 Restart gives way at 520 px inside, Unread / Read at 452 px and Park / Unpark at 360 px, and Shell
-itself, which carries the mark, last, at 290 px (measured as above: no button cut and the state
-never under Note down to 232 px); `Ctrl+Shift+S` remains. Then
+itself, which carries the mark, last, at 290 px (measured as above: no button cut and the chip
+never under its ✎ down to 249 px); `Ctrl+Shift+S` remains. Then
 two lines, ruled by the lead on 2026-11-15 (the user may change it), so that the header keeps one
 height from stage D on (the next paragraph): **one line for the pull requests** — from follow-up
 F18 the session's ticket first (below, with its status from F19), then the window's chip (12.3),
@@ -7359,7 +7358,8 @@ In the browser suite, besides those:
   the filter, under a dialog or the switcher (also with the keyboard on nothing there), on
   `Shell`, on ✎ or on a disabled `Carry over`, and none in the header while a filter hides the
   selected row (`Carry over` keeps its); the text and the accessible name are the plain label
-  (`+G` and `PRs` are named `Set a group` and `Pull requests`), nothing moves, and `Undone`, `Unpark`, `Read`, `Ticket` and `PRs` keep their letter;
+  (`+G` and `PRs` are named `Set a group` and `Pull requests`), nothing moves, and `Undone`,
+  `Unpark`, `Read`, `Ticket` and `PRs` keep their letter;
 - follow-up F41 (`test-page/tour.test.ts`): the tour starts by itself after the first list, with
   sessions and on an empty list, and never where it was seen, where the storage throws or refuses a
   write, or without a key; each step's ring lies on its region and its panel beside it with the

@@ -55,6 +55,7 @@ import {
   countsText,
   footerText,
   holdsNoSession,
+  iconTip,
   NO_SESSION,
   noMatchText,
   rowText,
@@ -279,7 +280,7 @@ function paintRow(row, text, done) {
     setData(row.root, 'attention', text.attention);
   }
   setData(row.icon, 'icon', text.icon);
-  setTip(row.icon, text.icon === 'crashed' ? 'not running: it ended unexpectedly' : text.icon);
+  setTip(row.icon, iconTip(text.icon));
   setText(row.slot, text.slot);
   setTip(row.slot, text.slot === '' ? '' : `Ctrl+Shift+${text.slot}`);
   setText(row.key, text.key);
