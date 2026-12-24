@@ -4136,10 +4136,12 @@ note and of no pull request. The names for a screen reader and the order of Tab 
 lines. The title keeps room for about 16 characters (less when it is shorter). When the row is short
 of room, parts leave whole, in this order: the directory, the note, the short id, the open pull
 requests, then the buttons in the order above — Restart, Unread / Read, Park / Unpark, Shell —; the
-three chips stay and are cut with an ellipsis. Which leave is decided by the header's width and by
-how many parts the session brings (group, ticket, pull requests, open ones, Shell: `data-load`, the
-numbers in cards.css), not by the text's length, so a session with a short title can have a part
-left out while there is some room. Below 720 px of the right side (a window of 1,120 px with the
+three chips stay and are cut with an ellipsis, none under 60 px unless it is shorter. The page
+measures which leave (`web/header-fit.js`): as few as let the title keep its room and every other
+part its least width, so a session with a short title keeps what one with a long title loses, and a
+wider window brings the parts back. It lays the row out for that only when what the row shows or its
+width changed; the number of steps taken is the header's `data-left`, and cards.css has the rule of
+each. Below 720 px of the right side (a window of 1,120 px with the
 list 400 px wide) the header is the four lines, as without the setting. That is asked of the width
 alone, never of the session, so a change of session or of what is known about it never resizes the
 terminal; the switch, or a window made narrower than that, does, once.

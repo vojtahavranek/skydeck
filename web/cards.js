@@ -45,6 +45,7 @@ import {
   timesText,
   titleSourceText,
 } from './header-text.js';
+import { createHeaderFit } from './header-fit.js';
 import { unreadAct } from './attention-text.js';
 import { setHotkeyLabel } from './hotkey.js';
 import { elsewhereText, rowText } from './list-text.js';
@@ -621,6 +622,15 @@ export function createCards(root, deps) {
   });
 
   head.append(top, sub, prsLine, noteLineOf);
+  // One line (cards.css): the parts whose words or presence change what the row needs.
+  const rowParts = [title, group, dir, noteText, ticketItem, chip, items, shortId, shellMark];
+  rowParts.push(actions, ticketButton, prsButton);
+  const fitHeader = createHeaderFit(head, prsButton, () =>
+    JSON.stringify([
+      noteText.dataset['empty'],
+      ...rowParts.map((part) => (part.hidden ? null : part.textContent)),
+    ]),
+  );
   /** @type {ReturnType<typeof setTimeout> | null} */
   let copiedTimer = null;
   // A click copies; it takes no keyboard, so that the terminal or the list keeps it.
@@ -1334,12 +1344,9 @@ export function createCards(root, deps) {
       const note = noteLine(row, selected);
       setText(noteText, note.text);
       setData(noteText, 'empty', String(note.empty));
-      // What the session brings to the one-line header, for the widths at which its parts leave the
-      // row (cards.css): the group, the ticket, the pull requests' chip, their items, Shell.
-      const brings = [hasGroup, ticketShown !== null, !none, open.length > 0, shell !== null];
-      setData(head, 'load', String(brings.filter(Boolean).length));
       paintAges();
       setHidden(head, false);
+      fitHeader();
     },
     /**
      * @param {RowPayload} row

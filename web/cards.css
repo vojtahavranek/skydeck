@@ -904,24 +904,23 @@
     .header-note-text[data-empty='true'] {
       display: none;
     }
-    /* The dot whole, then the title: room for about 16 characters before any other part has more
-       than it needs, all it needs when there is room, less only when it is shorter. */
+    /* Every part that can shorten starts at its least width and grows up to what it needs, never
+       more (a shorter one is whole): so the row runs past its end exactly when it does not fit
+       (web/header-fit.js). The dot is whole, and the title has room for about 16 characters. */
     .header-title-box {
-      flex: 4 1 168px;
+      flex: 4 0 168px;
       max-width: max-content;
     }
-    /* The chips stay, and shorten before the title loses any of its room. */
+    /* The chips stay; they are whole before any other part has more than its least. */
     .header-group,
     .header-ticket,
-    .header-chip,
-    .header-copied {
-      flex: 0 1000 auto;
-      min-width: 0;
+    .header-chip {
+      flex: 1000 0 60px;
+      max-width: max-content;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .header-group {
-      max-width: none;
       margin-left: 0;
     }
     .header-group-key {
@@ -933,13 +932,23 @@
     .header-group-add {
       margin-left: 0;
     }
-    .header-ticket {
-      max-width: 16em;
+    .header-ticket-text {
+      max-width: 9em;
+    }
+    .header-ticket-status {
+      max-width: 7em;
+    }
+    /* Said for a moment, and no reason for a part to leave. */
+    .header-copied {
+      min-width: 0;
+      flex: 0 1 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .header-dir,
     .header-note-text,
     .header-pr-items {
-      flex: 1 1000 104px;
+      flex: 1 0 104px;
       max-width: max-content;
       font-size: 12px;
       color: var(--dim);
@@ -978,174 +987,53 @@
       margin-left: 0;
     }
   }
-  /* The row short of room: a part leaves whole, the directory first, then the note, the short id,
-   the pull requests' items, Restart, Unread / Read, Park / Unpark and Shell (their list keys and
-   dialogs remain). The header's own width decides, with what the session brings to the row:
-   `data-load` (web/cards.js) counts the group, the ticket's chip, the pull requests' chip, their
-   items, and Shell with Restart, each about 112 px.
-   Measured in the suite's font (wider than Segoe UI): the title's room is 168 px with the dot;
-   beside it a session with none of these needs 625 px with all its buttons, 63 more for the short
-   id, 112 more for each part it brings, for a note and for the directory. The buttons leave at the
-   width where the chips would have less than about 50 px each. */
-  @container card-header (max-width: 1472px) {
-    .right-zone[data-header='line']
-      :is(.card-header[data-load='5']:has(.header-note-text[data-empty='false']) .header-dir) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1360px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='4']:has(.header-note-text[data-empty='false']) .header-dir,
-        .card-header[data-load='5'] .header-dir,
-        .card-header[data-load='5'] .header-note-text
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1248px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='3']:has(.header-note-text[data-empty='false']) .header-dir,
-        .card-header[data-load='4'] .header-dir,
-        .card-header[data-load='4'] .header-note-text,
-        .card-header[data-load='5'] .header-id
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1185px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='5'] .header-pr-items) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1136px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='2']:has(.header-note-text[data-empty='false']) .header-dir,
-        .card-header[data-load='3'] .header-dir,
-        .card-header[data-load='3'] .header-note-text,
-        .card-header[data-load='4'] .header-id
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1073px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='4'] .header-pr-items) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 1024px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='1']:has(.header-note-text[data-empty='false']) .header-dir,
-        .card-header[data-load='2'] .header-dir,
-        .card-header[data-load='2'] .header-note-text,
-        .card-header[data-load='3'] .header-id
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 961px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-pr-items) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 934px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='4'] .header-restart,
-        .card-header[data-load='5'] .header-restart
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 912px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='0']:has(.header-note-text[data-empty='false']) .header-dir,
-        .card-header[data-load='1'] .header-dir,
-        .card-header[data-load='1'] .header-note-text,
-        .card-header[data-load='2'] .header-id
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 889px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-restart) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 869px) {
-    .right-zone[data-header='line']
-      :is(.card-header[data-load='4'] .header-unread, .card-header[data-load='5'] .header-unread) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 849px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-pr-items) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 832px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-restart) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 824px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-unread) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 804px) {
-    .right-zone[data-header='line']
-      :is(.card-header[data-load='4'] .header-park, .card-header[data-load='5'] .header-park) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 800px) {
-    .right-zone[data-header='line']
-      :is(
-        .card-header[data-load='0'] .header-dir,
-        .card-header[data-load='0'] .header-note-text,
-        .card-header[data-load='1'] .header-id
-      ) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 771px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='1'] .header-restart) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 767px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-unread) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 759px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-park) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 738px) {
-    .right-zone[data-header='line']
-      :is(.card-header[data-load='4'] .header-shell, .card-header[data-load='5'] .header-shell) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 706px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='1'] .header-unread) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 702px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='2'] .header-park) {
-      display: none;
-    }
-  }
-  @container card-header (max-width: 693px) {
-    .right-zone[data-header='line'] :is(.card-header[data-load='3'] .header-shell) {
+  /* The row short of room: parts leave whole, one step after the other in this order, while the
+     row does not fit (web/header-fit.js sets `data-left`, the number of steps taken). Their list
+     keys and dialogs remain. */
+  .right-zone[data-header='line'] {
+    .card-header:is(
+        [data-left='1'],
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-dir,
+    .card-header:is(
+        [data-left='2'],
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-note-text,
+    .card-header:is(
+        [data-left='3'],
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-id,
+    .card-header:is(
+        [data-left='4'],
+        [data-left='5'],
+        [data-left='6'],
+        [data-left='7'],
+        [data-left='8']
+      )
+      .header-pr-items,
+    .card-header:is([data-left='5'], [data-left='6'], [data-left='7'], [data-left='8'])
+      .header-restart,
+    .card-header:is([data-left='6'], [data-left='7'], [data-left='8']) .header-unread,
+    .card-header:is([data-left='7'], [data-left='8']) .header-park,
+    .card-header:is([data-left='8']) .header-shell {
       display: none;
     }
   }

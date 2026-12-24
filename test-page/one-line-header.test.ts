@@ -19,6 +19,7 @@ import {
   launched,
   PAGE_WAIT_MS,
   pageUrl,
+  problemsOf,
   scriptedList,
   showsText,
   TERM_A,
@@ -137,6 +138,7 @@ async function world(t: TestContext, chromium: Browser, first: Session): Promise
       },
       { timeout: PAGE_WAIT_MS },
     );
+    await painted(page);
   };
   await show(first);
   return { page, w, show };
@@ -210,12 +212,24 @@ async function drawn(page: Page): Promise<Drawn> {
   });
 }
 
+/** `data-left` of the header: how many steps of parts have left the row, null for four lines. */
+function leftOf(page: Page): Promise<string | null> {
+  return page.getAttribute('#cards .card-header', 'data-left');
+}
+
+/** Waits for a frame and the one after it: the page's observers have run and it is painted. */
+async function painted(page: Page): Promise<void> {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+}
+
 /** The header at each window width from 640 to 1920 px, every `step`. */
 async function sweep(page: Page, step: number): Promise<Drawn[]> {
   const all: Drawn[] = [];
   for (let width = 640; width <= 1920; width += step) {
     await page.setViewportSize({ width, height: 700 });
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    await painted(page);
     all.push(await drawn(page));
   }
   return all;
@@ -266,6 +280,7 @@ test('the one-line header', async (t) => {
         const widest = all.at(-1) as Drawn;
         const mine = LEAVES.filter((name) => widest.parts.includes(name));
         const left = new Set<number>();
+        let before: number | null = null;
         for (const one of all) {
           const where = `${what} at ${one.width} px`;
           assert.equal(one.oneRow, one.width >= ONE_FROM, `${where}: one row`);
@@ -282,9 +297,12 @@ test('the one-line header', async (t) => {
           );
           // About 16 characters of the title's font, or all of a shorter one.
           assert.ok(one.title.whole || one.title.px >= 145, `${where}: the title ${one.title.px}`);
-          assert.ok(one.chip >= 40, `${where}: a chip of ${one.chip} px`);
+          assert.ok(one.chip >= 59.5, `${where}: a chip of ${one.chip} px`);
           const gone = mine.filter((name) => !one.parts.includes(name));
           assert.deepEqual(gone, mine.slice(0, gone.length), `${where}: what left`);
+          // The narrower the window, the more has left: growing brings the parts back.
+          assert.ok(gone.length <= (before ?? gone.length), `${where}: a part left as it grew`);
+          before = gone.length;
           left.add(gone.length);
           // Nothing else leaves.
           assert.deepEqual(
@@ -297,11 +315,7 @@ test('the one-line header', async (t) => {
           assert.deepEqual(mine, LEAVES, 'everything is in the row at 1,920 px');
           assert.deepEqual([...left].sort(), [0, 1, 2, 3, 4, 5, 6, 7, 8], 'one leaves at a time');
         }
-        if (session === BARE) {
-          // Short of room is asked of what the session brings: a bare one keeps all at 1,280 px.
-          const at = all.find((one) => one.width === 1280) as Drawn;
-          assert.deepEqual(at.parts, widest.parts, 'a bare session at 1,280 px');
-        }
+        if (session === BARE) assert.deepEqual([...left], [0], 'a bare one loses nothing');
       }
     },
   );
@@ -324,12 +338,14 @@ test('the one-line header', async (t) => {
           await page.setViewportSize({ width, height: 700 });
           await show(session, true);
           const on = await places();
+          assert.equal(await leftOf(page), null, 'four lines: no part is counted');
           await show(session, false);
           assert.ok(on.length > 20);
           assert.deepEqual(on, await places(), `at ${width} px`);
         }
       }
       await page.setViewportSize({ width: 1400, height: 700 });
+      assert.equal(await leftOf(page), null, 'off: no part is counted');
       const off = await drawn(page);
       assert.ok(!off.oneRow && off.height > 90, `four lines: ${off.height} px`);
       for (const part of ['times', 'source', 'prs-none', 'id', 'dir', 'note-text']) {
@@ -407,6 +423,97 @@ test('the one-line header', async (t) => {
         at,
         [...at].sort((a, b) => a - b),
       );
+    },
+  );
+
+  await t.test(
+    'what leaves is measured: at one width a short title keeps what a long one loses, a title edited, a ticket added and taken away and another font fit again, a wider window brings the parts back; the switch off and on; no observer error',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      const problems = problemsOf(page);
+      page.on('pageerror', (error) => problems.push(String(error)));
+      await page.evaluate(() => {
+        const errors: string[] = [];
+        Reflect.set(globalThis, 'testErrors', errors);
+        addEventListener('error', (event) => errors.push(event.message));
+      });
+      const long: Session = { row: { title: LONG }, runs: true };
+      const short: Session = BARE_RUNNING;
+      const ticket: Session = { ...short, selected: FULL.selected ?? {} };
+      const parts = async (): Promise<string[]> => {
+        const now = await drawn(page);
+        assert.deepEqual(now.wrong, []);
+        return now.parts;
+      };
+      await page.setViewportSize({ width: 1240, height: 700 });
+      await show(short);
+      const all = await parts();
+      for (const name of ['dir', 'id', 'restart', 'unread', 'park', 'shell']) {
+        assert.ok(all.includes(name), `a short title: ${name}`);
+      }
+      await show(long);
+      const less = await parts();
+      assert.ok(!less.includes('dir') && less.includes('shell'), less.join(' '));
+      await show(short);
+      assert.deepEqual(await parts(), all, 'the title short again');
+      await show(ticket);
+      await page.waitForSelector('#cards .header-ticket:not([hidden])');
+      assert.ok(!(await parts()).includes('dir'), 'a ticket added');
+      await show(short);
+      await page.waitForSelector('#cards .header-ticket[hidden]', { state: 'attached' });
+      assert.deepEqual(await parts(), all, 'the ticket taken away');
+      await show(long);
+      await page.setViewportSize({ width: 1500, height: 700 });
+      await painted(page);
+      assert.ok((await parts()).includes('dir'), 'a wider window');
+      await page.setViewportSize({ width: 1240, height: 700 });
+      await show(long, false);
+      assert.equal(await leftOf(page), null, 'off');
+      await show(long, true);
+      assert.deepEqual(await parts(), less, 'on again');
+      // A wider font: measured at the next change, nothing is cut.
+      await page.addStyleTag({ content: '.header-button { letter-spacing: 1px; }' }).catch(() => {
+        throw new Error('the page takes no style');
+      });
+      await show(short);
+      await show(long);
+      assert.ok((await parts()).length < less.length, 'wider buttons: more has left');
+      assert.deepEqual(await page.evaluate(() => Reflect.get(globalThis, 'testErrors')), []);
+      assert.deepEqual(problems, []);
+    },
+  );
+
+  await t.test(
+    'a list that changes nothing of the header, and one that changes only its ages, lay out no row again; one that changes the title does',
+    async (t) => {
+      const { page, show } = await world(t, chromium, FULL);
+      await page.setViewportSize({ width: 1280, height: 700 });
+      await sleep(300);
+      const { left } = await page.evaluate(() => {
+        const head = document.querySelector('#cards .card-header') as HTMLElement;
+        const seen: string[] = [];
+        Reflect.set(globalThis, 'testSteps', seen);
+        new MutationObserver((records) => {
+          for (const one of records) seen.push(one.oldValue ?? '');
+        }).observe(head, { attributeFilter: ['data-left'], attributeOldValue: true });
+        return { left: head.dataset['left'] };
+      });
+      const steps = (): Promise<number> =>
+        page.evaluate(() => (Reflect.get(globalThis, 'testSteps') as string[]).length);
+      assert.ok(Number(left) > 0, `parts have left: ${left}`);
+      await show(FULL);
+      for (const minutes of [1, 2, 3]) {
+        const at = String(1794474000000000000n - BigInt(minutes) * 60_000_000_000n);
+        await show({ ...FULL, row: { ...FULL.row, lastActivityNs: at } });
+        await page.waitForFunction(
+          (age) => document.querySelector('#cards .header-times')?.textContent?.includes(age),
+          `last active ${minutes}m`,
+        );
+      }
+      await sleep(300);
+      assert.equal(await steps(), 0, 'nothing to fit');
+      await show({ ...FULL, row: { ...FULL.row, title: 'another title' } });
+      assert.ok((await steps()) > 0, 'another title is fitted');
     },
   );
 
