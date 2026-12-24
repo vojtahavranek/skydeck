@@ -893,6 +893,39 @@ test('the right side', async (t) => {
   );
 
   await t.test(
+    'S2 7.11: after a lost connection the shown watch is attached first, and the terminal opened before it once its snap came',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const attaches = (): unknown[] =>
+        s.sent.filter((message) => message['t'] === 'attach').map((message) => message['term']);
+      const snap = (term: string, ch: number, data: string): void =>
+        s.conn().send({ t: 'snap', term, ch, cols: 80, rows: 24, data });
+      const watched = elsewhereList({}) as { sections: { rows: Row[] }[] } & Row;
+      const withTerminal = scriptedList(
+        [{ id: S2, terminal: TERM_A, slot: 1 }],
+        [{ id: TERM_A, slot: 1, sessionId: S2 }],
+      ) as { sections: { rows: Row[] }[]; terminals: Row[] } & Row;
+      withTerminal.sections[0]?.rows.push(...(watched.sections[0]?.rows ?? []));
+      s.serve({ ...withTerminal, watches: watched['watches'] });
+      await clickRow(s.page, S2);
+      await until(() => attaches().length === 1, 'the terminal attached', PAGE_WAIT_MS);
+      snap(TERM_A, 1, 'the-terminal');
+      await untilScreen(s.page, /the-terminal/);
+      await clickRow(s.page, S1);
+      await until(() => attaches().length === 2, 'the watch attached', PAGE_WAIT_MS);
+      snap(WATCH, 2, 'the-watch');
+      await untilScreen(s.page, /the-watch/);
+
+      s.conn().ws.terminate();
+      await until(() => attaches().length === 3, 'one attached again', PAGE_WAIT_MS);
+      assert.deepEqual(attaches(), [TERM_A, WATCH, WATCH]);
+      snap(WATCH, 1, 'the-watch-again');
+      await until(() => attaches().length === 4, 'the other after it', PAGE_WAIT_MS);
+      assert.equal(attaches().at(-1), TERM_A);
+    },
+  );
+
+  await t.test(
     "F34: a session in Claude Code's background: its own title and words, its pid and directory, no terminal device; one in another terminal keeps its card word for word",
     async (t) => {
       const s = await scripted(t, chromium);

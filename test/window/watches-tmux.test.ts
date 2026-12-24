@@ -110,6 +110,9 @@ async function world(
   };
 }
 
+/** What tells a program that its terminal lost the focus. */
+const FOCUS_OUT = '\x1b[O';
+
 function screen(mirror: Mirror): string {
   const buffer = mirror.term.buffer.active;
   return Array.from({ length: buffer.length }, (_, y) =>
@@ -156,7 +159,8 @@ describe('a real watch', () => {
     assert.equal(r.registry.watches().length, 1, 'the end rule leaves it');
 
     await r.registry.stopAll();
-    const r2 = box.registry();
+    const frames = framesSpy(box.tp.platform);
+    const r2 = box.registry({ platform: frames.platform });
     await r2.registry.rediscover();
     await until(() => r2.registry.watches().length === 1, 'the watch found again');
     const [again] = r2.registry.watches();
@@ -164,6 +168,8 @@ describe('a real watch', () => {
     const after = await attachMirror(r2.registry, box.modules, id);
     tmux('send-keys', '-t', 'dev:1.0', 'after-the-restart');
     await until(() => after.text().includes('after-the-restart'), 'the pane after the restart');
+    assert.ok(w.frames.inputs(box.files.termSock(id)).includes(FOCUS_OUT), 'told when it opened');
+    assert.ok(!frames.inputs(box.files.termSock(id)).includes(FOCUS_OUT), 'and not once more');
 
     w.over(r2.registry).stop(id);
     assert.deepEqual(r2.registry.watches(), [], 'out of the list at once');
@@ -175,15 +181,12 @@ describe('a real watch', () => {
     const w = await world(t);
     const { id, mirror } = await w.opened();
     const socket = w.box.files.termSock(id);
-    const inputs = (): number => w.frames.sent(socket).split('I').length - 1;
-    await until(() => inputs() > 0, 'the word that it is not focused');
-    await sleep(300); // tmux's questions at its start answered
-    const before = inputs();
     assert.equal(w.r.registry.input(id, new TextEncoder().encode('typed-in-skydeck')), 'ok');
-    assert.equal(inputs(), before, 'no input frame to its keeper');
     w.tmux('send-keys', '-t', 'dev:0.0', 'sent-after-it');
     await until(() => mirror.text().includes('sent-after-it'), 'what came after the input');
     assert.ok(!w.tmux('capture-pane', '-p', '-t', 'dev:0.0').includes('typed-in-skydeck'));
+    const inputs = w.frames.inputs(socket).join('');
+    assert.ok(!inputs.includes('typed-in-skydeck'), 'no input frame to its keeper');
   });
 
   test('characters beyond ASCII are shown without a UTF-8 locale', async (t) => {
@@ -256,24 +259,26 @@ describe('a real watch', () => {
     if (!hasTmux(t)) return;
     const w = await world(t, {
       window: 1,
-      program: "printf '\\033[?1004h'; exec cat -v",
+      program: "printf '\\033[?1004h'; echo asked; exec cat -v",
       conf: [['set-option', '-g', 'focus-events', 'on']],
     });
     const seen = (): string => w.tmux('capture-pane', '-p', '-t', 'dev:1.0').trim();
-    await sleep(200);
-    assert.equal(seen(), '');
+    await until(() => seen() === 'asked', 'the program has asked for the focus');
     const { id, mirror } = await w.opened();
     await until(() => seen().endsWith('^[[O'), 'told that the focus went');
     const told = seen();
     assert.equal(w.r.registry.input(id, new TextEncoder().encode('\x1b[I')), 'ok');
     await sleep(300);
     assert.equal(seen(), told, "a page's own report of the focus goes nowhere");
-    // The other input frames are the screen's answers to what tmux asks its terminal at its start.
-    const sent = (): number => w.frames.sent(w.box.files.termSock(id)).split('I').length - 1;
-    const before = sent();
     w.tmux('send-keys', '-t', 'dev:1.0', 'more-output');
     await until(() => mirror.text().includes('more-output'), 'output after the first');
-    assert.equal(sent(), before, 'told once, whatever comes after');
+    // The other input frames are the screen's answers to what tmux asks its terminal.
+    const inputs = w.frames.inputs(w.box.files.termSock(id));
+    assert.equal(
+      inputs.filter((text) => text === FOCUS_OUT).length,
+      1,
+      'told once, whatever comes after',
+    );
   });
 });
 

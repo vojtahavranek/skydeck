@@ -534,6 +534,8 @@ export interface FramesSpy {
   platform: Platform;
   /** The types of the frames written to the keeper at `path`, in order, as one string. */
   sent(path: string): string;
+  /** The payloads of the input frames (`I`) written to the keeper at `path`, in order, as text. */
+  inputs(path: string): string[];
   /** The connections opened to the keeper at `path`, in order. */
   sockets(path: string): Socket[];
 }
@@ -547,6 +549,7 @@ export function framesSpy(
   before?: (type: string, path: string) => void,
 ): FramesSpy {
   const sent = new Map<string, string[]>();
+  const inputs = new Map<string, string[]>();
   const sockets = new Map<string, Socket[]>();
   return {
     platform: {
@@ -565,6 +568,10 @@ export function framesSpy(
               for (const frame of 'error' in frames ? [] : frames) {
                 before?.(frame.type, path);
                 sent.set(path, [...(sent.get(path) ?? []), frame.type]);
+                if (frame.type === 'I') {
+                  const text = Buffer.from(frame.payload).toString('utf8');
+                  inputs.set(path, [...(inputs.get(path) ?? []), text]);
+                }
               }
             }
             return write(...args);
@@ -574,6 +581,7 @@ export function framesSpy(
       },
     },
     sent: (path) => (sent.get(path) ?? []).join(''),
+    inputs: (path) => inputs.get(path) ?? [],
     sockets: (path) => sockets.get(path) ?? [],
   };
 }

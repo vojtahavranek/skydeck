@@ -281,10 +281,41 @@ describe('opening a watch: the refusals', () => {
     }
   });
 
-  test('a version text that names no release opens the watch', async (t) => {
-    const s = scripted(t, { version: { stdout: 'tmux next-3.5\n' } });
-    await s.watches.open(SESSION);
-    assert.equal(s.spawned.length, 1);
+  test('a version text that names no release, or a `tmux -V` that fails, opens the watch', async (t) => {
+    for (const version of [{ stdout: 'tmux next-3.5\n' }, { code: 1, stdout: '' }]) {
+      const s = scripted(t, { version });
+      await s.watches.open(SESSION);
+      assert.equal(s.spawned.length, 1, JSON.stringify(version));
+    }
+  });
+
+  test("a watch that ends while it opens: tmux's own end, that the pane went, or that the server stops, each only when it is known", async (t) => {
+    const elsewhere = { stdout: LINE.replace('@7', '@8') };
+    const late = { code: null, timedOut: true };
+    const ended = 'the watch ended at once (status 1)';
+    const cases: [string, Partial<RunResult>, { ran?: false; stops?: true }, string][] = [
+      ['the pane where it was', { stdout: LINE }, {}, ended],
+      ['the pane gone', { stdout: '' }, {}, WATCH_OPEN_TEXTS.went],
+      ['the pane moved', elsewhere, {}, WATCH_OPEN_TEXTS.went],
+      ['no answer to the second look', late, {}, ended],
+      ['its client never ran', { stdout: '' }, { ran: false }, WATCH_OPEN_TEXTS.didNotStart],
+      ['the server stops', { stdout: '' }, { stops: true }, WATCH_OPEN_TEXTS.stopping],
+    ];
+    for (const [name, second, { ran, stops }, error] of cases) {
+      let looks = 0;
+      let stopping = false;
+      const s = scripted(t, {
+        panes: () => (looks++ === 0 ? { stdout: LINE } : second),
+        stopping: () => stopping,
+        spawnWatch: (spec, whenEnded) => {
+          stopping = stops === true;
+          const notStarted = ran === false ? 'spawn-failed' : null;
+          whenEnded?.({ code: 1, signal: null, atNs: '0', notStarted });
+          return Promise.resolve(watchInfo(spec.id, SESSION));
+        },
+      });
+      assert.deepEqual(await s.watches.open(SESSION), { ok: false, error }, name);
+    }
   });
 
   test("a keeper that cannot start: the answer is its error's words", async (t) => {

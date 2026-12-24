@@ -1,13 +1,15 @@
 /**
- * The one way a test runs a real tmux. The server is the test's own: every command of the test
- * names its socket (`-S`, inside the sandbox) and what skydeck starts finds the same one through
- * `TMUX_TMPDIR`, so that no command can fall back to the user's own server, not even once the
- * sandbox is gone. Every command has a time limit. At the test's end the server is killed before
- * the sandbox is removed, and the test fails when one is left.
+ * The one way a test runs a real tmux. The server is the test's own: the `tmux` on the sandbox's
+ * PATH, which the test and what skydeck starts both run, is a script that names the server's
+ * socket (`-S`, inside the sandbox) whatever the environment says, and refuses once the socket's
+ * folder is gone, so that no command can fall back to the user's own server. Every command has a
+ * time limit. At the test's end the server is killed before the sandbox is removed, and the test
+ * fails when one is left; when the test's process is killed, a guard beside it kills the server.
  */
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
@@ -26,10 +28,32 @@ export function tmuxTests(found: boolean, ci: string | undefined): 'run' | 'skip
   return ci === undefined || ci === '' || ci === 'false' ? 'skip' : 'fail';
 }
 
+const realTmux = (): string | undefined =>
+  ['/usr/bin/tmux', '/bin/tmux'].find((path) => existsSync(path));
+
+/** `text` as one word of a shell script. */
+const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * Kills the server on `socket` once this process is gone, however it went: a process in a session
+ * of its own that waits for the end of a pipe only this process holds. No hook runs when a test's
+ * process is killed, and a tmux server detaches itself from whoever started it.
+ */
+function startGuard(tmux: string, socket: string, env: Record<string, string>): ChildProcess {
+  const script = 'read -r _; exec "$0" -N -S "$1" kill-server';
+  const guard = spawn('/bin/sh', ['-c', script, tmux, socket], {
+    env,
+    detached: true,
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  guard.unref();
+  (guard.stdin as unknown as { unref(): void }).unref();
+  return guard;
+}
+
 /** False when the test is skipped (no tmux on this machine); throws TMUX_MISSING on CI. */
 export function hasTmux(t: TestContext): boolean {
-  const found = ['/usr/bin/tmux', '/bin/tmux'].some((path) => existsSync(path));
-  const answer = tmuxTests(found, process.env['CI']);
+  const answer = tmuxTests(realTmux() !== undefined, process.env['CI']);
   if (answer === 'fail') throw new Error(TMUX_MISSING);
   if (answer === 'skip') t.skip('tmux is not installed');
   return answer === 'run';
@@ -58,6 +82,7 @@ export function testTmux(t: TestContext): TestTmux {
   let used: { s: Sandbox; dir: string; socket: string; env: Record<string, string> } | null = null;
   /** Every server seen on the socket: pid → process start. */
   const servers = new Map<number, number>();
+  let guard: ChildProcess | null = null;
 
   const inUse = (): NonNullable<typeof used> => {
     assert.ok(used !== null, 'testTmux: use() comes first');
@@ -104,6 +129,12 @@ export function testTmux(t: TestContext): TestTmux {
       for (const [pid, start] of servers) {
         if (stillRuns(pid, start)) process.kill(pid, 'SIGKILL');
       }
+      guard?.stdin?.end();
+      await until(
+        () => guard === null || guard.exitCode !== null || guard.signalCode !== null,
+        'the guard ended',
+        END_MS,
+      );
     }
   });
 
@@ -114,12 +145,21 @@ export function testTmux(t: TestContext): TestTmux {
 
   return {
     use(s) {
-      s.link('tmux', 'sh', 'cat');
+      s.link('sh', 'cat');
+      const tmux = realTmux();
+      assert.ok(tmux !== undefined, TMUX_MISSING);
       const dir = join(s.root, 'tmux');
       const own = join(dir, `tmux-${process.getuid?.() ?? 0}`);
       mkdirSync(own, { recursive: true, mode: 0o700 });
       const env = s.env({ ...reach(s, dir), TERM: 'xterm-256color' });
-      used = { s, dir, socket: join(own, 'default'), env };
+      const socket = join(own, 'default');
+      writeFileSync(
+        join(s.bin, 'tmux'),
+        `#!/bin/sh\n[ -d ${quoted(own)} ] || exit 1\nexec ${quoted(tmux)} -S ${quoted(socket)} "$@"\n`,
+        { mode: 0o755, flag: 'wx' },
+      );
+      used = { s, dir, socket, env };
+      guard = startGuard(tmux, socket, env);
     },
     env: () => reach(inUse().s, inUse().dir),
     run(...args) {
