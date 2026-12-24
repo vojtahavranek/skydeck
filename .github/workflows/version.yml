@@ -17,8 +17,10 @@ name: Version
 #   tag's name is made of numbers alone; it reaches the push through the step's output and `env:`;
 # - a tag is only ever created: never `--force`, never a delete, never a branch written; the push
 #   step refuses a name that is not exactly `v<n>.<n>.<n>` before it makes anything;
-# - only in this repository: a fork that turns Actions on makes no version tags of its own (they
-#   would clash with this repository's when the fork fetches them);
+# - never in a fork: a fork that turns Actions on makes no version tags of its own (they would
+#   clash with this repository's when the fork fetches them); the job asks whether the repository
+#   is a fork, not what it is called, so it keeps running when the repository is renamed or moved,
+#   and a missing fork flag counts as not a fork (the tags never stop in silence);
 # - versions never go backwards (the next one follows the highest version tag of the history), and
 #   a run never stalls in silence: a pushed commit after which main already carries a version tag
 #   (it was passed over) gets none, green; when the next version's tag stands already on another
@@ -51,8 +53,9 @@ concurrency:
 jobs:
   tag:
     name: tag
-    # Only this repository, only main (run by hand on another branch: nothing).
-    if: github.repository == 'vojtahavranek/skydeck' && github.ref == 'refs/heads/main'
+    # Not in a fork (a missing fork flag compares equal to false: the job runs), only main (run by
+    # hand on another branch: nothing).
+    if: github.event.repository.fork == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
