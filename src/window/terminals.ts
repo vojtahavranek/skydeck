@@ -398,6 +398,9 @@ interface Term {
   redrawTo: { cols: number; rows: number; due: boolean } | null;
 }
 
+/** What a terminal sends when it loses the focus. */
+const FOCUS_OUT = new TextEncoder().encode('\x1b[O');
+
 /** Issue #199: what the registry keeps of a session's shell (S2 7.10). */
 interface Shell {
   /**
@@ -420,12 +423,16 @@ interface Shell {
   ended: ((exit: KeeperExit) => void) | null;
   /** S2 7.11: a watch's session and tmux target; null for a session's shell. A watch has no owner. */
   watch: { sessionId: string; target: string } | null;
+  /** S2 7.11: the watch's tmux client, started by this server, is still to be told that it is not
+   *  focused (at its first output, once). */
+  tellUnfocused: boolean;
 }
 
 const newShell = (of: string | null, metaOf: string, watch: Shell['watch'] = null): Shell => ({
   of,
   metaOf,
   watch,
+  tellUnfocused: false,
   ending: false,
   hungUp: false,
   refused: false,
@@ -1158,6 +1165,12 @@ export function createRegistry(deps: RegistryDeps): Registry {
           // (records up to skipUntil are on the screen already: a reconnect continues it)
           term.keeperSeq = claim.position;
           record(term, frame);
+        }
+        if (frame.type === 'D' && term.shell?.tellUnfocused === true) {
+          // tmux takes a new client for focused and tells the program so; its first output shows
+          // that it is attached and reads.
+          term.shell.tellUnfocused = false;
+          claim.link.send('I', FOCUS_OUT);
         }
         replayed(term, claim);
         return;
@@ -1952,6 +1965,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
     ended?: (exit: KeeperExit) => void,
   ): Promise<WatchInfo> {
     const term = await spawnKeeper(spec, ended ?? null);
+    if (term.shell !== null) term.shell.tellUnfocused = true; // it runs only at `start`
     return watchCopy(term, { sessionId: spec.meta.sessionId, target: spec.meta.target });
   }
 
