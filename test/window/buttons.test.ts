@@ -279,3 +279,74 @@ test('createButtons: an action that fails without a notify is told as failed; a 
     assert.equal(buttons.views()[0]?.busy, null, what);
   }
 });
+
+test('createButtons: a status that cannot be run is a grey button that says so, and the next good read is drawn', async () => {
+  const ends: [string, () => RunResult, number][] = [
+    ['a run that throws', () => assert.fail('EACCES'), 1],
+    ['not found', () => runResult({ code: null, notFound: true }), 0],
+    ['the time limit', () => runResult({ code: null, timedOut: true }), 0],
+  ];
+  for (const [what, end, logged] of ends) {
+    let good = false;
+    const { buttons, logs } = made(() => (good ? runResult({ stdout: TUNNELS }) : end()));
+    await buttons.refresh(0);
+    assert.deepEqual(
+      buttons.views(),
+      [
+        {
+          name: 'Tunnels',
+          label: 'Tunnels',
+          colour: 'grey',
+          lines: [{ text: 'cannot read the state', colour: 'red', note: null }],
+          actions: [],
+          busy: null,
+          notices: [],
+        },
+      ],
+      what,
+    );
+    assert.equal(logs.length, logged, what);
+    good = true;
+    await buttons.refresh(0);
+    assert.equal(buttons.views()[0]?.label, 'Tunnels 2/3', what);
+  }
+});
+
+test('createButtons: two buttons with the same notify are told each; an index with no button is refused', async () => {
+  const { buttons } = made(() => said({ actions: GO, notify: 'Up' }), {
+    rules: ['A', 'B'].map((name) => ({ name, command: [`/bin/${name}`], every: 30 })),
+  });
+  await buttons.refresh(0);
+  await buttons.refresh(1);
+  assert.deepEqual(
+    buttons.views().map((view) => view.notices),
+    [[{ seq: 1, text: 'Up' }], [{ seq: 2, text: 'Up' }]],
+  );
+  assert.deepEqual(buttons.act(2, 'go'), { ok: false, error: 'no such button' });
+});
+
+test('readStatus: what is not as described falls back, and the lists are cut', () => {
+  const read = (answer: unknown) => readStatus('T', JSON.stringify(answer));
+  for (const answer of [null, []]) {
+    assert.equal(read(answer).lines[0]?.text, 'cannot read the state', JSON.stringify(answer));
+  }
+  const odd = read({
+    color: 'blue',
+    lines: [{ text: 'a', color: 'blue' }],
+    actions: [null, { id: 'go' }],
+  });
+  assert.deepEqual(odd, {
+    name: 'T',
+    label: 'T',
+    colour: 'grey',
+    lines: [{ text: 'a', colour: null, note: null }],
+    actions: [{ id: 'go', label: 'go' }],
+    notify: '',
+  });
+  const many = read({
+    lines: Array.from({ length: 41 }, (_, i) => ({ text: `${i}` })),
+    actions: Array.from({ length: 7 }, (_, i) => ({ id: `a${i}` })),
+  });
+  assert.equal(many.lines.length, 40);
+  assert.equal(many.actions.length, 6);
+});

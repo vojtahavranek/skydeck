@@ -269,7 +269,56 @@ test('the status buttons', async (t) => {
     b.onAction = () => 'VPN is busy: One';
     await page.click('.status-action');
     assert.equal(await active(page), 'in #terminal');
+    await showsText(page, '#toast .toast-text', /^VPN is busy: One$/);
+    await page.click('.status-action');
+    await waitFor(() => b.actions().length === 2, 'both actions');
+    assert.deepEqual(b.actions(), ['1 one', '1 one'], "the second button's");
+    const between = b.sent.slice(b.sent.indexOf('1 one') + 1, b.sent.lastIndexOf('1 one'));
+    assert.ok(between.includes('ask'), 'an ask follows an action at once');
+    await page.locator('.status-button').nth(1).click();
+    assert.equal(await panelShown(page), false, 'a second click closes it');
+    await page.locator('.status-button').nth(0).click();
+    assert.equal(await panelShown(page), true);
+    await page.click('#terminal');
+    assert.equal(await panelShown(page), false, 'a click elsewhere closes it');
   });
+
+  await t.test(
+    'an open panel follows the answers; the list starts and ends the asking',
+    async (t) => {
+      const w = await buttonsWorld(t, chromium, [button()]);
+      const { b } = w;
+      const { page } = b;
+      await page.click('.status-button');
+      await showsText(page, '.status-panel', /staging/);
+      b.views = [
+        button({ lines: [{ text: 'production', colour: null, note: null }], busy: 'One' }),
+      ];
+      await showsText(page, '.status-panel', /One….*production/s);
+
+      b.views = [button()];
+      await waitFor(async () => (await page.locator('[aria-disabled]').count()) === 0, 'not busy');
+      const before = b.sent.length;
+      for (let i = 1; i <= 5; i += 1) w.list(b.list(1, `list ${i}`));
+      await showsText(page, '#list', /list 5/);
+      await page.click('.status-action'); // sent after whatever the lists made the page send
+      await waitFor(() => b.actions().length === 1, 'the action');
+      const asks = b.sent.slice(before, b.sent.indexOf('0 one'));
+      assert.ok(asks.length < 5, `not an ask for each of the five lists: ${asks.length}`);
+
+      b.hold = true;
+      b.held.length = 0;
+      await waitFor(() => b.held.length > 0, 'an ask not answered yet');
+      w.list(b.list(0, 'none'));
+      await showsText(page, '#list', /none/);
+      assert.equal(await page.locator('.status-button').count(), 0);
+      assert.equal(await panelShown(page), false);
+      for (const act of b.held) w.answer(act, { ok: true, buttons: b.views });
+      w.list(b.list(0, 'after the answer'));
+      await showsText(page, '#list', /after the answer/);
+      assert.equal(await page.locator('.status-button').count(), 0, 'a late answer draws nothing');
+    },
+  );
 
   await t.test('a long label and many actions fit', async (t) => {
     const { b } = await buttonsWorld(t, chromium, [
