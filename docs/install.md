@@ -560,7 +560,7 @@ is one", in "Updating"). A value the file's rules refuse is refused beside it in
 (`"ticketUrl" must be null or an http or https address with {key} once, after its host`), and the
 file stays as it was.
 
-Every other key is under **Advanced (14 more settings)**, closed until you open it: there each key
+Every other key is under **Advanced (15 more settings)**, closed until you open it: there each key
 shows its value, its default and whether the file sets it. The keys marked `change` below are
 changed there (those marked `change, first` in the first part instead, as above), one at a time:
 `Save` (or Enter in its field), or `Default` to remove the key from the file. A key marked `shown`
@@ -597,6 +597,7 @@ file as it is.
 | `ticketUrl` | `null` | change, first | at once | A ticket's address with `{key}` where the ticket key goes, for Jira `"https://example.atlassian.net/browse/{key}"`. The group chip of the window's header then opens the session's ticket, and `skydeck show` prints its address as a `ticket:` line (while the session has no ticket of its own); a bare key then also sets a session's ticket ("The ticket link", "The ticket of a session"). `null`: no link. What it accepts, and its line when it is refused: "The ticket link", in "The window (step 2)". |
 | `ticketStatus` | `[]` | shown | after the window restarts | The programs that read a ticket's status, for the trackers `gh` does not know (a GitHub issue's status needs only `gh`): a list of at most 8 rules `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` starts a ticket's address takes it. The program is run without a shell, with `{url}` and `{key}` filled into its arguments, and prints the status on one line and its category on the next. The rule, the answer and a complete example: "A ticket's status", in "The window (step 2)". `[]`: only GitHub issues have a status. A program never gets a secret from here: it reads its own from a file you keep. |
 | `ticketRefreshMinutes` | `10` | change | at once | The least time between two automatic reads of a ticket's status, in whole minutes from 1 to 1440, counted from the last attempt; a status that is `done` or `closed` is read again after 12 hours instead. The window's server reads both ticket keys when it starts: `skydeck window --restart` after a change by hand (a change of this one in Settings applies at once). |
+| `buttons` | `[]` | shown | after the window restarts | The title bar's status buttons: a list of at most 4, each with its own name, `{ "name": "…", "command": ["<program>", …], "every": <seconds> }` (`every` 5 to 3600, 30 unless set). The window runs `<command> status` every `every` seconds and draws the label and colour of the JSON line it prints; a click shows its lines and actions, and an action runs `<command> action <id>` (docs/design-step-2.md 12.1). A program that leaves something running (a tunnel) must redirect its output (`>/dev/null 2>&1`), else the button stays busy until the time limit: 10 seconds for `status`, 180 for an action. |
 | `window` | see the window's section | — | — | The window's keys `window.port`, `window.edge`, `window.profileDir` and `window.keepAlive`: "The window (step 2)", "The `window` keys". |
 
 The numbers must be positive integers. An example that uses WezTerm tabs and a lower-case ticket key:

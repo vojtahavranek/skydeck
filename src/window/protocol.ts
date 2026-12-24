@@ -298,7 +298,11 @@ export type ActMessage =
       done: boolean;
     }
   | { t: 'act'; id: number; kind: 'dismiss-carry-over'; sessionId: string }
-  | { t: 'act'; id: number; kind: 'shell'; term: string; cols: number; rows: number };
+  | { t: 'act'; id: number; kind: 'shell'; term: string; cols: number; rows: number }
+  /** The title bar's status buttons (src/window/buttons.ts): their last answers; `button-action`
+   *  starts one of a button's actions. */
+  | { t: 'act'; id: number; kind: 'buttons' }
+  | { t: 'act'; id: number; kind: 'button-action'; index: number; action: string };
 /** Follow-up F13: the page's colours changed while it is open — Mode or Colour theme was picked in
  *  the settings screen (F39; before it, the title bar's switches) here or in another window of the
  *  profile, or the system's scheme changed while the page follows it. The same colours as
@@ -628,6 +632,9 @@ export interface ListMessage {
    *  for the reader: absent (a scripted list of the test helpers) is false — the page holds no
    *  default of its own. */
   copyOnSelect?: boolean;
+  /** How many status buttons config.json has (src/window/buttons.ts): the page asks for their
+   *  state only when there are some. Absent is none. */
+  statusButtons?: number;
   /** E13: the row of the session view.selected names, as the sections would carry it (its
    *  `stack` null), also when they leave it out; null when the view selects none or a session
    *  the view model does not list even with done ones shown. The page uses it only when its id
@@ -776,6 +783,20 @@ export interface ExitMessage {
   lost: boolean;
   notStarted: string | null;
 }
+export type ButtonColour = 'green' | 'yellow' | 'red' | 'grey';
+
+/** A status button as the title bar draws it (src/window/buttons.ts). `notices`: the last texts to
+ *  tell, of the last 5 minutes, oldest first; `seq` counts up over all buttons of one server. */
+export interface ButtonView {
+  name: string;
+  label: string;
+  colour: ButtonColour;
+  lines: { text: string; colour: ButtonColour | null; note: string | null }[];
+  actions: { id: string; label: string }[];
+  busy: string | null;
+  notices: { seq: number; text: string }[];
+}
+
 /** `sessionId`: the session a successful resume or new started (plan A25), else null. */
 export interface ResultMessage {
   t: 'result';
@@ -797,6 +818,8 @@ export interface ResultMessage {
   /** F38, the four update kinds only (`update-check`, `update-look`, `update-apply`,
    *  `update-seen`), also with a refusal of `update-apply`: the state. Absent for every other kind. */
   update?: UpdatePayload;
+  /** `buttons` only, with `ok`: the status buttons. */
+  buttons?: ButtonView[];
 }
 /** F36 (S2 12.13): a JSON value, as config.json holds one. */
 export type SettingValue =
@@ -1325,6 +1348,8 @@ const ACTS: Readonly<Record<string, Check>> = {
   'dismiss-carry-over': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
   // Issue #199 (S2 15.1): a terminal and a first size, nothing else: what runs is the server's.
   shell: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, cols: SIZE, rows: SIZE }),
+  buttons: object({ t: ANY, id: COUNT, kind: ANY }),
+  'button-action': object({ t: ANY, id: COUNT, kind: ANY, index: wholeNumber(0, 3), action: TEXT }),
 };
 
 const INPUT_SHAPE = object({ t: ANY, term: TERM, data: STRING, binary: TRUE }, ['binary']);

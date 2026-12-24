@@ -196,6 +196,15 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     ...TEXT,
     applies: 'restart',
   },
+  buttons: {
+    group: 'The window',
+    meaning:
+      'The title bar’s status buttons: a name, the program that says the state and runs the actions, and how often.',
+    kind: 'show',
+    names: 'program',
+    ...TEXT,
+    applies: 'restart',
+  },
   // Each round of the reads of a status reads it.
   ticketRefreshMinutes: {
     group: 'Tickets',
