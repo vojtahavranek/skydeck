@@ -48,10 +48,13 @@ const PRESELECT_WINDOW_NS = 2n * NS_PER_MINUTE;
 /** How long restore waits between two looks for the start events of a batch. */
 const START_CHECK_MS = 1000;
 
-/** The service of systemd that empties /tmp at boot. */
-const TMP_CLEANUP_SERVICE = 'systemd-tmpfiles-setup.service';
-/** How long one question to systemd may take, how long restore waits between two, and in all. */
-const TMP_CLEANUP_ASK_MS = 2000;
+/**
+ * The cgroup of the systemd service that empties /tmp at boot: systemd keeps the directory while
+ * the service has processes and removes it when they are gone. `systemctl` cannot be asked: it
+ * answers an ordinary user over D-Bus, which starts only after this service has ended.
+ */
+const TMP_CLEANUP_CGROUP = '/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service';
+/** How long restore waits between two looks at it, and in all. */
 const TMP_CLEANUP_CHECK_MS = 1000;
 const TMP_CLEANUP_LIMIT_NS = 5n * NS_PER_MINUTE;
 
@@ -293,44 +296,26 @@ interface Run {
 /** C23's reason. */
 const EMPTY_BATCH = 'no session of this batch started';
 
-/**
- * Whether systemd is emptying /tmp now: `no` also whenever it cannot be told, but for a question
- * that ran out of its time (`timed-out`).
- */
-async function askTmpCleanup(deck: Deck): Promise<'yes' | 'no' | 'timed-out'> {
+/** Whether systemd is emptying /tmp now; false also when it cannot be told. */
+function tmpCleanupRuns(deck: Deck): boolean {
   try {
-    const { code, stdout, timedOut } = await deck.platform.runner.run(
-      'systemctl',
-      ['show', TMP_CLEANUP_SERVICE, '--property=ActiveState', '--value'],
-      { timeoutMs: TMP_CLEANUP_ASK_MS },
-    );
-    if (timedOut) {
-      return 'timed-out';
-    }
-    // A oneshot service is `activating` until its program has ended.
-    return code === 0 && stdout.trim() === 'activating' ? 'yes' : 'no';
+    return deck.platform.files.stat(TMP_CLEANUP_CGROUP)?.kind === 'dir';
   } catch {
-    return 'no'; // systemctl cannot be started: a restore never fails because of this question
+    return false; // a restore never fails because of this look
   }
 }
 
 /**
  * 7.8: right after a boot systemd may still be emptying /tmp, and would remove the socket on which
  * a Claude Code started now receives messages. Waits until it is done, the signal is aborted (the
- * caller looks at it next) or the limit has passed. A first question that times out waits for
- * nothing; one after a `yes` does not end the wait, because systemd is slow to answer just when a
- * boot is busy. The limit counts on the clock that cannot step: the wall clock may be set right
- * after a boot.
+ * caller looks at it next) or the limit has passed. The limit counts on the clock that cannot step:
+ * the wall clock may be set right after a boot.
  */
 async function awaitTmpCleanup(run: Run): Promise<void> {
   const { clock } = run.deck.platform;
   const sinceNs = clock.monotonicNs();
   let said = false;
-  while (!aborted(run)) {
-    const runs = await askTmpCleanup(run.deck);
-    if (runs === 'no' || (runs === 'timed-out' && !said) || aborted(run)) {
-      return;
-    }
+  while (!aborted(run) && tmpCleanupRuns(run.deck)) {
     if (!said) {
       run.report(
         'waiting for Linux to finish emptying /tmp (a session started now could not receive messages)',
@@ -347,8 +332,8 @@ async function awaitTmpCleanup(run: Run): Promise<void> {
 
 /**
  * 7.8 "Running it". First, while systemd is emptying /tmp after a boot, a wait (awaitTmpCleanup),
- * before any lock is taken. With a terminal that opens tabs: batches of config.restoreBatch, each started
- * only when there is enough memory, and followed by a wait (one look a second, at most
+ * before any lock is taken. With a terminal that opens tabs: batches of config.restoreBatch, each
+ * started only when there is enough memory, and followed by a wait (one look a second, at most
  * config.restoreStartTimeoutSeconds) until each of its sessions has a start event (a tab whose
  * opening timed out is waited for too: it may have opened). Without one: the first session the
  * guard accepts is handed off here, and for each of the others that the guard would let through
