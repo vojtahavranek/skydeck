@@ -198,7 +198,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await showsText(
         l.page,
         '#settings .settings-advanced-button',
-        /^Advanced \(14 more settings\)$/,
+        /^Advanced \(15 more settings\)$/,
       );
       const closedAt = await readPage(
         l.page,
@@ -221,7 +221,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         hidden: true,
         file: false,
         // F38: the group Updates' `Check now`, the short screen's one button.
-        buttons: ['Check now', 'Advanced (14 more settings)', 'Close'],
+        buttons: ['Check now', 'Advanced (15 more settings)', 'Close'],
       });
       await advanced(l.page);
       await showsText(
@@ -246,7 +246,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         'groupPattern',
         'firstRunDoneAfterDays',
       ]);
-      assert.equal(drawn.keys.length, 14);
+      assert.equal(drawn.keys.length, 15);
       for (const key of [
         'terminal',
         'ticketUrl',

@@ -24,6 +24,7 @@ import {
   PAGE_WAIT_MS,
   scriptedList,
   selectedRow,
+  showsState,
   showsText,
   TERM_A,
   TERM_B,
@@ -486,7 +487,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
           const top = head.querySelector('.header-top') as HTMLElement;
           const parts = [
             ...top.querySelectorAll<HTMLElement>(
-              '.header-title, .header-group, .header-group-edit, .header-group-add, .header-state, .header-button',
+              '.header-state-icon, .header-title, .header-group, .header-group-edit, .header-group-add, .header-state, .header-button',
             ),
           ].filter((one) => shown(one) && one.getBoundingClientRect().width > 0);
           const buttons = parts
@@ -802,7 +803,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
         sections: { open: [endable(S1, TERM_A, 1, { state: 'not-running', endable: false })] },
         terminals: [terminal(TERM_A, S1, 1, { state: 'ended', restarting: true })],
       });
-      await showsText(page, '#cards .header-state-text', /^restarting…$/);
+      await showsState(page, 'restarting…', 'starting');
       const pane = await page.evaluate(() => ({
         pane: document.getElementById('right-zone')?.dataset['pane'],
         bar: document.querySelector('#cards .card-bar')?.closest('[hidden]') === null,

@@ -57,6 +57,7 @@ const SHOWN_ONLY = [
   'claudeCommand',
   'claudeHome',
   'ticketStatus',
+  'buttons',
   'window.edge',
   'window.profileDir',
   'window.port',

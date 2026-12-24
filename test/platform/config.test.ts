@@ -366,6 +366,7 @@ describe('parseConfig', () => {
       ticketUrl: null,
       ticketStatus: [],
       ticketRefreshMinutes: 10,
+      buttons: [],
       window: {
         port: 47613,
         edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
