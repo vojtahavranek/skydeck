@@ -785,8 +785,8 @@ export interface ExitMessage {
 }
 export type ButtonColour = 'green' | 'yellow' | 'red' | 'grey';
 
-/** A status button as the title bar draws it (src/window/buttons.ts). `notice` counts up with each
- *  new text to tell. */
+/** A status button as the title bar draws it (src/window/buttons.ts). `notices`: the last texts to
+ *  tell, of the last 5 minutes, oldest first; `seq` counts up over all buttons of one server. */
 export interface ButtonView {
   name: string;
   label: string;
@@ -794,7 +794,7 @@ export interface ButtonView {
   lines: { text: string; colour: ButtonColour | null; note: string | null }[];
   actions: { id: string; label: string }[];
   busy: string | null;
-  notice: { seq: number; text: string } | null;
+  notices: { seq: number; text: string }[];
 }
 
 /** `sessionId`: the session a successful resume or new started (plan A25), else null. */

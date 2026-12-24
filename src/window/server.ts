@@ -844,6 +844,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     const buttons = createButtons({
       rules: deck.config.buttons,
       runner: platform.runner,
+      clock: platform.clock,
       homeDir: platform.homeDir,
       env: environment.env,
       log: quietLog,
@@ -1308,8 +1309,9 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     };
 
     await startedTick.start();
-    // A stop asked for during the tick's start already ran stopButtons: no timer after it.
-    if (!stopBegun) {
+    // No program and no timer once a stop was asked for: during the tick's start it already ran
+    // stopButtons; an earlier one is kept in `asked` and made below.
+    if (!stopBegun && askedBefore() === null) {
       deck.config.buttons.forEach((rule, index) => {
         void buttons.refresh(index);
         stopButtons.push(

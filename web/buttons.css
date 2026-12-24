@@ -1,9 +1,13 @@
 /* The title bar's status buttons (web/buttons.js): a dot in the colour the program says, and the
    panel a click opens, with the program's lines and actions. */
 .status-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  min-width: 0;
+  max-width: 200px;
+}
+.status-button-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .status-dot {
   flex: none;
@@ -69,6 +73,7 @@
 }
 .status-panel-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 10px;
 }
@@ -79,9 +84,10 @@
   border-radius: 6px;
   background: var(--kbd);
   color: var(--text);
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
-.status-action:disabled {
+.status-action[aria-disabled='true'] {
   opacity: 0.5;
   cursor: default;
 }

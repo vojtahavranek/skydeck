@@ -8,23 +8,28 @@
  * (server.ts) and once after each action; the page asks for the last answers with `act buttons`.
  */
 import type { ButtonRule } from '../platform/config.ts';
-import type { Env, RunOptions, Runner } from '../platform/types.ts';
+import { nsFromMs } from '../platform/time.ts';
+import type { Clock, Env, Ns, RunOptions, RunResult, Runner } from '../platform/types.ts';
 import { sanitize } from '../text/sanitize.ts';
 import type { ButtonColour, ButtonView } from './protocol.ts';
 
 export const STATUS_MS = 10_000;
 export const ACTION_MS = 180_000;
 const OUTPUT_BYTES = 16_384;
-const KILL_GRACE_MS = 2000;
 const MAX_LINES = 40;
 const MAX_ACTIONS = 6;
 const MAX_TEXT = 200;
+/** Per button, the texts to tell that are kept: more than come between two asks of a page. */
+const MAX_NOTICES = 4;
+/** How long a text is kept: a window opened later is not told of what is long over. */
+export const NOTICE_MS = 5 * 60_000;
 const COLOURS: readonly ButtonColour[] = ['green', 'yellow', 'red', 'grey'];
 const ACTION_ID = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export interface ButtonsDeps {
   rules: readonly ButtonRule[];
   runner: Runner;
+  clock: Pick<Clock, 'monotonicNs'>;
   homeDir: string;
   env: Env;
   log: (line: string) => void;
@@ -71,7 +76,7 @@ function answerOf(stdout: string): Record<string, unknown> | null {
 export function readStatus(
   name: string,
   stdout: string,
-): Omit<ButtonView, 'busy' | 'notice'> & {
+): Omit<ButtonView, 'busy' | 'notices'> & {
   notify: string;
 } {
   const answer = answerOf(stdout);
@@ -114,22 +119,29 @@ export function readStatus(
   };
 }
 
+/** A button with the time (`monotonicNs`) each of its texts came. */
+type Kept = Omit<ButtonView, 'notices'> & { notices: { seq: number; text: string; atNs: Ns }[] };
+
 export function createButtons(deps: ButtonsDeps): Buttons {
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(deps.env)) if (value !== undefined) env[key] = value;
-  const views: ButtonView[] = deps.rules.map((rule) => ({
+  const views: Kept[] = deps.rules.map((rule) => ({
     name: rule.name,
     label: rule.name,
     colour: 'grey',
     lines: [],
     actions: [],
     busy: 'checking',
-    notice: null,
+    notices: [],
   }));
   let seq = 0;
   const stopping = new AbortController();
 
-  const run = async (index: number, args: string[], timeoutMs: number): Promise<string | null> => {
+  const run = async (
+    index: number,
+    args: string[],
+    timeoutMs: number,
+  ): Promise<RunResult | null> => {
     const rule = deps.rules[index];
     if (rule === undefined) return null;
     const [program = '', ...words] = rule.command;
@@ -138,26 +150,27 @@ export function createButtons(deps: ButtonsDeps): Buttons {
       timeoutMs,
       env,
       maxOutputBytes: OUTPUT_BYTES,
-      // What the program started ends with it on a timeout or a stop (its own group); what it
-      // started in a session of its own (a tunnel) is left running.
+      // On a timeout or a stop its whole process group gets SIGKILL at once (with killGraceMs the
+      // group would outlive a program that ends on the SIGTERM); what it started in a session of
+      // its own (a tunnel) is left running.
       newSession: true,
       killGroup: true,
-      killGraceMs: KILL_GRACE_MS,
       signal: stopping.signal,
     };
     try {
-      const result = await deps.runner.run(program, [...words, ...args], options);
-      return result.stdout;
+      return await deps.runner.run(program, [...words, ...args], options);
     } catch (error) {
       deps.log(`button ${rule.name}: ${error instanceof Error ? error.message : String(error)}`);
       return null;
     }
   };
 
-  const tell = (view: ButtonView, text: string): void => {
+  const tell = (view: Kept, text: string): void => {
     if (text !== '') {
       seq += 1;
-      view.notice = { seq, text };
+      view.notices = [...view.notices, { seq, text, atNs: deps.clock.monotonicNs() }].slice(
+        -MAX_NOTICES,
+      );
     }
   };
 
@@ -176,7 +189,7 @@ export function createButtons(deps: ButtonsDeps): Buttons {
     reading.add(index);
     const out = await run(index, ['status'], STATUS_MS);
     reading.delete(index);
-    const status = readStatus(view.name, out ?? '');
+    const status = readStatus(view.name, out?.stdout ?? '');
     const { notify, ...shown } = status;
     Object.assign(view, shown);
     if (view.busy === 'checking') view.busy = null;
@@ -189,7 +202,13 @@ export function createButtons(deps: ButtonsDeps): Buttons {
   };
 
   return {
-    views: () => views.map((view) => ({ ...view })),
+    views() {
+      const since = deps.clock.monotonicNs() - nsFromMs(NOTICE_MS);
+      return views.map((view) => {
+        view.notices = view.notices.filter((one) => one.atNs > since);
+        return { ...view, notices: view.notices.map(({ seq, text }) => ({ seq, text })) };
+      });
+    },
     stop: () => stopping.abort(),
     refresh,
     act(index, id) {
@@ -201,8 +220,9 @@ export function createButtons(deps: ButtonsDeps): Buttons {
       view.busy = action.label;
       void (async () => {
         const out = await run(index, ['action', id], ACTION_MS);
-        const answer = out === null ? null : answerOf(out);
-        tell(view, answer === null ? `${action.label}: no answer` : clip(answer['notify']));
+        const text = clip(answerOf(out?.stdout ?? '')?.['notify']);
+        // A program may print nothing: only a run that failed is told without a text of its own.
+        tell(view, text === '' && out?.code !== 0 ? `${action.label}: failed` : text);
         view.busy = null;
         await refresh(index, true);
       })();

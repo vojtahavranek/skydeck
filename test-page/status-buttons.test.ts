@@ -1,19 +1,132 @@
 // The title bar's status buttons (web/buttons.js, src/window/buttons.ts): a configured program's
-// state as a button before Switch, its panel with lines and an action (kept across polls), and the text the action
-// tells as a toast. The program is a small sh script in a temporary folder.
+// state as a button before Switch, its panel with lines and an action (kept across polls), and the
+// text the action tells as a toast: once with a small sh script in a temporary folder, then with a
+// scripted server, whose buttons are what the test says.
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 
+import type { Browser, Page } from 'playwright';
+
+import type { ButtonView } from '../src/window/protocol.ts';
+import { S1 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
-import { PAGE_WAIT_MS, editWorld, launched, scriptedList, showsText } from './helpers/shell.ts';
+import {
+  active,
+  connection,
+  PAGE_WAIT_MS,
+  editWorld,
+  launched,
+  scriptedList,
+  showsText,
+  TERM_A,
+  toZone,
+} from './helpers/shell.ts';
 
 const SCRIPT = `#!/bin/sh
 if [ "$1" = action ]; then echo '{"notify":"All tunnels are up"}'; exit 0; fi
 echo '{"label":"Tunnels 1/2","color":"yellow","lines":[{"text":"staging","color":"green","note":"up"},{"text":"production","color":"red","note":"down"}],"actions":[{"id":"retunnel","label":"Retunnel"}]}'
 `;
+
+/** Keeps every line the toast showed, the same one shown twice as two. */
+const TOASTS = `(() => {
+  window.__toasts = [];
+  new MutationObserver((records) => {
+    for (const { target } of records) {
+      if (target.className === 'toast-text') window.__toasts.push(target.textContent);
+    }
+  }).observe(document, { childList: true, subtree: true });
+})()`;
+
+const button = (more: Partial<ButtonView> = {}): ButtonView => ({
+  name: 'Tunnels',
+  label: 'Up',
+  colour: 'green',
+  lines: [{ text: 'staging', colour: 'red', note: null }],
+  actions: [
+    { id: 'one', label: 'One' },
+    { id: 'two', label: 'Two' },
+  ],
+  busy: null,
+  notices: [],
+  ...more,
+});
+
+/** A page with a terminal on a scripted server that answers each ask with `views`. */
+async function buttonsWorld(t: TestContext, chromium: Browser, views: ButtonView[]) {
+  const page = await newPage(t, chromium);
+  await page.addInitScript(TOASTS);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const list = (count: number, title = 'a session') => ({
+    ...scriptedList(
+      [{ id: S1, terminal: TERM_A, slot: 1, title }],
+      [{ id: TERM_A, slot: 1, sessionId: S1 }],
+    ),
+    statusButtons: count,
+  });
+  const b = {
+    page,
+    views,
+    list,
+    serverId: 'aaaaaaaaaaaaaaaa',
+    /** Every act the buttons sent: `ask`, or `<index> <action>`. */
+    sent: [] as string[],
+    /** While true an ask is kept in `held`, not answered. */
+    hold: false,
+    held: [] as Record<string, unknown>[],
+    /** What an action does: nothing, or a refusal's words. */
+    onAction: (): string | null => null,
+    asks: () => b.sent.filter((one) => one === 'ask').length,
+    actions: () => b.sent.filter((one) => one !== 'ask'),
+    /** Two more asks came: the page has drawn the answer to the first of them. */
+    async asked() {
+      const enough = b.asks() + 2;
+      await waitFor(() => b.asks() >= enough, 'two more asks');
+    },
+    toasts: () => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts),
+  };
+  const w = await editWorld(t, page, list(views.length), { serverId: () => b.serverId });
+  let done = 0;
+  const pump = setInterval(() => {
+    const acts = w.acts();
+    for (; done < acts.length; done += 1) {
+      const act = acts[done] as Record<string, unknown>;
+      if (act['kind'] === 'buttons') {
+        b.sent.push('ask');
+        if (b.hold) b.held.push(act);
+        else w.answer(act, { ok: true, buttons: b.views });
+      } else if (act['kind'] === 'button-action') {
+        b.sent.push(`${String(act['index'])} ${String(act['action'])}`);
+        const error = b.onAction();
+        w.answer(act, error === null ? { ok: true } : { ok: false, error });
+      }
+    }
+  }, 10);
+  t.after(() => clearInterval(pump));
+  await page.waitForSelector('.status-button', { timeout: PAGE_WAIT_MS });
+  return { ...w, b };
+}
+
+async function waitFor(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = performance.now() + PAGE_WAIT_MS;
+  while (!(await check())) {
+    assert.ok(performance.now() < deadline, what);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+/** The label of the status button or action that has the keyboard; '' for anything else. */
+const focused = (page: Page): Promise<string> =>
+  page.evaluate(() => {
+    const element = document.activeElement;
+    return element?.matches('.status-button, .status-action') === true
+      ? (element.textContent ?? '')
+      : '';
+  });
+const panelShown = (page: Page): Promise<boolean> => page.isVisible('.status-panel');
 
 test('the status buttons', async (t) => {
   const chromium = await browser(t);
@@ -66,5 +179,119 @@ test('the status buttons', async (t) => {
     const before = asks(w);
     await page.waitForTimeout(3500);
     assert.equal(asks(w), before, 'no ask after the list said there are none');
+  });
+
+  await t.test('a text is told once in a window, a new server’s always', async (t) => {
+    const second = button({ name: 'VPN' });
+    const { b, drop } = await buttonsWorld(t, chromium, [
+      button({
+        notices: [
+          { seq: 1, text: 'old' },
+          { seq: 2, text: 'first' },
+        ],
+      }),
+      second,
+    ]);
+    await waitFor(async () => (await b.toasts()).length > 0, 'the first text');
+    await b.asked();
+    assert.deepEqual(await b.toasts(), ['Tunnels: first'], 'the last one, and once');
+    const both = [
+      button({
+        notices: [
+          { seq: 2, text: 'first' },
+          { seq: 4, text: 'later' },
+        ],
+      }),
+      { ...second, notices: [{ seq: 3, text: 'second' }] },
+    ];
+    b.views = both;
+    await waitFor(async () => (await b.toasts()).length > 1, 'the later texts');
+    assert.deepEqual((await b.toasts()).slice(1), ['VPN: second · Tunnels: later']);
+
+    await b.page.reload();
+    await connection(b.page, 'open');
+    await b.asked();
+    assert.deepEqual(await b.toasts(), [], 'a reload tells nothing again');
+
+    b.serverId = 'bbbbbbbbbbbbbbbb';
+    b.views = [button({ notices: [{ seq: 1, text: 'from the new server' }] })];
+    drop();
+    await waitFor(async () => (await b.toasts()).length > 0, "the new server's text");
+    assert.deepEqual(await b.toasts(), ['Tunnels: from the new server']);
+  });
+
+  await t.test('the panel by keyboard, and what a screen reader is told', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [button()]);
+    const { page } = b;
+    b.onAction = () => {
+      b.views = [button({ busy: 'Two' })];
+      return null;
+    };
+    const named = page.getByRole('button', { name: 'Tunnels: Up, green', exact: true });
+    await named.focus();
+    assert.equal(await named.getAttribute('aria-expanded'), 'false');
+    await page.keyboard.press('Enter');
+    assert.equal(await named.getAttribute('aria-expanded'), 'true');
+    const panel = page.getByRole('group', { name: 'Tunnels', exact: true });
+    assert.equal(await panel.getByRole('img', { name: 'red', exact: true }).count(), 1);
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(page), 'One');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await showsText(page, '.status-panel-head', /Two…/);
+    const busy = page.getByRole('button', { name: 'Tunnels: Up, green, Two…', exact: true });
+    assert.equal(await busy.count(), 1);
+    assert.equal(await focused(page), 'Two', 'the redraw leaves the keyboard on the action');
+    assert.equal(
+      await page.getByRole('button', { name: 'Two', exact: true, disabled: true }).count(),
+      1,
+    );
+    await page.keyboard.press('Enter');
+    b.views = [button({ actions: [{ id: 'one', label: 'One' }] })];
+    await waitFor(async () => (await page.locator('.status-action').count()) === 1, 'the redraw');
+    assert.deepEqual(b.actions(), ['0 two'], 'a busy action sends nothing');
+    assert.equal(await focused(page), 'Up', 'its action gone, the button has the keyboard');
+    await page.keyboard.press('Tab');
+    assert.equal(await focused(page), 'One');
+    await page.keyboard.press('Escape');
+    assert.equal(await panelShown(page), false);
+    assert.equal(await focused(page), 'Up');
+    assert.equal(await named.getAttribute('aria-expanded'), 'false');
+  });
+
+  await t.test('by mouse: the terminal keeps the keyboard', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [button(), button({ name: 'VPN', label: 'On' })]);
+    const { page } = b;
+    await toZone(page, 'terminal');
+    await waitFor(async () => (await active(page)) === 'in #terminal', 'the terminal has it');
+    await page.locator('.status-button').nth(1).click();
+    assert.equal(await active(page), 'in #terminal');
+    b.onAction = () => 'VPN is busy: One';
+    await page.click('.status-action');
+    assert.equal(await active(page), 'in #terminal');
+  });
+
+  await t.test('a long label and many actions fit', async (t) => {
+    const { b } = await buttonsWorld(t, chromium, [
+      button({
+        label: 'L'.repeat(200),
+        actions: Array.from({ length: 6 }, (_, i) => ({ id: `a${i}`, label: `${i}`.repeat(20) })),
+      }),
+    ]);
+    const gear = await b.page.locator('#settings-button').boundingBox();
+    assert.ok(gear !== null && gear.x + gear.width <= 1280, JSON.stringify(gear));
+    const width = (await b.page.locator('.status-button').boundingBox())?.width ?? 0;
+    assert.ok(width > 0 && width <= 200, `one button takes ${width} px`);
+    assert.match((await b.page.getAttribute('.status-button', 'title')) ?? '', /^L{200}\nstaging$/);
+    await b.page.click('.status-button');
+    const [content, box] = await b.page.evaluate(() => {
+      const panel = document.querySelector('.status-panel');
+      return [panel?.scrollWidth ?? 0, panel?.clientWidth ?? 0];
+    });
+    assert.ok(box > 0 && content <= box, `${content} in ${box}`);
+    const heights = await b.page
+      .locator('.status-action')
+      .evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+    assert.ok(Math.max(...heights) < 35, `each action's label on one line: ${heights.join()}`);
   });
 });

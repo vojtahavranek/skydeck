@@ -22,6 +22,7 @@ import {
   wrapSecret,
 } from '../../src/window/auth.ts';
 import { controlClient } from '../../src/window/client.ts';
+import type { ButtonView } from '../../src/window/protocol.ts';
 import { S1, S2, S3, testPlatform } from '../../test/helpers/platform.ts';
 import { startTestServer } from '../../test/helpers/window.ts';
 import type {
@@ -1145,11 +1146,17 @@ export interface EditWorld {
   /** The page's `n`-th act (1, 2, …), once it has come (fails after PAGE_WAIT_MS). */
   act(n: number): Promise<Record<string, unknown>>;
   /** Answers `act` with a `result` on the connection the page uses now: `ok`, for a refusal its
-   *  `error` (which is also its one line), the session a resume or new brings, and F30's `ended`
-   *  of an `end-session` (left out when not given). */
+   *  `error` (which is also its one line), the session a resume or new brings, F30's `ended`
+   *  of an `end-session` and the `buttons` of a `buttons` (both left out when not given). */
   answer(
     act: Record<string, unknown>,
-    result: { ok: boolean; error?: string; sessionId?: string; ended?: boolean },
+    result: {
+      ok: boolean;
+      error?: string;
+      sessionId?: string;
+      ended?: boolean;
+      buttons?: ButtonView[];
+    },
   ): void;
   /** Sends `list` now (unless `send` is false), and as the answer to every later `view`; a
    *  function is given the selection of the page's last `view`. */
@@ -1174,12 +1181,13 @@ let editSeed = 60;
  * by the test: the page on `page` (pinned or not) is opened with a stored key and connected; every
  * `view` is answered with the list the test gave last (`first` to begin with), every `attach` with
  * an empty `snap` at the size it proposed, and every `act` is only recorded — the test answers it
- * (`answer`) when it chooses, or never.
+ * (`answer`) when it chooses, or never. `serverId` names the server at each connection.
  */
 export async function editWorld(
   t: TestContext,
   page: Page,
   first: Record<string, unknown> | ((selected: string | null) => Record<string, unknown>),
+  options: { serverId?: () => string } = {},
 ): Promise<EditWorld> {
   const secret = new Uint8Array(32).fill(editSeed++);
   const sent: Record<string, unknown>[] = [];
@@ -1191,6 +1199,7 @@ export async function editWorld(
     typeof current === 'function' ? current(shown) : current;
   const standin = await standinServer(t, {
     socket: honest(secret, {
+      ...options,
       open: (conn, message) => {
         sent.push(message);
         if (message['t'] === 'view') {
@@ -1235,6 +1244,7 @@ export async function editWorld(
         error,
         sessionId: result.sessionId ?? null,
         ...(result.ended === undefined ? {} : { ended: result.ended }),
+        ...(result.buttons === undefined ? {} : { buttons: result.buttons }),
       });
     },
     list(list, options = {}) {

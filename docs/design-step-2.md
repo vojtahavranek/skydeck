@@ -225,6 +225,7 @@ Added to design 11:
 | `src/window/env-compare.ts` | Issue #235 (5.2): what is compared between a shell's environment and the window's server's copy — THE skip list (what skydeck itself removes or sets, 7.4, and what differs in every terminal for no reason; a test ties it to `env.ts` both ways), the environment as a server would copy it without the skipped names (`comparableEnvironment`), the keyed hashes of the route `POST /env-digest` (8.3), and the one comparison, which gives names only. Pure; used by the server and by the commands alike. | `env.ts`, `src/claude/terminal.ts`'s `CLAUDE_CHILD_VARIABLES`, `node:crypto`'s HMAC, and `protocol.ts`'s types |
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
+| `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
@@ -234,6 +235,7 @@ Added to design 11:
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
+| `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
@@ -2262,7 +2264,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `env-hint-seen` | — | Issue #234, 5.2: the × of the bar of a changed startup file: the server stores the modification time of the file it shows (`kv window_env_hint_dismissed`, 10.2) and every page gets `env-hint` null; the bar shows again only for a file modified later. It names nothing — no path, no time: what is dismissed is what the server shows. With nothing shown it changes nothing and answers `ok`; a busy store is the busy refusal, and the bar stays. |
 | `carry-over` | `sessionId` (the new session), `rev` (16 lower-case hexadecimal digits: the offer as drawn, `list.selected.carryOver.rev`), `fields` (0 to 5 distinct names of `label`, `group`, `ticket`, `note`, `prs`: the ticked ones), `done` (a boolean: `mark the old one done` ticked) | Follow-up F40, 12.6, design 7.1: in one transaction the server computes the offer again from the store and copies the ticked fields from the old session to the new one and, with `done`, marks the old one done; every page's `list` follows. Refused, nothing written, with the words as the result's error: a session the store does not know; `this offer was answered or dismissed already`; `there is nothing to carry over to this session any more` (no `clear` link from after the first start with F40, or nothing left to carry); `the sessions changed since this offer was drawn; look at it again` (`rev` is not the offer's now, or a name or `done` that the offer does not offer); `nothing is ticked: tick what to carry over, or close the offer with ×`; `cleanLabel`'s and `cleanGroup`'s refusals; a busy store. |
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
-| `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last text to tell (`notice`, counted up) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
+| `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last texts to tell (`notices`, oldest first, at most 4 and none older than 5 minutes; `seq` counts up over all buttons of a server) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
 | `button-action` | `index`, `action` | Starts the action `action` of the button at `index`: its program is run with `action <action>` (at most 180 s), then `status` again; answered at once, refused for an unknown button or action, or while the button runs one. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
@@ -3409,22 +3411,40 @@ screen's Appearance (below, 12.13).
 
 **Status buttons** (configuration `buttons`, 16.4; `src/window/buttons.ts`, `web/buttons.js`):
 right before `Switch…`, one button per configured program, in the file's order, with a dot in the
-colour the program says (`green`, `yellow`, `red`; `grey` for anything else) and its label.
+colour the program says (`green`, `yellow`, `red`; `grey` for anything else) and its label, cut
+with an ellipsis where it does not fit (whole in the tooltip).
 skydeck knows nothing of what a program watches. The server runs `<command> status` once its start
-has succeeded (a start that fails runs none) and every `every` seconds, and `<command> action <id>` on a click of one of its actions, then `status`
+has succeeded (a start that fails, or during which a stop was asked for, runs none) and every
+`every` seconds, and `<command> action <id>` on a click of one of its actions, then `status`
 again; each run as a ticket's status command is (12.5): a list of words without a shell, stdin
 closed, the home folder, the server's environment, at most 10 s for `status` and 180 s for an
-action, at most 16 KiB of output read. The program prints one JSON line: `label`, `color`, `lines`
-(each `text`, optional `color` and `note`), `actions` (each `id` and `label`) and an optional
-`notify`, a text the page shows once as a toast (a read that repeats the last read's `notify` tells
-nothing; an action's is always told). Every text is sanitised and cut to 200 characters (never
-inside a character),
-at most 40 lines and 6 actions; when the last line printed is no JSON object, the button is grey
-with the line `cannot read the state` and no action. A click on the button opens a panel under it
-with its lines and its actions, disabled while its first read or an action runs. The
-page asks for the last answers (`buttons`, 8.2.3) every 3 seconds,
-and only while the list's `statusButtons` is above 0; a list with none stops the asking and takes
-the buttons away.
+action, at most 16 KiB of output read. At that limit, and when the server stops, a program that has not ended and
+all of its process group get SIGKILL at once, with no time to clean up; what it started in a
+session of its own (`setsid`) runs on. A run ends when its output is closed: a program that leaves
+something running must redirect that one's output (`>/dev/null 2>&1`), else the button stays busy
+until the limit.
+
+The program prints one JSON line: `label`, `color`, `lines` (each `text`, optional `color` and
+`note`), `actions` (each `id` and `label`) and an optional `notify`, a text the page shows as a
+toast. A read that repeats the last read's `notify` tells nothing; an action's is always told. An
+action that prints no `notify` tells nothing when it ends with code 0, else `<label>: failed` (also
+at the limit, and when the program cannot be started). Each window tells a text once, also after a
+reload; a new server's texts are always new. The server keeps a text for 5 minutes, so that a
+window opened later does not tell an old one; a window that was told nothing yet by this server
+tells each button's last kept one. Texts that come together share one toast. Every text is
+sanitised and cut to 200 characters (never inside a character), at most 40 lines and 6 actions;
+when the last line printed is no JSON object, the button is grey with the line
+`cannot read the state` and no action.
+
+A click on the button opens a panel under it with its lines and its actions, which do nothing
+while its first read or an action runs; a second click, a click elsewhere or Esc closes it. By
+keyboard: Tab goes from the button into its panel, Esc in either closes it and gives the keyboard
+to the button, and a redraw leaves the keyboard on the same action, or on the button when that
+action is gone. A mouse click leaves the keyboard where it was, as in the rest of the title bar.
+For a screen reader the button is named by its name, label, colour and the action that runs, and
+says whether its panel is open; the panel has the button's name, and a line's dot its colour. The
+page asks for the last answers (`buttons`, 8.2.3) every 3 seconds, and only while the list's
+`statusButtons` is above 0; a list with none stops the asking and takes the buttons away.
 
 **Update available** (follow-up F38, 16.5): right before `Switch…` and the gear, on every page, shown exactly while the server's last look says that a newer skydeck is known
 (`update`, 8.2.3: `check.state` is `available`, also after a check whose fetch failed) and hidden

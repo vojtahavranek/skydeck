@@ -2378,6 +2378,7 @@ function shownTerminal() {
  * @param {Date | null} lostSince
  */
 function welcomed(welcome, change, lostSince) {
+  statusButtons.server(welcome.serverId);
   liftUpdateLock(); // F38: the server's `update` after `start` says what holds now
   dom.gone.hidden = true;
   dom.problem.hidden = true;
