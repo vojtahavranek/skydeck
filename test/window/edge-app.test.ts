@@ -1,0 +1,84 @@
+// The installed Edge app (S2 5.3): its id worked out from the port, and what the profile folder on
+// a stand-in C: drive says about it.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import { DEFAULT_CONFIG } from '../../src/platform/config.ts';
+import type { Platform } from '../../src/platform/types.ts';
+import { appState, appToOpen, edgeAppId } from '../../src/window/edge-app.ts';
+import { testPlatform } from '../helpers/platform.ts';
+
+const PROFILE = 'C:\\Users\\me\\edge profile';
+const ID = edgeAppId(47613);
+
+/** A platform with a stand-in C: drive, and where Edge keeps the app ID in the profile there. */
+function machine(t: TestContext): { platform: Platform; drive: string; folder: string } {
+  const { platform, sandbox } = testPlatform(t);
+  const drive = join(sandbox.root, 'c');
+  mkdirSync(drive);
+  const profile = join(drive, 'Users', 'me', 'edge profile');
+  return {
+    platform: { ...platform, env: { ...platform.env, SKYDECK_TEST_MNT_C: drive } },
+    drive,
+    folder: join(profile, 'Default', 'Web Applications', 'Manifest Resources', ID),
+  };
+}
+
+test('edgeAppId: the first 16 bytes of the SHA-256 of the SHA-256 of the address, as letters a to p', () => {
+  assert.equal(edgeAppId(47613), 'mdnijgbgmkckcefloeocankncokdilia');
+  for (const port of [1, 47000, 65535]) {
+    const once = createHash('sha256').update(`http://127.0.0.1:${port}/`).digest();
+    const hex = createHash('sha256').update(once).digest('hex').slice(0, 32);
+    const letters = [...hex].map((digit) => 'abcdefghijklmnop'[parseInt(digit, 16)]).join('');
+    assert.equal(edgeAppId(port), letters);
+  }
+});
+
+test('appState: installed with something in its folder, absent with an empty folder, a file or none', (t) => {
+  const { platform, folder } = machine(t);
+  assert.equal(appState(platform, PROFILE, ID), 'absent', 'no profile yet');
+  mkdirSync(folder, { recursive: true });
+  assert.equal(appState(platform, PROFILE, ID), 'absent', 'an empty folder');
+  writeFileSync(join(folder, 'icon'), '');
+  assert.equal(appState(platform, PROFILE, ID), 'installed');
+  assert.equal(appState(platform, PROFILE, edgeAppId(1)), 'absent', 'another app');
+  rmSync(folder, { recursive: true });
+  writeFileSync(folder, 'a file');
+  assert.equal(appState(platform, PROFILE, ID), 'absent', 'a file');
+});
+
+test('appState: unknown for a drive that is not there, a path WSL cannot read, and an error', (t) => {
+  const { platform, drive, folder } = machine(t);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'icon'), '');
+  assert.equal(appState(platform, 'D:\\edge', ID), 'unknown');
+  assert.equal(appState(platform, 'C:\\Users\\..\\edge', ID), 'unknown');
+  const failing: Platform = {
+    ...platform,
+    files: {
+      ...platform.files,
+      stat: (path) => {
+        if (path === folder) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        return platform.files.stat(path);
+      },
+    },
+  };
+  assert.equal(appState(failing, PROFILE, ID), 'unknown');
+  rmSync(drive, { recursive: true });
+  assert.equal(appState(platform, PROFILE, ID), 'unknown', 'the drive is not mounted');
+});
+
+test('appToOpen without an id opens an app only when it is known to be installed', (t) => {
+  const { platform, drive, folder } = machine(t);
+  const window = { ...DEFAULT_CONFIG.window };
+  assert.deepEqual(appToOpen(platform, window, PROFILE, 47613), { id: null, note: null });
+  mkdirSync(join(folder, 'Icons'), { recursive: true });
+  assert.deepEqual(appToOpen(platform, window, PROFILE, 47613), { id: ID, note: null });
+  assert.deepEqual(appToOpen(platform, window, PROFILE, 47614), { id: null, note: null });
+  rmSync(drive, { recursive: true });
+  assert.deepEqual(appToOpen(platform, window, PROFILE, 47613), { id: null, note: null });
+});

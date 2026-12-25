@@ -245,7 +245,7 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
   'window.appId': {
     group: 'The window',
     meaning:
-      'The id of skydeck installed as an Edge app in the window’s profile: skydeck window opens that app, which can draw one title bar. null: the plain window.',
+      'The Edge app skydeck window opens: an app’s id. null: skydeck installed as an app, found by itself, else the plain window; "off": always the plain window.',
     kind: 'show',
     names: 'program',
     ...TEXT,

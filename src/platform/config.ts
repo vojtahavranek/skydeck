@@ -20,8 +20,8 @@ export interface WindowConfig {
   port: number; // 1..65535 (A6)
   edge: string; // absolute path
   profileDir: string | null; // an absolute Windows path, `<letter>:\…`
-  /** S2 5.3: the id of skydeck installed as an Edge app in the window's profile; `skydeck window`
-   *  then opens that app, which may draw one title bar (12.12). null: the plain app window. */
+  /** S2 5.3: which Edge app `skydeck window` opens. null: skydeck's own, when it is installed in
+   *  the window's profile, else the plain window; an app id: that app; "off": the plain window. */
   appId: string | null;
   keepAlive: 'wsl' | 'off';
   /** S2 9.6: where a link the window opens goes — the Windows default browser, or `edge`. */
@@ -313,7 +313,7 @@ function readButtons(value: unknown, fail: (problem: string) => never): ButtonRu
  * `claudeCommand` empty; `ticketUrl` that isTicketUrl refuses (S2 16.4); `ticketStatus` that
  * readStatusRules refuses and `ticketRefreshMinutes` not a whole number from 1 to 1440 (F19); in `window` (S2 16.4): an
  * unknown key, `port` outside 1–65535, `edge` not absolute, `profileDir` neither null nor an absolute Windows path,
- * `appId` neither null nor 32 letters from a to p,
+ * `appId` neither null nor "off" nor 32 letters from a to p,
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` (issue #184) or `oneLineHeader` neither true nor false,
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
@@ -453,8 +453,11 @@ export function parseConfig(text: string, source: string): Config {
               config.window.profileDir = item;
               break;
             case 'appId':
-              if (item !== null && (typeof item !== 'string' || !/^[a-p]{32}$/.test(item))) {
-                fail('"window.appId" must be an Edge app id (32 letters a to p) or null');
+              if (
+                item !== null &&
+                (typeof item !== 'string' || !/^(?:[a-p]{32}|off)$/.test(item))
+              ) {
+                fail('"window.appId" must be an Edge app id (32 letters a to p), "off" or null');
               }
               config.window.appId = item;
               break;

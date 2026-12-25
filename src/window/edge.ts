@@ -13,6 +13,7 @@ import type { WindowConfig } from '../platform/config.ts';
 import type { Detached, Env, Platform } from '../platform/types.ts';
 import { describeError } from '../sessions/problems.ts';
 import { driveC } from './drive.ts';
+import { appToOpen } from './edge-app.ts';
 import { deriveProfileDirUnder, edgeArgs, linkToOpen } from './windows.ts';
 
 /**
@@ -103,7 +104,8 @@ function errorCode(error: unknown): unknown {
 
 /**
  * S2 5.3: starts `window.edge` with edgeArgs for the window's profile folder (S2 5.4:
- * `window.profileDir`, or derived). `{ ok: false, line }` when the folder cannot be derived or
+ * `window.profileDir`, or derived), as the installed app appToOpen finds or as the plain window.
+ * `app` says whether an app was started; `note` is a line for the user. `{ ok: false, line }` when the folder cannot be derived or
  * cannot be passed to Edge, and when Edge cannot be started — S2 5.3's line when the program does
  * not exist. Edge's exit says nothing about the window, so it is not waited for. A RangeError for
  * a port or a token that cannot be part of the address (the caller's mistake, not the user's).
@@ -115,7 +117,7 @@ export async function startEdge(
   port: number,
   token: string,
   interop: string | null,
-): Promise<{ ok: true } | { ok: false; line: string }> {
+): Promise<{ ok: true; app: boolean; note: string | null } | { ok: false; line: string }> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new RangeError(`not a port: ${port}`);
   }
@@ -145,14 +147,15 @@ export async function startEdge(
       line: `the Edge profile folder ${asJsonString(profileDir)} cannot be passed to Edge (a '"', a control character or a backslash at the end); set window.profileDir in ${configPath}`,
     };
   }
+  const app = appToOpen(platform, window, profileDir, port);
   try {
     await startWindowsProgram(
       platform,
       window.edge,
-      edgeArgs(port, token, profileDir, window.appId),
+      edgeArgs(port, token, profileDir, app.id),
       interop,
     );
-    return { ok: true };
+    return { ok: true, app: app.id !== null, note: app.note };
   } catch (error) {
     if (errorCode(error) === 'ENOENT') {
       return {

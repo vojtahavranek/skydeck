@@ -96,7 +96,7 @@ export function deriveProfileDirUnder(
   };
 }
 
-/** S2 5.3: the arguments for msedge.exe; with `appId`, the installed app at the same address. */
+/** S2 5.3: the arguments for msedge.exe; with `appId` (edge-app.ts), the installed app at the same address. */
 export function edgeArgs(
   port: number,
   token: string,

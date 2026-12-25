@@ -21,6 +21,7 @@ import {
   mkdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -44,6 +45,7 @@ import type {
 } from '../../../src/platform/types.ts';
 import { controlClient } from '../../../src/window/client.ts';
 import type { ControlClient } from '../../../src/window/client.ts';
+import { edgeAppId } from '../../../src/window/edge-app.ts';
 import { stopServer } from '../../../src/window/lifecycle.ts';
 import { pidLineState } from '../../../src/window/pidline.ts';
 import { listKeeperLines, readServerJson } from '../../../src/window/runtime.ts';
@@ -904,17 +906,37 @@ describe('skydeck window: no server running (S2 5.1, 5.2, 5.3)', () => {
   });
 });
 
-describe('skydeck window with window.appId (S2 5.3): the installed app at the same address', () => {
+describe('skydeck window with skydeck installed as an Edge app (S2 5.3): the app at the same address', () => {
   const APP_ID = 'abcdefghijklmnopabcdefghijklmnop';
 
+  /** Installs the app `id` in the window's profile, as Edge leaves it; its folder. */
+  const installApp = (h: Harness, id: string): string => {
+    const profile = ['Users', 'me', 'AppData', 'Local', 'skydeck', 'edge-profile'];
+    const apps = ['Default', 'Web Applications', 'Manifest Resources'];
+    const folder = join(h.d.cDrive, ...profile, ...apps, id);
+    mkdirSync(join(folder, 'Icons'), { recursive: true });
+    return folder;
+  };
+
+  /** A port of 127.0.0.1 nothing listens on, for the servers of a test that must keep theirs. */
+  const freePort = async (): Promise<number> => {
+    const probe = createServer().listen(0, '127.0.0.1');
+    await once(probe, 'listening');
+    const address = probe.address();
+    assert.ok(address !== null && typeof address === 'object');
+    probe.close();
+    await once(probe, 'close');
+    return address.port;
+  };
+
   /** What Edge gets for the app: the id and the address, no `--app`, the other three as always. */
-  const assertAppRun = (h: Harness, at: number): string => {
+  const assertAppRun = (h: Harness, at: number, id = APP_ID): string => {
     const run = h.edgeRuns()[at];
     assert.ok(run !== undefined);
     const { port, token } = appOf(run);
     assert.equal(port, h.server()?.port);
     assert.deepEqual(run.argv, [
-      `--app-id=${APP_ID}`,
+      `--app-id=${id}`,
       `--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:${port}/#t=${token}`,
       `--user-data-dir=${PROFILE}`,
       '--no-first-run',
@@ -923,8 +945,22 @@ describe('skydeck window with window.appId (S2 5.3): the installed app at the sa
     return token;
   };
 
+  /** What Edge gets for the plain window: exactly the arguments without an app. */
+  const assertPlainRun = (h: Harness, at: number): void => {
+    const run = h.edgeRuns()[at];
+    assert.ok(run !== undefined);
+    const { port, token } = appOf(run);
+    assert.deepEqual(run.argv, [
+      `--app=http://127.0.0.1:${port}/#t=${token}`,
+      `--user-data-dir=${PROFILE}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+    ]);
+  };
+
   test('the start: the page uses the token, the line, exit 0, the token dropped and printed nowhere; a second run while it is open starts nothing', async (t) => {
     const h = windowHarness(t, { appId: APP_ID });
+    installApp(h, APP_ID);
 
     const r = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
 
@@ -953,6 +989,7 @@ describe('skydeck window with window.appId (S2 5.3): the installed app at the sa
 
   test('--restart: the open app comes back by itself, Edge not started; when it does not, the app is started again with a new token', async (t) => {
     const h = windowHarness(t, { appId: APP_ID });
+    installApp(h, APP_ID);
     const first = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
     assert.equal(first.code, 0, first.stderr);
     const old = h.server();
@@ -985,22 +1022,70 @@ describe('skydeck window with window.appId (S2 5.3): the installed app at the sa
     assert.notEqual(assertAppRun(h, 1), appOf(runs[0]).token, 'a token of its own');
   });
 
-  test('no window connects: the line names window.appId, and without an id it is as it always was', async (t) => {
+  test('no window connects: the line names the app that was started, and for the plain window it is as it always was', async (t) => {
     const line = (more: string): string =>
       `skydeck: Edge was started, but no window connected within 0.3 seconds${more}; open the window in any browser with skydeck window --print-url\n`;
-    const h = windowHarness(t, { appId: APP_ID });
-    const r = await h.run([], { times: { pageMs: 300 } });
-    assert.equal(r.code, 1);
-    assert.equal(
-      r.stderr,
-      line(
-        ' (window.appId is set; if that app is not in the profile any more, null opens the plain window)',
-      ),
-    );
-
-    const plain = await windowHarness(t).run([], { times: { pageMs: 300 } });
+    const h = windowHarness(t);
+    const env = { SKYDECK_TEST_PORT: String(await freePort()) };
+    const plain = await h.run([], { env, times: { pageMs: 300 } });
     assert.equal(plain.code, 1);
     assert.equal(plain.stderr, line(''));
+
+    installApp(h, edgeAppId(Number(env.SKYDECK_TEST_PORT)));
+    const app = await h.run([], { env, times: { pageMs: 300 } });
+    assert.equal(app.code, 1);
+    assert.equal(
+      app.stderr,
+      line(
+        ' (skydeck\'s installed app was started; if you removed it from Edge, set window.appId to "off" for the plain window)',
+      ),
+    );
+  });
+
+  test('an id whose app is not in the profile: the plain window at once, exit 0, and a line that says so', async (t) => {
+    const h = windowHarness(t, { appId: APP_ID });
+
+    const r = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, SUCCESS);
+    assert.equal(
+      r.stderr,
+      "skydeck: window.appId names an app that is not installed in the window's profile: opening the plain window\n",
+    );
+    assertPlainRun(h, 0);
+  });
+
+  test('nothing configured: the app is found by the port, by --new-window and --restart too; once it is removed the plain window opens at once', async (t) => {
+    const h = windowHarness(t);
+    const port = await freePort();
+    const env = { FAKE_EDGE_PAGE: 'once', SKYDECK_TEST_PORT: String(port) };
+    const id = edgeAppId(port);
+    const folder = installApp(h, id);
+
+    const first = await h.run([], { env });
+    assert.equal(first.code, 0, first.stderr);
+    assert.equal(first.stderr, '');
+    const token = assertAppRun(h, 0, id);
+    for (const text of [first.stdout, h.d.serverLog().join('\n')]) {
+      assert.ok(!text.includes(token), 'the launch token is in no output and no log');
+    }
+
+    const another = await h.run(['--new-window'], { env });
+    assert.equal(another.code, 0, another.stderr);
+    assert.notEqual(assertAppRun(h, 1, id), token, 'a token of its own');
+
+    await noPageRecorded(h);
+    const restarted = await h.run(['--restart'], { env, times: { reconnectMs: 1000 } });
+    assert.equal(restarted.code, 0, restarted.stderr);
+    assertAppRun(h, 2, id);
+
+    rmSync(folder, { recursive: true });
+    const removed = await h.run(['--new-window'], { env });
+    assert.equal(removed.code, 0, removed.stderr);
+    assert.equal(removed.stderr, '');
+    assertPlainRun(h, 3);
+    assert.equal(h.edgeRuns().length, 4);
   });
 });
 
