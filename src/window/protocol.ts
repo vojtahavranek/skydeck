@@ -350,6 +350,11 @@ export interface WelcomeMessage {
   bootId: string;
   version: string;
   keepAlive: KeepAlivePayload;
+  /**
+   * S2 5.6, 6.3: this skydeck's shortcut was in the Windows Start menu at the end of the server's
+   * start, so that the bar of a server that is gone can name it. Absent from a server before it.
+   */
+  shortcut?: boolean;
   nowNs: NsText;
 }
 export interface PongMessage {

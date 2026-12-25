@@ -869,6 +869,9 @@ describe('pages: welcome', () => {
     assert.deepEqual(welcome.keepAlive, { mode: 'wsl', state: 'running', since: '1', error: null });
     assert.equal(welcome.assetVersion, 'build123');
     assert.equal(welcome.protocol, 1);
+    assert.ok(!('shortcut' in welcome), 'nothing is added that welcome() does not give');
+    f.welcome.shortcut = true;
+    assert.equal((await openPage(t, f)).welcome.shortcut, true);
   });
 });
 

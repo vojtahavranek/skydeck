@@ -266,6 +266,8 @@ const state = {
   waitingSnap: null,
   /** The first list after a welcome starts the re-attach. */
   welcomed: false,
+  /** The last welcome's word: skydeck's shortcut is in the Start menu (S2 6.3's bar names it). */
+  shortcut: false,
   /**
    * Issue #199: the ids of the shells this page shows (its panel is drawn while its terminal is
    * the pane's); in memory only, empty at a load.
@@ -719,14 +721,14 @@ function clockTime(date) {
 }
 
 /**
- * S2 6.3's bar, with the time the server stopped answering.
+ * S2 6.3's bar, with the time the server stopped answering, and the shortcut where there is one.
  * @param {Date} since
  */
 function showGone(since) {
   const command = document.createElement('code');
   command.textContent = 'skydeck window';
   dom.goneText.replaceChildren(
-    `skydeck's server is not answering (since ${clockTime(since)}). Sessions in the window keep running unless WSL has stopped. To get back, open a WSL terminal and run: `,
+    `skydeck's server is not answering (since ${clockTime(since)}). Sessions in the window keep running unless WSL has stopped. To get back, ${state.shortcut ? 'click skydeck in the Windows Start menu, or ' : ''}open a WSL terminal and run: `,
     command,
   );
   dom.gone.hidden = false;
@@ -2405,6 +2407,7 @@ function shownTerminal() {
  */
 function welcomed(welcome, change, lostSince) {
   statusButtons.server(welcome.serverId);
+  state.shortcut = welcome.shortcut === true;
   liftUpdateLock(); // F38: the server's `update` after `start` says what holds now
   dom.gone.hidden = true;
   dom.problem.hidden = true;
