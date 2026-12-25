@@ -1247,7 +1247,7 @@ function valueImports(path: string): [string[], string][] {
     .map(([, , what, from]) => [(what ?? '').replace(/[{}\s]/g, '').split(','), from ?? '']);
 }
 
-test("src/window/view/ imports values only from text, A8's isListed (and F33's isHiddenCopy), D4's CHIP_ORDER and windowChip, B's attention and E's search/; search/ only from its own files and sanitize", () => {
+test("src/window/view/ imports values only from text, A8's isListed (and F33's isHiddenCopy) and startingRow, D4's CHIP_ORDER and windowChip, B's attention and E's search/; search/ only from its own files and sanitize", () => {
   const dir = join(import.meta.dirname, '../../../src/window/view');
   const files = readdirSync(dir).filter((name) => name.endsWith('.ts'));
   assert.deepEqual(files.sort(), [
@@ -1270,6 +1270,7 @@ test("src/window/view/ imports values only from text, A8's isListed (and F33's i
         from === '../../text/sanitize.ts' ||
         (from === '../../sessions/list.ts' &&
           names.every((n) => n === 'isListed' || n === 'isHiddenCopy')) ||
+        (from === '../../sessions/starting-row.ts' && names.every((n) => n === 'startingRow')) ||
         (from === '../../github.ts' && names.every((n) => n === 'CHIP_ORDER')) ||
         from === './search/filter.ts' ||
         from === './search/stacks.ts' ||
@@ -1395,6 +1396,46 @@ test("attention: a `new` terminal's own row needs you when its marks say so", ()
   );
   assert.equal(rowIn(message, NEW).attention?.reason, 'ended');
   assert.deepEqual(message.needYou, { count: 1, order: [NEW] });
+});
+
+test('attention: a new session past its time without a report asks, since its terminal was opened', () => {
+  const { list, facts } = attentionWorld();
+  const openedNs = NOW - DAY;
+  const waiting = term(1, {
+    expectedSessionId: NEW,
+    sessionId: null,
+    kind: 'new',
+    openedNs,
+    notReported: true,
+  });
+  const message = buildListMessage(input({ rows: list, terminals: [waiting], attention: facts }));
+  assert.deepEqual(rowIn(message, NEW).attention, {
+    reason: 'asks',
+    detail: 'not ready: it may be asking you something',
+    sinceNs: String(openedNs),
+  });
+  assert.equal(rowIn(message, NEW).starting, true);
+  // After a question with a known time, however much older the new session is.
+  assert.deepEqual(message.needYou.order, [S1, NEW, S2, S3]);
+  assert.equal(message.needYou.count, 5, 'S5 in the folded Earlier too');
+  assert.equal(message.counts.starting, 0, 'counted as needing you');
+
+  const needs = (over: Partial<TerminalInfo>, own: typeof list = []) => {
+    const got = buildListMessage(
+      input({ rows: own, terminals: [{ ...waiting, ...over }], attention: facts }),
+    );
+    return { attention: rowIn(got, NEW).attention?.reason ?? null, count: got.needYou.count };
+  };
+  assert.deepEqual(needs({ notReported: false }), { attention: null, count: 0 }, 'in its time');
+  const [own] = rows([ds({ id: NEW })]);
+  assert.ok(own);
+  assert.deepEqual(needs({ kind: 'resume' }, [own]), { attention: null, count: 0 }, 'a resume');
+  assert.deepEqual(needs({ sessionId: NEW }), { attention: null, count: 0 }, 'it reported');
+  assert.deepEqual(
+    needs({}, [{ ...own, parked: true }]),
+    { attention: 'asks', count: 0 },
+    'a parked one is quiet',
+  );
 });
 
 test('needYou.count: every listed row that needs you, whatever the filter or the fold', () => {

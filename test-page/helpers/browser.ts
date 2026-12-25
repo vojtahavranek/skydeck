@@ -17,13 +17,11 @@ import { TOUR_KEY, TOUR_SEEN } from '../../web/tour-text.js';
 export const NOT_INSTALLED =
   'Chromium for Playwright is not installed; run: npx playwright install chromium';
 
-/** What a page under test can reach (S2 17.5; smoke.test.ts pins both). */
-const ISOLATION = [
-  // No host name resolves, and no address but 127.0.0.1 (the rule covers address literals too).
-  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1',
-  // WebRTC sends UDP past the resolver (a STUN request to 127.0.0.2 arrived without this).
-  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-];
+/** What a page under test can reach (S2 17.5; smoke.test.ts pins both): no host name resolves, and
+ *  no address but 127.0.0.1 (the rule covers address literals too). */
+const ISOLATION = '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1';
+/** WebRTC sends UDP past the resolver (a STUN request to 127.0.0.2 arrived without this). */
+const NO_WEBRTC = '--force-webrtc-ip-handling-policy=disable_non_proxied_udp';
 
 /**
  * Launches headless Chromium and closes it in `t.after`. Call it once per test file, from the
@@ -38,8 +36,14 @@ const ISOLATION = [
  *
  * Playwright makes the profile in this process's temporary directory, so TMPDIR points into the
  * sandbox while it launches: call it before anything else of its file runs.
+ *
+ * `webrtc` leaves WebRTC's UDP open, for the one file that proves that a panel's frame closes it
+ * (panel-fence.test.ts) and names no address but 127.0.0.1 itself.
  */
-export async function browser(t: TestContext): Promise<Browser> {
+export async function browser(
+  t: TestContext,
+  { webrtc = false }: { webrtc?: boolean } = {},
+): Promise<Browser> {
   let launched: Browser | undefined;
   let closeFailure: { error: unknown } | null = null;
   // Registered before the sandbox, whose own t.after removes its directory: hooks run first in,
@@ -68,7 +72,7 @@ export async function browser(t: TestContext): Promise<Browser> {
       // A time zone and a language no machine is likely to have: a page that is not made by
       // newPage, which pins both, shows them at once.
       env: s.env({ TMPDIR: tmp, TZ: 'Pacific/Kiritimati', LANG: 'cs_CZ.UTF-8' }),
-      args: ISOLATION,
+      args: webrtc ? [ISOLATION] : [ISOLATION, NO_WEBRTC],
     });
   } catch (error) {
     // Playwright's own wording for a browser it cannot find (its registry's executablePathOrDie).

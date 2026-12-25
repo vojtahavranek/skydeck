@@ -1919,6 +1919,7 @@ an ended row that is not running has the two lines too:
 | The second line | Why | It goes |
 |---|---|---|
 | `needs you · <detail> · 3m` (`needs you · 3m` without a detail), in the waiting colour | Claude Code asks: a permission prompt or a question is open in the session. The detail is what Claude Code says it waits for, cut at 120 characters with `…`. | when the prompt or the question is closed, wherever you answer it |
+| `needs you · not ready: it may be asking you something · 1m`, in the same colour | a new session of the window has not reported 20 seconds after its start: Claude Code may be asking whether you trust the folder, or it starts slowly | when it reports, or when its program ends |
 | `finished · not seen · 2m`, in green | its turn ended while you were not looking at it, and it is idle | when you have seen it (below), when its next turn starts, or when it stops running |
 | `ended unexpectedly · not seen · 2m`, in the crash colour | the program of its terminal in the window ended, but not the normal way (as `/exit` ends it): `claude` crashed or was killed, or the terminal's keeper died | when you have seen it |
 | `marked unread · 2m`, in blue | you marked it unread (`e` or `Unread`, below), running or not | when you come back to it (below), or with `e` or `Read` |
@@ -2099,7 +2100,8 @@ window's own Resume and New do: through the same checks, with the same refusals 
 window`: exit 4; what `skydeck new` refuses, and what a resume's flags may not hold: exit 2). The
 command prints on stderr the lines
 `skydeck resume` or `new` would print (such as `skydeck: original flags unknown; resuming with
-defaults`), and exits with its code. `--here`, `--tab` and `--window` exclude each other: two of
+defaults`), and exits with its code; `new` also prints `started <id> <label>` on stdout once the
+session started. `--here`, `--tab` and `--window` exclude each other: two of
 them are a usage error, exit 2 (`skydeck: --here and --window cannot be used together`).
 
 - **It never starts the window's server**: run `skydeck window` first (the lines when it is not
@@ -2118,7 +2120,10 @@ them are a usage error, exit 2 (`skydeck: --here and --window cannot be used tog
   window, as `skydeck window` does not run there either. It can still start the session in your
   window while the server runs, and with no window open it says `skydeck: no window is open; run
   skydeck window in a terminal of your own`. So an agent's shell can start a session in your
-  window.
+  window, within limits: `new` there works only with the window and only for a session of the window,
+  which can lead at most 4 running ones; it needs a label, takes no task and only a few flags, and
+  says whether the new session is ready ([lead-sessions.md](lead-sessions.md)). `resume` there takes
+  no `--`: the session keeps the flags it was started with.
 
 **`"terminal": "window"`** in `config.json` (create the file as `{ "terminal": "window" }` when
 there is none) makes the window the place for every command:
@@ -2382,6 +2387,26 @@ restore banner, until WSL restarts.` (`> settings` and `> tour` are the switcher
 commands.) Every other text lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
 never one Enter away.
+
+#### Panels
+
+A panel is a small page to the right of the terminal that you, Claude or somebody on GitHub wrote.
+[panels.md](panels.md) says how to make and fetch one. skydeck comes with none, and without one the
+window shows nothing of this.
+
+- **`Panels`** in the title bar lists them. One that is off shows the program it will run, its folder
+  and where it came from; `Turn on and open` starts it. The program runs with your rights: turn on
+  only what you trust. A click on one that is on opens or closes it, and `Turn off` ends it. When its
+  program changes in `panel.json`, or `skydeck panel update` brought another version, it is off again.
+- **Ctrl+Shift+B** closes the open panel, or opens the one you used last. The quick switcher opens one
+  too: `> panel` and the start of its name.
+- One panel is open at a time in a window. It stays when you select another session, and follows it.
+  Drag the bar at its left edge to change its width; a double click brings the first width back. The
+  panel you left open is opened again when the window starts.
+- Click in a panel to give it the keyboard (`Focus: panel`); Ctrl+Shift+L or a click elsewhere takes
+  it back. The window's other shortcuts work from inside it too.
+- `Reload` at its top reads its files again. When its program ends, the panel says how, with its last
+  lines, and offers `Start again`. A link a panel offers opens only when you click `Open` beside it.
 
 #### A selected session the list does not show (stage E)
 
@@ -3276,7 +3301,8 @@ skydeck uninstall --purge
 does the same and then removes the data, state and configuration folders (`<dataDir>`, `<stateDir>`,
 `<configDir>`): from each only what skydeck writes there — the database and its copies, the spool, `hook.log`,
 `config.json` and its copy, the window's logs, its `theme` file and runtime folder, a link inside them that `uninstall` left alone —
-and then the folder. It cannot be undone. A folder that holds anything else (a file of yours, an
+and then the folder. It cannot be undone. Your panels stay: `<configDir>/panels` is kept and named
+(`kept …/panels: your panels`), and after a new install they are all off. A folder that holds anything else (a file of yours, an
 editor's backup), is a symbolic link, is another user's or cannot be read is left alone, whole; the
 others are still purged, and the last line says which folder stayed and why (`skydeck is
 uninstalled, but --purge did not remove …`, exit 1). It refuses, changing nothing, while `HOME`,
@@ -3311,6 +3337,7 @@ kept the backup /home/you/.claude/settings.json.skydeck-backup-20261113T090105Z
 | The hook's own errors | `<stateDir>/hook.log` |
 | The settings file and its backups | `<claudeHome>/settings.json`, `<claudeHome>/settings.json.skydeck-backup-*` |
 | Claude Code's global config file and the backup of it | `~/.claude.json`, `~/.claude.json.skydeck-backup-*` (inside a named `claudeHome`, see "Places") |
+| Your panels, and in `.previous/` what an update replaced or you removed ("Panels") | `<configDir>/panels/` |
 | The compile cache | `~/.cache/skydeck/compile-cache` (see "Environment variables") |
 | The window's server and keepers: their own diagnostics, never conversation content | `<stateDir>/server.log`, `<stateDir>/keepers.log` (at 1 MiB copied to `.1` and emptied) |
 | What an update started from the window printed (`Update now`) | `<stateDir>/update.log` (at 1 MiB copied to `.1` and emptied) |
@@ -3345,6 +3372,7 @@ file.
 | A command works in your own terminal and fails in a session of the window (a missing variable, certificate or `PATH` entry) | The window's sessions have the environment its server took when it started. Run `skydeck doctor` in that terminal (or in the session): its `info` line names the variables the server lacks or has with another value ("When a session lacks a variable your terminal has"). To apply, open a new terminal and run `skydeck window --restart`, then restart the sessions that need it. |
 | `skydeck doctor` in the window says `a fresh login shell (<path>) did not finish within 10 s and was stopped, …` (or `printed no environment`) | A startup file of your login shell waits for something, stops halfway, or hands over to another shell (`exec zsh`) when it runs with no input. Run `skydeck doctor` in a terminal of your own to compare that terminal instead. |
 | `skydeck: the window's server is not started from inside a Claude Code session: …` | `skydeck window` was run as a `!` command of a Claude Code session, or from a shell that inherited `CLAUDECODE`. Run it in a WSL terminal of your own. |
+| `skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing` | `skydeck new` was run inside Claude Code, but not by a session in a terminal of the window: one in another terminal or in tmux, an editor's terminal that sets `CLAUDECODE`, or a command that was detached. Run it in a terminal of your own, or ask a session of the window ([lead-sessions.md](lead-sessions.md), which has the other refusals too). |
 | `skydeck: Edge was not found at <path>; set window.edge in <config path>, or open the window in any browser with skydeck window --print-url` | Edge is not at the default place: set `window.edge`. The server keeps running. |
 | `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. When the line says `(skydeck's installed app was started; …)`, skydeck found itself installed as an app: if you removed that app from Edge, set `window.appId` to `"off"` for the plain window. |
 | Settings says `skydeck as an app: Not offered now`, also after F5 | Edge does not offer the installation: use its menu, or a company's policy forbids it ("skydeck as an app"). The plain window works the same. |

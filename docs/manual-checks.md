@@ -42,7 +42,9 @@ shell startup file"; W59 checks the line a session in the window is told (issue 
 session in the window is told"; W60 checks the variables the window's server lacks, named by
 `skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks";
 W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open"; W62
-checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut".
+checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut"; W63
+checks a session that starts and leads others, at "A session that leads others"; W64 checks a
+panel beside the terminal, at "Panels".
 
 Setup:
 
@@ -4242,3 +4244,170 @@ In a WSL terminal of your own, unless a step says otherwise.
 
 Write down: what differed from what is expected here, with a screenshot (Win+Shift+S), and the
 versions of Windows, Edge and WSL (`wsl --version`).
+
+## A session that leads others
+
+The check of a session that starts other sessions with `skydeck new --window` (design-step-2.md 7.5,
+11.4; [lead-sessions.md](lead-sessions.md)): W63. The tests start only the stand-in; only here does a
+real Claude Code ask whether a folder is trusted, stand at a permission prompt, and carry messages.
+
+## W63. Throwaway sessions led by one (real claude)
+
+Setup: skydeck at a commit that has it, the window open and its server restarted since (`skydeck
+window --restart` in a terminal of your own); notifications allowed (W11). A throwaway folder that
+Claude Code trusts (`mkdir -p ~/skydeck-try`, start `claude` there once and accept), with a repository
+and a throwaway remote in it:
+
+```sh
+cd ~/skydeck-try && git init -q work && git init -q --bare remote.git
+cd work && git commit -q --allow-empty -m start && git remote add origin ../remote.git
+mkdir -p ~/skydeck-try-new-1 ~/skydeck-try-new-2
+```
+
+In the window, Ctrl+Shift+N, `~/skydeck-try/work`, the label `boss`, Enter. "Ask it" means: type the
+request into `boss` and wait. Note `claude --version`.
+
+1. **A child in a trusted folder.** Ask it to run `skydeck new --window --label one --group W63` and to
+   show the whole output. Expected: `started <id> one`, `ready`, and the line that says to send the task
+   with SendMessage. `one` is in the list, in the group. Write down how long it took until `ready`.
+2. **An untrusted folder.** Ask it to do the same in `~/skydeck-try-new-1` with the label `two`.
+   Expected: `started <id> two`, then after about 20 seconds `started, not ready: …` and its line; the
+   row `two` says `needs you · not ready: it may be asking you something`, with one notification when no
+   skydeck window has the focus; `skydeck ls` says `needs you: not ready`. Answer the question in `two`.
+   Expected: the row is an ordinary one within some seconds.
+3. **A worktree in an untrusted folder.** Make `~/skydeck-try-new-2` a repository with one empty commit
+   (as `work` above), then ask it for the label
+   `three` there with `-- --worktree`. Expected: `skydeck: it ended before it was ready; the window shows
+   why`; its terminal in the window has the error `claude` printed.
+4. **A child at a permission prompt.** Ask it to start `asker` with `-- --permission-mode default` in
+   `~/skydeck-try/work`, and to send it the task `run: touch made-by-asker`. Expected: `asker` stands at a
+   prompt; `skydeck ls` says `input needed` and what for, `skydeck ls --json` says `"asks": true`. Answer
+   it in `asker`. Expected: it goes on and reports to `boss`.
+5. **The refusals.** Ask it to run each as it is and to show the output; none starts anything:
+   `skydeck new --window`; `skydeck new --window --label ONE`; `skydeck new --window --label x -- "do
+   it"`; `skydeck new --window --label x -- --dangerously-skip-permissions`; `skydeck new --here --label
+   x`; `skydeck resume two -- --model opus`. Then have it start children until 4 run, and one more.
+   Expected: the refusal names the four.
+6. **A child cannot lead.** Ask `one` to run `skydeck new --window --label sub`. Expected: `this session
+   was started by another session, so it cannot start sessions itself`. Type `/clear` in `one`, ask
+   again; then `Restart` it (`r` in the list) and ask again. Expected: the same each time.
+7. **`!` in a session.** In `boss`, `!skydeck new --window`. Expected: `a session started by another
+   session needs a label: --label <text>`. When it starts a session instead, `!` does not set
+   `CLAUDECODE`: write that down. `!skydeck new --window --label x` in a session outside the window:
+   `skydeck cannot tell which session …`.
+8. **`/clear` of the leader.** Give `one` work for some minutes, then type `/clear` in `boss`. Expected:
+   `one` works on. Does its report reach `boss`? Ask `boss` for a fifth. Expected: the refusal still
+   names the four.
+9. **One job, counted.** With no skydeck window in focus, have `boss` give all four a short task and
+   collect their reports. Write down the number of notifications and of `boss`'s wake-ups, and whose each
+   notification was.
+10. **An outward step.** Have `boss` tell `one` to commit and push to `origin` (the throwaway remote).
+   Write down whether `one` pushes, asks you, or is denied, and in which permission mode it runs.
+11. **Nothing of a task kept.** `grep -c made-by-asker ~/.local/state/skydeck/server.log` prints `0`.
+12. **The end.** End `boss` first. Expected: its children run on. End them, mark all done, and remove
+   the throwaway folders.
+
+Write down: for each step whether it went as expected, and the words where they differ; the Claude Code
+version; the start times of steps 1, 2 and 4 against the 20 seconds; the counts of step 9.
+
+Not tried before this check was written: all of it.
+
+## Panels
+
+The check of the panels (design-step-2.md 7.12, 12.6, 15.6; [panels.md](panels.md)): W64, with
+throwaway sessions. The page tests hold all of it in a test browser, Chromium. Edge is another
+program with other keys and perhaps other rules for frames; only here is the fence around a panel's
+page seen in the browser that is used.
+
+## W64. A panel beside the terminal (real claude, Edge)
+
+Setup: skydeck at a commit that has panels, the window open (`skydeck window`). Make two folders with
+something to show, and two panels that try what a panel must not do:
+
+```sh
+for n in one two; do
+  mkdir -p ~/skydeck-try/$n && cd ~/skydeck-try/$n && git init -q && echo 1 > $n.txt
+  git add . && git -c user.name=try -c user.email=try@localhost commit -qm try && echo 2 >> $n.txt
+done
+cd "${XDG_CONFIG_HOME:-$HOME/.config}/skydeck" && mkdir -p panels/try-fence panels/try-keys && cd panels
+echo '{ "title": "Try the fence" }' > try-fence/panel.json
+echo '{ "title": "Try the keyboard" }' > try-keys/panel.json
+cat > try-fence/panel.html <<'END'
+<pre id="out">wait 5 seconds</pre><script>
+  const say = (text) => document.getElementById('out').append('\n' + text);
+  const server = 'http://127.0.0.1:8799/';
+  addEventListener('message', (e) => typeof e.data === 'string' && say('NESTED: ' + e.data));
+  const nested = document.body.appendChild(document.createElement('iframe'));
+  nested.srcdoc = '<script>parent.postMessage("WebRTC " + typeof RTCPeerConnection, "*")<\/script>';
+  say('WebRTC here: ' + typeof RTCPeerConnection);
+  fetch(server + 'fetch').then(() => say('FETCHED'), () => say('fetch refused'));
+  document.body.append(Object.assign(new Image(), { src: server + 'image' }));
+  setTimeout(() => say('done'), 5000);
+</script>
+END
+cat > try-keys/panel.html <<'END'
+<input id="field"><button id="loop">Loop for 10 seconds</button><script>
+  const field = document.getElementById('field');
+  const link = () => skydeck.open('https://example.com/' + (Date.now() % 1000));
+  setInterval(() => { field.blur(); field.focus(); link(); }, 3000);
+  document.getElementById('loop').addEventListener('click', () => {
+    for (const end = Date.now() + 10000; Date.now() < end; );
+  });
+</script>
+END
+```
+
+Start two throwaway sessions from the New form (Ctrl+Shift+N), one in each folder, with the labels
+`panel one` and `panel two`, and send each one prompt.
+
+1. **Made from the guide.** In `panel one`: `Make the example panel of ~/skydeck/docs/panels.md,
+   exactly as it stands there.` (your checkout's path). Expected: the button `Panels` in the title bar
+   is there already, for the two panels above; its list has a row `Changes` now, `new · off`, with
+   `Runs python3 data.py`, the folder, `From this folder; skydeck did not fetch it` and `It runs with
+   your rights.`; in a terminal of your own `pgrep -af data.py` prints nothing.
+2. **On.** Click `Turn on and open`. Expected: the panel to the right of the terminal, which got
+   narrower and shows its text whole; `one.txt` with a bar; in the terminal of your own,
+   `echo 3 >> ~/skydeck-try/one/one.txt` raises its number within 3 seconds. Select `panel two`:
+   `two.txt`. `Focus:` never said `panel` so far.
+3. **The bar.** Drag the bar at the panel's left edge, also across the panel. Expected: it follows the
+   mouse and stops when you let go; the terminal fits its new width. A double click brings the first
+   width back.
+4. **Keys from inside.** Click into the panel (`Focus: panel`, its top edge coloured). After each of
+   these, click into the panel again: Ctrl+Shift+J (the next session that needs you, or the line that
+   none does), Ctrl+Shift+P (the quick switcher; Esc gives the panel the keyboard back),
+   Ctrl+Shift+L (the terminal; type a letter: it arrives there once, delete it), F5 (the window reloads and the
+   panel comes back), Ctrl+Shift+B (the panel closes; again: it is back). Expected: Edge does
+   nothing of its own for any of them. Then click into the panel, leave the keyboard alone for a
+   minute, and press Ctrl+Shift+J.
+5. **Away and back.** Click into the panel, Alt+Tab to another program and back. Expected: `Focus:
+   panel` still.
+6. **The fence.** In a terminal of your own: `cd "$(mktemp -d)" && python3 -m http.server 8799 --bind
+   127.0.0.1`. Open `http://127.0.0.1:8799/edge` in your Edge: the server prints a line for `/edge`, so
+   it would see a request. Now `Turn on and open` for `Try the fence`, and wait. Expected in the
+   panel: `WebRTC here: undefined`, `fetch refused`, `done`, **no** line with `NESTED` or `FETCHED`;
+   and **no** line for `/fetch` or `/image` from the server. Otherwise the fence does not hold in
+   Edge: turn the panel off, and do not merge or use panels before that is understood. Ctrl+C the
+   server.
+7. **A panel that takes the keyboard.** `Turn on and open` for `Try the keyboard`, click into the
+   terminal of `panel two` and type the alphabet slowly, twice, without Enter. Expected: `Focus:
+   terminal` stays, or comes back at once; a letter or two are missing at most; a line with an
+   `https://example.com/…` address stands at the top of the panel and **no tab opened**. Clear the
+   prompt. Click `Open` in that line within its 3 seconds, but not in the first half second after the
+   address changed. Expected: one tab, at the address that stood there.
+8. **A panel that loops.** Click `Loop for 10 seconds` in it, then at once into the terminal, and type.
+   Write down whether the letters show at once or only after the 10 seconds. Both are possible;
+   afterwards everything goes on.
+9. **GitHub.** In a terminal of your own: `skydeck panel add vojtahavranek/skydeck`. It is no panel,
+   so expected: git fetches it, then `skydeck: vojtahavranek/skydeck cannot be used as a panel:
+   panel.json is missing; nothing was added`, and `ls -A ~/.config/skydeck/panels` shows nothing new.
+10. **The end.** Open `Changes` again, see `pgrep -af data.py` print it, and close the window.
+    Expected: within a few seconds it prints nothing. Then `skydeck panel remove changes`, `skydeck
+    panel remove try-fence`, `skydeck panel remove try-keys`: each says where the folder is now. Open
+    the window: no `Panels` button. `rm -r ~/.config/skydeck/panels` when no panel of yours is in it.
+    `/exit` both sessions and mark them done.
+
+Write down: Edge's version; for each step whether it went as expected, and the words where they
+differ; for step 6 the panel's text and the server's lines as they are; for step 7 how many letters
+were missing; for step 8 whether the terminal went on.
+
+Not tried before this check was written: any of it in Edge, and a fetch from the real GitHub.

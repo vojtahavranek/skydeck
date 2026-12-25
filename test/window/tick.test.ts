@@ -1813,3 +1813,23 @@ describe("F40: the carry over's tick", () => {
     ]);
   });
 });
+
+test('a new session is past its time after 20 s, or after restoreStartTimeoutSeconds when that is less (S2 7.5)', async (t) => {
+  for (const [config, after] of [
+    [{}, 20n],
+    [{ restoreStartTimeoutSeconds: 10 }, 10n],
+  ] as const) {
+    const d = testDeck(t, { config });
+    const program = { pid: PID, procStart: START };
+    const f = fixture(t, {
+      d,
+      terminals: [terminal({ id: 'aaaaaaaaaaaa', kind: 'new', program })],
+    });
+    d.clock.setNs(T0 + after * SEC - 1n);
+    await f.tick.run();
+    assert.equal(f.sessions.at(-1)?.notReported, false, `${after} s`);
+    d.clock.setNs(T0 + after * SEC);
+    await ticks(f, 2); // every other tick refreshes
+    assert.equal(f.sessions.at(-1)?.notReported, true, `${after} s`);
+  }
+});

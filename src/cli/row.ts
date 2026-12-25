@@ -4,6 +4,7 @@
 import type { ChipLevel } from '../github.ts';
 import { isoFromNs } from '../platform/time.ts';
 import type { Ns } from '../platform/types.ts';
+import { asksOf } from '../sessions/asks.ts';
 import type { ListRow, PrView } from '../sessions/list.ts';
 import { formatAge } from '../text/age.ts';
 import { sanitize } from '../text/sanitize.ts';
@@ -88,6 +89,7 @@ function fitTitle(title: string, budget: number): string {
 
 /** What a row shows after the title, from everything to the least that is ever dropped to. */
 interface Columns {
+  askDetail: boolean;
   age: boolean;
   note: boolean;
   marks: 'all' | 'first';
@@ -100,11 +102,11 @@ interface Columns {
  * the title.
  */
 const COLUMN_STEPS: readonly Columns[] = [
-  { age: true, note: true, marks: 'all', chip: 'count' },
-  { age: true, note: false, marks: 'all', chip: 'count' },
-  { age: false, note: false, marks: 'all', chip: 'count' },
-  { age: false, note: false, marks: 'first', chip: 'count' },
-  { age: false, note: false, marks: 'first', chip: 'level' },
+  { askDetail: true, age: true, note: true, marks: 'all', chip: 'count' },
+  { askDetail: false, age: true, note: false, marks: 'all', chip: 'count' },
+  { askDetail: false, age: false, note: false, marks: 'all', chip: 'count' },
+  { askDetail: false, age: false, note: false, marks: 'first', chip: 'count' },
+  { askDetail: false, age: false, note: false, marks: 'first', chip: 'level' },
 ];
 
 /** Columns are dropped until the title has this many characters (or all of it, when it is shorter). */
@@ -127,9 +129,29 @@ export function formatParked(row: ListRow, nowNs: Ns): string {
   return row.parked && parkedAtNs !== null ? `parked ${formatAge(nowNs - parkedAtNs)}` : '';
 }
 
+const INPUT_NEEDED = 'input needed';
+
+/**
+ * "input needed" while the session asks its user something (`asksOf`), with what it waits for in
+ * brackets when `withDetail` and Claude Code's words say more than that; '' otherwise.
+ */
+function formatAsks(row: ListRow, withDetail: boolean): string {
+  const { asks, detail } = asksOf(row.session);
+  if (asks !== true) {
+    return '';
+  }
+  return withDetail && detail !== null && detail !== INPUT_NEEDED
+    ? `${INPUT_NEEDED} (${detail})`
+    : INPUT_NEEDED;
+}
+
+/** A new session that has not reported in its time (S2 7.5): it may be asking its user something. */
+const NOT_READY = 'needs you: not ready';
+
 /** Everything after the title: each part after two spaces. */
 function tailOf(row: ListRow, nowNs: Ns, columns: Columns): string {
   const parts = [
+    row.starting === 'not-ready' ? NOT_READY : formatAsks(row, columns.askDetail),
     formatParked(row, nowNs),
     formatMarks(row.marks, columns.marks),
     row.chip === null
@@ -145,15 +167,18 @@ function tailOf(row: ListRow, nowNs: Ns, columns: Columns): string {
 }
 
 /**
- * One list row on one line: the state, the title, the time in state, then the parked mark (F44),
- * the marks, the pull request chip, "note" and the short id, each after two spaces and only when
+ * One list row on one line: the state, the title, the time in state, then "input needed", the
+ * parked mark (F44), the marks, the pull request chip, "note" and the short id, each after two spaces and only when
  * there is something to show. When that is longer than `width`, columns are dropped until the title
- * has 24 characters (or all of it): the note mark, the time in state, all marks but the first
- * (shown as "+n"), the pull-request count. The state, the title, the parked mark and the short id
- * always stay. A title that still does not fit is cut and ends with an ellipsis.
+ * has 24 characters (or all of it): the note mark and what an asking session waits for, the time in
+ * state, all marks but the first (shown as "+n"), the pull-request count. The state, the title,
+ * "input needed", the parked mark and the short id always stay. A new session of the window that has
+ * not reported yet (`row.starting`) has the state `starting`, and `needs you: not ready` in the place
+ * of "input needed" once it is past its time. A title that still does not fit is cut and ends with an ellipsis.
  */
 export function formatRow(row: ListRow, nowNs: Ns, width: number): string {
-  const head = `${row.state.padEnd(STATE_WIDTH)} `;
+  const state = row.starting === undefined ? row.state : 'starting';
+  const head = `${state.padEnd(STATE_WIDTH)} `;
   const wanted = Math.min(row.title.length, MIN_TITLE);
   let tail = '';
   let room = 0;

@@ -27,10 +27,13 @@ import type { Searchable } from './filter.ts';
 export const MAX_ITEMS = 50;
 
 /** The commands of the switcher's command form: stage C's restore offer (E12), F36's settings
- *  screen and F41's tour of the window. */
+ *  screen, F41's tour of the window, and `panel <name>` for each panel (S2 7.12). */
 const RESTORE = 'restore';
 const SETTINGS = 'settings';
 const TOUR = 'tour';
+const PANEL = 'panel';
+/** At most this many panels are offered at once. */
+export const MAX_PANEL_COMMANDS = 20;
 /** What starts the command form (E12, ruled): the text's first character, nothing trimmed
  *  before it. */
 const COMMAND = '>';
@@ -100,6 +103,19 @@ export function settingsCommand(query: string): boolean {
  */
 export function tourCommand(query: string): boolean {
   return names(query, TOUR);
+}
+
+/**
+ * The panels whose command `panel <name>` the text names, by the same rule: `>p` offers them all,
+ * `> panel te` those whose name starts so. Choosing one is a click in the list under `Panels`.
+ */
+export function panelCommands<T extends { name: string }>(
+  query: string,
+  panels: readonly T[],
+): T[] {
+  return panels
+    .filter((panel) => names(query, `${PANEL} ${panel.name}`))
+    .slice(0, MAX_PANEL_COMMANDS);
 }
 
 /** Whether `query` is in command form and what follows the `>`, trimmed and lower-cased, is a

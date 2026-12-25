@@ -455,18 +455,20 @@ export async function openSafely(terminal: Terminal, spec: LaunchSpec): Promise<
  * the launch definitely started nothing (not a timeout) and no command can be printed, nothing is
  * left to run by hand, so what was taken for it is given back: the lock (`lock`, the value read
  * before opening; released only while it is still that one) and, for kind 'new', the label and group
- * prepareNew stored (a session that will never exist). Otherwise both stay.
+ * prepareNew stored (a session that will never exist). Otherwise both stay. `byHand` false: no
+ * command is to be printed at all, which settles the same way.
  */
 export function settleFailedLaunch(
   deck: Deck,
   prepared: PreparedLaunch,
   lock: string | null,
   timedOut: boolean,
+  byHand = true,
 ): string | null {
   if (timedOut) {
     return null;
   }
-  const command = printableCommand(prepared.cwd, prepared.argv);
+  const command = byHand ? printableCommand(prepared.cwd, prepared.argv) : null;
   if (command === null) {
     if (lock !== null) {
       releaseLock(deck, prepared.sessionId, lock);

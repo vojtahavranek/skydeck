@@ -67,8 +67,9 @@ section first.
 7. **Never resume one session twice.** Two processes on one session interleave one transcript.
 8. **Local only.** No network service, no account, no telemetry, and nothing is applied without
    a click. The network is used only by: the `gh` command line (the status of pull requests and
-   GitHub issues); the user's own ticket-status programs; `skydeck update`'s `git fetch`; and the
-   window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
+   GitHub issues); the user's own ticket-status programs; the programs of panels the user turned on;
+   the git clone of "skydeck panel add" and "update", typed by the user; `skydeck update`'s
+   `git fetch`; and the window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
    hour (a setting makes it every 15 minutes or every day, or turns it off) to say whether a newer
    skydeck is there (design-step-2.md 16.5). That last use is the owner's decision of 2026-11-21
    (issue #163); how often, of 2026-11-24.
@@ -413,6 +414,13 @@ There are three states, plus one fallback.
 | `running` | Running, but no live-session file can be read for the holder, or its `status` is another value. |
 | `not-running` | Not running. |
 
+A session **asks** its user something while a dialog of Claude Code is open in it: any holder's
+trusted live-session file has `status` `waiting`, whatever `waitingFor` says. It does not ask when
+it is not running or a holder's `status` is `busy` or `idle` (`idle` is a turn that ended, also one
+that ended with a question in its text); otherwise (no live-session file, or another `status`) it is
+not known. This changes none of the states above: `asksOf` (`src/sessions/asks.ts`) works it out for
+the row (7.4) and the JSON (7.5).
+
 The time a session has been in its state ("since") is: for `working` and `waiting`, the file's
 `statusUpdatedAt` (falling back to `updatedAt`), or the time of the holder's latest `start` event
 for the session when that is later (the file keeps its status time when the process changes session
@@ -563,6 +571,15 @@ or input lists it by the rules above, with no reload. Hiding is a matter of the 
 link and the empty transcript —: a session with no link whose transcript holds only a title is
 listed as before.
 
+A new session of the window whose program runs and has not reported yet (design-step-2.md 7.5; a
+session waiting at the question whether to trust its folder never does) is in no event and no
+transcript. `ls` lists it too: it asks the window's server once what its terminals were opened for
+(`GET /status`, design-step-2.md 8.3, at most 1 second) and adds a row for each terminal opened for
+`new` that shows no session and whose session does not run by the store, in place of a row of that
+id. With no server it adds nothing and says nothing; when the server does not answer, or is still
+starting, one line on stderr says that such sessions are not listed, or may be missing, and the exit
+code stays 0. The interactive list and `show` do not know these sessions.
+
 ### 7.3 Pull requests
 
 - **Key.** A pull request is identified by the lowercased URL
@@ -694,11 +711,15 @@ otherwise it behaves like `skydeck ls`.
   row that takes its place, not to the top, and the message line says which session left.
 - The title line counts the sessions shown and how many of them are in each state, so that a
   session that starts waiting out of view is still seen.
-- A row shows: state, title, time in state, the parked mark with its age (follow-up F44, 7.1:
+- A row shows: state, title, time in state, `input needed` while the session asks (6.2; with what it
+  waits for in brackets when Claude Code says more, as in `input needed (permission prompt)`), the parked mark with its age (follow-up F44, 7.1:
   `parked 6d`, the time since the parking, in the one age format; only while the session is parked),
   marks, the pull-request chip, a note mark, and the short id (first 8 characters of the session
   id). A parked session stays in its own group at its usual place; when a row is too wide, the
-  parked mark is never dropped, as the short id is not. `ls` and the interactive list show it alike
+  parked mark and `input needed` are never dropped, as the short id is not; what an asking session
+  waits for is dropped with the note mark, first. In `ls` a new session that has not reported yet (7.2)
+  has `starting` in the place of its state and, once it is past its time (design-step-2.md 7.5),
+  `needs you: not ready` in the place of `input needed`, never dropped either. `ls` and the interactive list show it alike
   (the interactive list has no key for it).
 - Every string that comes from a transcript, a live-session file or GitHub passes through the
   sanitiser, which removes control characters and escape sequences, when the list model is built.
@@ -726,10 +747,25 @@ The interactive list is built as two pure functions — `reduce(model, key)` and
 | `skydeck done <ref>` / `undone <ref>` | Hide / show. |
 | `skydeck park <ref>` / `unpark <ref>` | Park / un-park (follow-up F44, 7.1): the session stays listed with its mark; nothing is stopped. Parking a session that is parked already keeps its first time; parking a done one shows it again. |
 | `skydeck pr add <ref> <url>` / `pr rm <ref> <url>` / `pr refresh` | Attach, detach, fetch status. |
-| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window (design-step-2.md 11.4). |
+| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window, printing its id and label (design-step-2.md 11.4). |
 | `skydeck resume <ref> [--here \| --tab \| --window] [-- <claude flags>]` | Resume one session (7.6); with `--`, with the flags after it in place of the recorded ones (7.6 "Other flags"); `--window` in the skydeck window (design-step-2.md 11.4). |
 | `skydeck restore [--all] [--dry-run] [--yes]` | Bring back what was open (7.8). |
+| `skydeck panel add <owner/repo> [--name <name>]` / `panel update <name>` / `panel remove <name>` | Panels of the window (9.1; design-step-2.md 12.6) from GitHub; below. |
 | `skydeck install` / `uninstall [--purge]` / `doctor` | Section 8. |
+
+**`skydeck panel`.** `add` runs `git clone --depth 1` of `https://github.com/<owner>/<repo>.git`, only
+of that form, with the terminal, so that git can ask for a login. The clone goes into a folder
+beside the panels whose name starts with `.` (an `add` that was cut off can leave one; the next
+clone after a day removes it), its `.git` is removed, and it is looked at by the rules of 9.1: a
+repository that breaks one is refused and nothing is left. Then it is renamed into its place and its
+origin written down (design-step-2.md 10.2), turned off. The panel's name is the repository's in
+small letters, or `--name`; one in use is refused. The command prints the program the panel will run.
+Nothing of a panel runs here: it is turned on in the window. `update` clones again, only a panel that
+was added so and is no symbolic link. The same commit changes nothing and leaves it on; another one
+replaces the folder and turns it off. `remove` takes any panel away, also one made by hand. What an
+update replaces and what is removed is moved to `panels/.previous/<name>`, where the one before it is
+deleted; of a panel whose folder is a symbolic link only the link is removed. A running window ends a
+panel that was updated or removed at its next look (design-step-2.md 7.12).
 
 **`<ref>`** is resolved in this order: a full session id; a unique id prefix of at least 4
 characters, searched among all known sessions; a label equal to the text, searched among the
@@ -738,8 +774,8 @@ compared in lower case, labels exactly as typed. The first step that finds anyth
 match or more than one match is an error that lists the candidates.
 
 **Exit codes:** 0 success; 1 failure, or `doctor` found a problem; 2 usage error; 3 reference not
-found or ambiguous; 4 resume refused; 5 restore stopped before finishing. After a hand-off (`resume
---here`, `new --here`, `R` in the interactive list when it resumes here, or `restore` without a tab
+found or ambiguous; 4 resume or start refused; 5 restore stopped before finishing. After a hand-off
+(`resume --here`, `new --here`, `R` in the interactive list when it resumes here, or `restore` without a tab
 adapter) the exit status is `claude`'s own: the launcher has become `claude` (7.6 "Where"), so
 skydeck's status never reaches the caller.
 A reader that closes standard output early (`skydeck ls | head -1`) is not an error: nothing more is written and nothing is said on stderr, the command runs to its end (a state change finishes, the database is closed), and the process exits 141, the status a shell shows for a program killed by SIGPIPE, when the command itself returned 0; a command that failed keeps its own code. A closed standard error is as quiet and changes no exit code.
@@ -750,7 +786,7 @@ A reader that closes standard output early (`skydeck ls | head -1`) is not an er
 { "version": 1, "generatedAt": "<ISO>",
   "sessions": [ { "id": "<uuid>", "shortId": "<8 chars>", "title": "", "titleSource": "label|name|generated|fallback",
                   "label": null, "group": null, "state": "working|waiting|running|not-running",
-                  "stateDetail": null, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
+                  "stateDetail": null, "asks": false, "starting": null, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
                   "marks": [], "hasNote": false, "continuedFrom": null, "done": false,
                   "parked": false, "parkedAt": null,
                   "prs": [ { "url": "", "repo": "<owner>/<repo>", "number": 0, "state": "",
@@ -773,7 +809,11 @@ holds `continued` and `continuedFrom` is the id of the session it is a copy of; 
 `links` can hold a link of kind `copy` (5.3), from that id to the session. Follow-up F44, still
 version 1, an addition only: `parked` (`true` while the session is parked, 7.1) and `parkedAt`
 (the time it was parked, ISO, while it is; else null), after `done`, in `ls --json` and `show
---json` alike. Since F32
+--json` alike. `asks`, after `stateDetail`, still version 1, an addition only and in both alike:
+`true` while a dialog of Claude Code is open in the session, `false` when none is or it is not
+running, null when that is not known (6.2). `starting`, after `asks`, likewise: `"starting"` or
+`"not-ready"` for a new session of the window that has not reported yet, in its time or past it (7.2;
+its `state` is `running` and its `asks` null), null for every other session. Since F32
 `review` is no longer GitHub's decision alone: an approved pull request that has open
 conversations or that GitHub will not merge exports `unresolved-comments` or `blocked`, so a
 reader that looks for `approved` no longer finds it there. `show --json` prints one
@@ -856,7 +896,11 @@ the flag: dropping it in silence would mislead. They are found as `new` finds it
 cluster of short flags, as `--flag=value`, before an unknown letter), after `new`'s two refusals. A
 refusal is a usage error (exit 2) before the guard and its refresh: nothing changes, nothing starts
 and no lock is taken. No
-permission flag is added; one the user gives is kept. The directory, the guard, the lock, `--here`
+permission flag is added; one the user gives is kept. Inside Claude Code (`CLAUDECODE` set, also
+empty) `resume` takes no `--`, with words after it or alone, wherever it would run: `inside Claude Code a resume takes no --: the session
+keeps the flags it was started with, and a task is sent to it as a message`, exit 2, before anything is
+read. The words could loosen the session or be a task, and `--` alone drops the recorded flags, one that
+tightens it too: a way round the limits of `new` there (7.7). The directory, the guard, the lock, `--here`
 / `--tab` / `--window` and every refusal of a plain resume are untouched: the flags change what is
 started, never whether. Nothing is stored for the session: the start is recorded as every start is
 (5.3), so `show`, the window's header and every later plain resume and restore take the new flags
@@ -970,6 +1014,12 @@ passed on: `--worktree`/`-w`, `--tmux`, `--bg`, `--init`, `--init-only`, `--main
 session that already exists must not start in a new worktree or in the cloud a second time, and
 refuses them when they are given for it (7.6 "Other flags"). A
 prompt after `--` is passed on; it is the user's own and is never stored.
+With the window (design-step-2.md 11.4) it prints `started <id> <label>` once the session started and,
+when Claude Code runs the command, waits to say whether the session is ready for its first message.
+Inside Claude Code (`CLAUDECODE` set, also empty) `new` starts a session only in the window, and within
+limits: a session of the window can lead at most 4 running ones, a session it started leads none, a
+label is needed, and a task or a flag that is not on a short list is refused (design-step-2.md 11.4, "A
+session that starts other sessions").
 When opening its tab times out, `new` prints no command but the new session's id, and says that
 running `skydeck` shows whether it started: a session that never started has nothing to resume.
 When starting it definitely failed and no command was printed (the case in which a resume releases
@@ -1205,7 +1255,10 @@ could not be resumed; see above`).
   looked at, or holds anything else — `notes.txt`, an editor's backup, a directory where skydeck
   keeps a file — is left alone, whole; the others are still purged, and the command ends with
   `skydeck is uninstalled, but --purge did not remove <folder>: it <why>` (the entry in the way
-  when there is one) and exit 1. The window's runtime folders are purged the same way (S2 16.2). Before
+  when there is one) and exit 1. `panels/` in the configuration folder (9.1) holds the user's own
+  files: it and the folder stay, skydeck's files in that folder go, the command says `kept
+  <configDir>/panels: your panels`, and the exit code is 0; an empty one goes too. Which panels were
+  on goes with the database, so after a new install they are all off. The window's runtime folders are purged the same way (S2 16.2). Before
   anything is undone, `--purge` refuses (exit 1, nothing changed) while `SKYDECK_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` or `XDG_RUNTIME_DIR` is set but ignored by
   9.1's rule, or `HOME` is set but empty or relative (the home directory is `HOME` as it is, so
@@ -1301,7 +1354,7 @@ could not be resumed; see above`).
 |---|---|---|
 | `dataDir` | `${XDG_DATA_HOME:-~/.local/share}/skydeck` | `skydeck.db` and the copies kept before its migrations (9.2), the `node` and `skydeck-hook` links. |
 | `stateDir` | `${XDG_STATE_HOME:-~/.local/state}/skydeck` | `spool/`, `hook.log`; `locks/` is created but unused (resume locks are in the database, 7.6). Since step 2 also the window's logs (design-step-2.md 4.2), among them `update.log`, the log of an update started from the window (follow-up F38), and from issue #205 `theme`, the window's light or dark. |
-| `configDir` | `${XDG_CONFIG_HOME:-~/.config}/skydeck` | `config.json`. |
+| `configDir` | `${XDG_CONFIG_HOME:-~/.config}/skydeck` | `config.json`, and `panels/`, a folder for each panel of the window (below). |
 | `claudeHome` | the configuration key `claudeHome`, else `$CLAUDE_CONFIG_DIR`, else `~/.claude` | Claude Code's own files. |
 | `claudeGlobalConfig` | `<claudeHome>/.claude.json` when the configuration key or `$CLAUDE_CONFIG_DIR` names `claudeHome`, else `~/.claude.json`; also `~/.claude.json` when the configuration key is the default `~/.claude` written out (those sessions run without `CLAUDE_CONFIG_DIR`), unless `$CLAUDE_CONFIG_DIR` names that same directory, when it is `~/.claude/.claude.json` | Claude Code's global config file (follow-up F11). Claude Code keeps it in the home directory, and inside `CLAUDE_CONFIG_DIR` when that is set; a configured `claudeHome` stands for the `CLAUDE_CONFIG_DIR` Claude Code runs with, since only that variable moves Claude Code's home. |
 
@@ -1327,6 +1380,22 @@ design-step-2.md 16.4; default `here`), `wezterm.domain`, `groupPattern`, `first
 Unknown keys are an error. The file is the user's, written by hand, or from follow-up F36 by the
 window's settings screen one plain key at a time (design-step-2.md 12.13; `config.json.skydeck-backup`
 beside it is that screen's copy, kept the first time a server writes over the file); every command reads it at each run.
+
+**Panels.** Each folder of `<configDir>/panels/` is one panel of the window; the folder may be a
+symbolic link. Its name is the panel's: small letters, digits and `-`, at most 40. It holds
+`panel.html`, the page, at most 2 MB, and `panel.json`, at most 16 KB:
+
+| Key | Meaning |
+|---|---|
+| `title` | 1 to 60 characters, shown in the window. Required. |
+| `program` | The program and its arguments, a list of 1 to 32 words of at most 1,024 characters. Without it the panel is only a page. |
+
+Other keys are ignored: a later version may add some. Everything else in the folder is the panel's
+own. Both files must be plain files, no links; the folder and `panels/` must belong to the user and
+not be writable by every user, since the program of a panel that is turned on is run. A folder that
+breaks a rule is listed with the reason and cannot be turned on. At most 50 panels are read, by
+name; names that start with `.` are skipped (`.previous/`, 7.5). Whether a panel is turned on is not in the folder but
+in the database (9.2).
 
 ### 9.2 Database
 
@@ -1437,7 +1506,8 @@ adds migration 5 (the nullable column `parked_at_ns` of `session_meta`, the time
 and #207 migration 6 (the nullable column `uptime_cs` of `events`, 5.3 "Order"); the mark unread
 adds migration 7 (the nullable columns `unread_seq` and `unread_ns` of `attention`, the window's
 mark of design-step-2.md 12.4, set by the user). Their SQL is in
-design-step-2.md 10.2. A migration is never undone: a database migrated by a newer skydeck is
+design-step-2.md 10.2. Panels need no migration: which are turned on, and where the fetched ones
+came from, is the `kv` entry `panels` (design-step-2.md 10.2). A migration is never undone: a database migrated by a newer skydeck is
 refused by an older one at its open ("written by a newer skydeck").
 
 The way back is a copy (follow-up F21). Before the first migration an open runs on a database that
@@ -1495,6 +1565,7 @@ a copy back. No migration, setting or command comes with it.
 | `src/sessions/` | Ingest, reconcile, the transcript scan, derived state and marks (6), the list model, reference resolution, the resume guard and lock, restore planning and running. | platform, text, store, claude, github (its pure functions: the scan attaches pull requests by key, the list computes the chip), terminals (as an interface) |
 | `src/github.ts` | Pull-request keys, batched status, cache rules (7.3); from F19 also GitHub issues' keys and batched status, and which provider takes a ticket's address (`statusProvider`: a configured rule, else a GitHub issue). | platform, store |
 | `src/ticket-status.ts` | A ticket's status (F19, 7.3): the configured program and its answer, when a status is due, the fetch that saves it. | github, platform, sessions (the ticket's name), store, text |
+| `src/panels/` | The window's panels on disk (9.1), `folder.ts`, and which are turned on and where they came from, `record.ts`; `add.ts`, `skydeck panel` (7.5), runs git. Runs nothing of a panel. | platform, text, store, update (`git.ts`), sessions (`problems.ts`) |
 | `src/terminals/` | The terminal interface and its implementations: `here` (handoff file), `wezterm`. | platform, text |
 | `src/update/` | Follow-up F38 (design-step-2.md 16.5): the look for a newer skydeck, one copy for `skydeck update`, the window's server and `doctor` — how skydeck runs git on its own checkout and the window's fetch that never asks (`git.ts`, moved from `src/cli/update-git.ts`), the look in the command's and the window's order and `--check`'s lines (`look.ts`), the notes of what is new an update brings (`news.ts`, the files of `docs/news/`), the stored outcome (`record.ts`). | platform, text, store (types), the window's protocol types |
 | `src/cli/` | Arguments, commands, output formats, the interactive list. | everything above |

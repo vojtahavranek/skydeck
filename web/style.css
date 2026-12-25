@@ -623,7 +623,7 @@ kbd {
 
 /* One title bar (manifest `display_override`; S2 12.12): where Edge gives the page the place of its
    own title bar, the page's takes it, beside the window's buttons. Elsewhere none of this applies.
-   - What moves the window: the bar and all in it but its controls and the status buttons' panel.
+   - What moves the window: the bar and all in it but its controls and the panels under them.
      Edge's drag regions win over what is drawn on top of them, so everything that lies over the
      page (each `position: fixed` of the style sheets that takes a click) is no-drag too.
    - The room: the bar is the window less Edge's own buttons, and every control stays inside it. In
@@ -644,6 +644,7 @@ kbd {
   }
   .titlebar button,
   .status-panel,
+  .panels-list,
   .help,
   .toast,
   .edit-scrim,
@@ -682,14 +683,18 @@ kbd {
     flex: 0 1 auto;
     min-width: 32px;
   }
-  .titlebar .status-button {
+  .titlebar :is(.status-button, .panels-button) {
     flex: 0 1 auto;
     max-width: 200px;
     min-width: 42px;
   }
+  /* The button `Panels` finds its least room in the status buttons. */
+  .titlebar:has(.panels-button:not([hidden])) :is(.status-button, .panels-button) {
+    min-width: 36px;
+  }
   /* `Switch…` starts as its words alone; its keys wrap to a second line, which is cut off, until
      there is room for them. */
-  .titlebar .switch-button:not(.status-button) {
+  .titlebar .switch-button:not(.status-button, .panels-button) {
     flex: 1e10 1 min-content;
     flex-wrap: wrap;
     align-content: flex-start;
@@ -726,7 +731,10 @@ kbd {
     gap: 3px;
     min-width: 31px;
   }
-  .titlebar .switch-button:not(.status-button) {
+  .titlebar:has(.panels-button:not([hidden])) :is(.status-button, .panels-button) {
+    min-width: 24px;
+  }
+  .titlebar .switch-button:not(.status-button, .panels-button) {
     min-width: 24px;
   }
 }

@@ -47,6 +47,7 @@ import type { KeeperHello } from './frames.ts';
 import type { ActionHandler, SlotHold, TerminalHub } from './hub.ts';
 import { createInteropFrom, probeSocket } from './interop.ts';
 import { createKeepAlive } from './keepalive.ts';
+import { createLead } from './lead.ts';
 import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import { rotateLog, serverLog } from './log.ts';
@@ -55,6 +56,7 @@ import { createPageMark } from './page-mark.ts';
 import { createPages } from './pages.ts';
 import type { PageState, Pages } from './pages.ts';
 import { formatPidLine, parsePidLine } from './pidline.ts';
+import { createPanels, panelSession } from './panels.ts';
 import { createPrFetches } from './pr-fetches.ts';
 import { createTicketFetches } from './ticket-fetches.ts';
 import type {
@@ -106,7 +108,7 @@ import type { Tick } from './tick.ts';
 import { createWatches } from './watches.ts';
 import { buildListMessage, keptNow, openRows } from './view/build.ts';
 import { withoutUnread } from './view/attention.ts';
-import { restoreOffer } from './view/search/switcher.ts';
+import { panelCommands, restoreOffer } from './view/search/switcher.ts';
 import { windowTerminal } from './window-terminal.ts';
 import { loadXterm } from './xterm.ts';
 
@@ -134,6 +136,9 @@ export interface ServerOptions {
   /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
    *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
   envHintEveryMs?: number;
+  /** A seam for tests: how long a session started with `new` may stay unreported before its row
+   *  needs the user (`NEW_QUIET_MS` when absent). `serve` never sets it. */
+  newQuietMs?: number;
 }
 
 export interface RunningServer {
@@ -875,6 +880,19 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log: quietLog,
     });
     const stopButtons: (() => void)[] = [];
+    // S2 7.12: the panels; a program runs only for a page that has one open.
+    const panels = createPanels({
+      files: fs,
+      store: deck.store,
+      pipes: platform.pipes,
+      clock,
+      dir: deck.places.panelsDir,
+      homeDir: platform.homeDir,
+      uid: platform.uid,
+      env: environment.env,
+      send: (pageId, message) => pages.panel(pageId, message),
+      log: quietLog,
+    });
     const acting = createActions({
       deck,
       hub: created,
@@ -910,6 +928,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       shells,
       watches,
       buttons,
+      panels,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
     // the area the page that had focus last reported, read when the terminal is opened.
@@ -922,6 +941,15 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       deck,
       hub: created,
       terminalFor,
+      log: (line) => {
+        quietLog(`server.sock ${line}`);
+      },
+    });
+    // S2 11.4: a `POST /new` that a session of the window asked for, within its limits.
+    const lead = createLead({
+      deck,
+      hub: created,
+      launches: sockLaunches,
       log: (line) => {
         quietLog(`server.sock ${line}`);
       },
@@ -1010,6 +1038,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         ...message.sections.flatMap((section) => section.rows.map((r) => r.id)),
         ...(message.selectedRow?.terminal == null ? [] : [message.selectedRow.id]),
       ]);
+      panels.session(page.id, panelSession(message.selectedRow ?? null));
+      const panelCount = panels.count();
       const list: ListMessage = {
         ...message,
         // Plan C9: the view model's banner for the tick's rows — the array itself (its cache).
@@ -1021,6 +1051,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         copyOnSelect: deck.config.window.copyOnSelect,
         oneLineHeader: deck.config.window.oneLineHeader,
         statusButtons: deck.config.buttons.length,
+        ...(panelCount === 0 ? {} : { panels: panelCount }),
         terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
@@ -1044,6 +1075,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       // Plan E12 (task 98): stage C's offer in the switcher, from the banner just put on the list.
       if (list.switcher && typeof view.switcher === 'string') {
         list.switcher.restore = restoreOffer(view.switcher, list.banner);
+        const offered = panelCommands(view.switcher, panels.listed());
+        if (offered.length > 0) list.switcher.panels = offered;
       }
       return list;
     };
@@ -1097,6 +1130,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       colours: (theme) => {
         themeFile.report(theme);
       },
+      panels,
     });
     created.onChange(() => {
       fillFreedNumbers('change'); // #189: a number this change freed goes to one that waits first
@@ -1146,6 +1180,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         created.flushSlots(); // F37: a write of the moved slots that failed; it never throws
         fillFreedNumbers('refresh'); // #189: before the freeze, which then keeps the rows there
         tookOpen(true); // F42: the kept order and the restore's order take Open; it never throws
+        panels.scan(); // S2 7.12; it never throws
       },
       // F44: an act's write (reloadNow) sets the numbers before the lists go out; it never throws.
       afterReload: parkedNow,
@@ -1155,6 +1190,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       envHint,
       carryOver,
+      ...(options.newQuietMs === undefined ? {} : { newQuietMs: options.newQuietMs }),
     });
     tick = startedTick;
 
@@ -1237,6 +1273,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 state: term.state,
                 sessionId: term.sessionId,
                 pid: term.program?.pid ?? null,
+                opened: {
+                  sessionId: term.expectedSessionId,
+                  kind: term.kind,
+                  label: term.label,
+                  dir: term.dir,
+                  openedNs: String(term.openedNs),
+                  notReported: term.notReported,
+                },
               })),
               keepAlive: keepAlive.state(),
               python,
@@ -1262,7 +1306,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
               resume: (sessionId, flags) =>
                 launchFor('resume', () => sockLaunches.resume(sessionId, firstSize(), flags)),
               newSession: (request) =>
-                launchFor('new', () => sockLaunches.newSession(request, firstSize())),
+                launchFor('new', () =>
+                  request.caller === undefined
+                    ? sockLaunches.newSession(request, firstSize())
+                    : lead.start(request, firstSize()),
+                ),
               restore: (request, write, closed) => {
                 const started = restorer.start(request, write, closed);
                 return started.ok ? started.done : Promise.resolve();
@@ -1317,6 +1365,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log('server: stopping');
       for (const stopButton of stopButtons) stopButton();
       buttons.stop();
+      panels.stop();
       // Plan C20 (ruled 13:28Z): the mark once more as the pages are, before they are told bye —
       // a page that connected since the last refresh is recorded, one that went is not; a write
       // that fails is logged by kind. A server that dies leaves it as its last refresh did.

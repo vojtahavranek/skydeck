@@ -44,14 +44,25 @@ minutes in the window.
 - Network: only `gh`, `skydeck update`'s `git fetch`, your ticket-status programs, and the window's
   `git fetch` of skydeck's own checkout when its server starts and every hour, to say whether a
   newer skydeck is there (a setting makes it every 15 minutes or every day, or turns it off;
-  nothing is applied without a click). No telemetry.
+  nothing is applied without a click); and, if you use panels, the programs of those you turned on
+  and the `git clone` of `skydeck panel add` and `update`. No telemetry.
 - The window is a local page (127.0.0.1) served from WSL; it types into your sessions as a terminal,
   and ends a session of the window only when you ask it to (Done's dialog).
+
+## Panels
+
+A panel is a small page of your own beside the terminal, a chart or a table for the session you
+selected. Claude can write one for you, and `skydeck panel add owner/repo` fetches one from GitHub.
+skydeck comes with none, and a panel's program runs only after you turned it on.
+[docs/panels.md](docs/panels.md) says how.
 
 ## Documents
 
 - [docs/quick-start.md](docs/quick-start.md): from nothing to using skydeck, in about ten minutes.
 - [docs/install.md](docs/install.md): the complete guide and reference.
+- [docs/lead-sessions.md](docs/lead-sessions.md): a session that starts other sessions and gives them
+  work.
+- [docs/panels.md](docs/panels.md): how to make, add and share a panel.
 - [docs/design.md](docs/design.md) and [docs/design-step-2.md](docs/design-step-2.md): the design
   of the commands and of the window.
 - [docs/manual-checks.md](docs/manual-checks.md): the maintainer's checklist, run by hand after
@@ -62,7 +73,7 @@ minutes in the window.
 | Command                                                                                           | Effect                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `skydeck`                                                                                         | The interactive list on a terminal; otherwise the same as `skydeck ls`.                                                                                                                                                                                              |
-| `skydeck ls [--all] [--json] [--refresh]`                                                         | Print the list. `--all` includes sessions marked done; `--json` prints stable, versioned JSON; `--refresh` first reads the status of the pull requests that are not merged or closed (`gh`).                                                                         |
+| `skydeck ls [--all] [--json] [--refresh]`                                                         | Print the list, `input needed` on what waits for you. `--all` includes sessions marked done; `--json` prints stable, versioned JSON; `--refresh` first reads the status of the pull requests that are not merged or closed (`gh`).                                   |
 | `skydeck show <ref> [--json] [--refresh]`                                                         | One session: state, marks, ticket, project directory, launch command, links, note, pull requests, holders.                                                                                                                                                           |
 | `skydeck label <ref> [<text>]` / `skydeck group <ref> [<text>]`                                   | Set. Without text, clear. The text is all the arguments after `<ref>`, joined by one space.                                                                                                                                                                          |
 | `skydeck note <ref> [--set <text>]`                                                               | Edit in `$VISUAL`, else `$EDITOR`, else `vi`; or set directly (`--set ''` clears).                                                                                                                                                                                   |
@@ -70,9 +81,10 @@ minutes in the window.
 | `skydeck done <ref>` / `skydeck undone <ref>`                                                     | Hide / show. Never stops a process.                                                                                                                                                                                                                                  |
 | `skydeck park <ref>` / `skydeck unpark <ref>`                                                     | Set aside, for a session that waits (a review, a person) / end that. It stays listed with `parked 6d`; a prompt sent to it ends the parking. Never stops a process.                                                                                                  |
 | `skydeck pr add <ref> <url>` / `skydeck pr rm <ref> <url>` / `skydeck pr refresh`                 | Attach and read the status now / detach / read the status of every pull request that is not merged or closed.                                                                                                                                                        |
-| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory, with a label and a group from the start; `--window` starts it in the skydeck window (its server must run).                                                                                                             |
+| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory, with a label and a group from the start; `--window` starts it in the skydeck window (its server must run). Inside Claude Code only that works, within limits.                                                          |
 | `skydeck resume <ref> [--here \| --tab \| --window] [-- <claude flags>]`                          | Resume a session that is not running, in its own directory and with the flags it was started with, or with the flags after `--` in their place; `--window` resumes it in the skydeck window (its server must run).                                                   |
 | `skydeck restore [--all] [--dry-run] [--yes]`                                                     | Bring back what was open before the last restart.                                                                                                                                                                                                                    |
+| `skydeck panel add <owner/repo>` / `skydeck panel update <name>` / `skydeck panel remove <name>`  | Fetch a panel of the window from GitHub, turned off / fetch it again / take any panel away ([docs/panels.md](docs/panels.md)).                                                                                                                                       |
 | `skydeck install` / `skydeck uninstall [--purge]` / `skydeck doctor`                              | Set up, undo and check the installation.                                                                                                                                                                                                                             |
 | `skydeck window [--print-url] [--new-window] [--restart] [--stop] [--new-secret]`                 | Open the window: start its server when none runs, and an Edge window when none is open. `--print-url` prints an address for any browser instead; `--restart` and `--stop` restart or stop the server (sessions keep running); `--new-secret` replaces skydeck's key. |
 | `skydeck update [--check]`                                                                        | Bring this checkout up to date (`git fetch`, then a fast-forward of its branch) and restart the window's server for the new code: the window stays open and reloads itself, sessions keep running. `--check` only lists the new commits.                             |
@@ -86,7 +98,7 @@ text. More than one match is an error that lists the candidates; no match is an 
 exit 3).
 
 Exit codes: 0 success; 1 failure, or `doctor` found a problem; 2 usage error; 3 reference not found
-or ambiguous; 4 resume refused; 5 restore stopped before finishing. Also: 141 when a write to
+or ambiguous; 4 resume or start refused; 5 restore stopped before finishing. Also: 141 when a write to
 standard output failed because its reader had closed it (`skydeck doctor | head -1`) and the command
 had succeeded; 127 when the launcher finds no `node`; and once `resume`, `new` or `restore` has handed the terminal to `claude`, the status
 is `claude`'s own.

@@ -62,6 +62,8 @@ function chordTable(shiftedDigits: readonly string[]): Array<[string, KeyLike, C
     ['Ctrl+Shift+R', cs('R', 'KeyR'), { kind: 'reload' }],
     // Issue #199: the session's shell.
     ['Ctrl+Shift+S', cs('S', 'KeyS'), { kind: 'shell' }],
+    // S2 7.12: the panels.
+    ['Ctrl+Shift+B', cs('B', 'KeyB'), { kind: 'panel' }],
   ];
   shiftedDigits.forEach((typed, index) => {
     const slot = index + 1;

@@ -4,7 +4,7 @@
 // builders with `claudeCommand`, and the first size of the page that had focus last. In the test
 // process (A19) on realTestPlatform, with real keepers running the stand-in.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -356,6 +356,92 @@ describe('the bodies (plan C3; S2 8.3: no program, no argument list)', () => {
     assert.ok(log.length > 0, 'the server logged');
     for (const part of ['evil', 'forged', '\x1b', '\x07', dir]) {
       assert.equal(log.includes(part), false, `${JSON.stringify(part)} in the log:\n${log}`);
+    }
+  });
+});
+
+describe('POST /new for a session of the window (S2 11.4)', () => {
+  /** A leader started by the user, and `POST /new` as a command run by the program of `term`. */
+  async function leading(t: TestContext) {
+    const d = serverSandbox(t);
+    const dir = join(d.s.home, 'fresh');
+    mkdirSync(dir);
+    const test = await d.start();
+    const own = async (body: object = {}) =>
+      launch(d, '/new', { dir, label: null, group: null, flags: [], ...body });
+    /** The process of the session's stand-in, as its keeper reported it. */
+    const programOf = async (sessionId: string) => {
+      await startOf(d, sessionId);
+      const term = test.server.hub.list().find((one) => one.expectedSessionId === sessionId);
+      assert.ok(term?.program != null);
+      return { term, caller: { pid: term.program.pid, procStart: term.program.procStart } };
+    };
+    const first = await own({ label: 'boss' });
+    assert.ok(first.sessionId !== null);
+    const leader = { id: first.sessionId, ...(await programOf(first.sessionId)) };
+    return { d, dir, test, own, programOf, leader };
+  }
+
+  test('a leader starts a child, whose tie is stored; the child starts none; without a caller nothing is limited', async (t) => {
+    const { d, own, programOf, leader, test } = await leading(t);
+    const child = await own({ label: 'a', flags: ['--model', 'opus'], caller: leader.caller });
+    assert.deepEqual([child.code, child.lines], [0, []]);
+    assert.ok(child.sessionId !== null);
+    assert.deepEqual((await startOf(d, child.sessionId)).argv, [
+      ...['--session-id', child.sessionId, '-n', 'a', '--model', 'opus'],
+    ]);
+    assert.deepEqual(JSON.parse(d.deck.store.getKv('window_led_sessions') ?? ''), [
+      { child: child.sessionId, leader: leader.id, term: leader.term.id },
+    ]);
+
+    const { caller } = await programOf(child.sessionId);
+    assert.deepEqual(await own({ label: 'b', caller }), {
+      code: 4,
+      lines: [
+        'skydeck: this session was started by another session, so it cannot start sessions itself',
+      ],
+      sessionId: null,
+    });
+    for (const label of ['b', 'c', 'd']) {
+      assert.equal((await own({ label, caller: leader.caller })).code, 0, label);
+    }
+    const fifth = await own({ label: 'e', caller: leader.caller });
+    assert.equal(fifth.code, 4);
+    assert.match(fifth.lines[0] ?? '', /^skydeck: this session already leads 4 running sessions/);
+    const free = await own({ flags: ['--dangerously-skip-permissions', 'do it'] });
+    assert.equal(free.code, 0, 'the user starts what they like');
+    assert.equal(test.server.hub.list().length, 6);
+    assert.match(test.logs().join('\n'), /server\.sock new: refused \(child\)/);
+    assert.match(test.logs().join('\n'), /server\.sock new: refused \(count\)/);
+  });
+
+  test('refused texts are in neither the log nor the database', async (t) => {
+    const { d, own, leader, test } = await leading(t);
+    const text = 'MARKER-7c8d please fix it';
+    for (const body of [
+      { label: `${text}\x1b[31m` },
+      { label: text.repeat(4) },
+      { label: null, group: text },
+      { label: 'x', group: text.repeat(4) },
+      { label: 'x', flags: [text] },
+      { label: 'x', flags: ['--', text] },
+      { label: 'x', flags: [`--${text}`] },
+      { label: 'x', flags: ['--append-system-prompt', text] },
+      { label: 'x', flags: ['--disallowedTools', 'Bash', text] },
+    ]) {
+      const answer = await own({ ...body, caller: leader.caller });
+      assert.equal(answer.code, 2, JSON.stringify(body));
+      assert.ok(!answer.lines.join().includes('MARKER'), answer.lines.join());
+    }
+    const stranger = await own({ label: text, caller: { pid: 1, procStart: 0 } });
+    assert.equal(stranger.code, 4);
+    assert.equal(test.server.hub.list().length, 1);
+    assert.ok(!test.logs().join('\n').includes('MARKER'));
+    const data = join(d.s.skydeckHome, 'data');
+    const files = readdirSync(data).filter((name) => name.startsWith('skydeck.db'));
+    assert.ok(files.length > 0);
+    for (const name of files) {
+      assert.ok(!readFileSync(join(data, name)).includes('MARKER'), name);
     }
   });
 });
