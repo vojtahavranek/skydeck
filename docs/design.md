@@ -1358,7 +1358,7 @@ Other keys are ignored: a later version may add some. Everything else in the fol
 own. Both files must be plain files, no links; the folder and `panels/` must belong to the user and
 not be writable by every user, since the program of a panel that is turned on is run. A folder that
 breaks a rule is listed with the reason and cannot be turned on. At most 50 panels are read, by
-name; names that start with `.` are skipped. Whether a panel is turned on is not in the folder but
+name; names that start with `.` are skipped (`.previous/`, 7.5). Whether a panel is turned on is not in the folder but
 in the database (9.2).
 
 ### 9.2 Database

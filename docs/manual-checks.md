@@ -41,7 +41,8 @@ session in Open"; W58 checks the bar of a changed shell startup file (issue #234
 shell startup file"; W59 checks the line a session in the window is told (issue #236), at "What a
 session in the window is told"; W60 checks the variables the window's server lacks, named by
 `skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks";
-W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open".
+W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open"; W63
+checks a panel beside the terminal, at "Panels".
 
 Setup:
 
@@ -4184,3 +4185,103 @@ than a bar with `×` alone.
 
 Not tried before this check was written: all of it — the bar's Open in Edge, and a real shell's
 link on the first row.
+
+## Panels
+
+The check of the panels (design-step-2.md 7.12, 12.6, 15.6; [panels.md](panels.md)): W63, with
+throwaway sessions. The page tests hold all of it in a test browser, Chromium. Edge is another
+program with other keys and perhaps other rules for frames; only here is the fence around a panel's
+page seen in the browser that is used.
+
+## W63. A panel beside the terminal (real claude, Edge)
+
+Setup: skydeck at a commit that has panels, the window open (`skydeck window`). Make two folders with
+something to show, and two panels that try what a panel must not do:
+
+```sh
+for n in one two; do
+  mkdir -p ~/skydeck-try/$n && cd ~/skydeck-try/$n && git init -q && echo 1 > $n.txt
+  git add . && git -c user.name=try -c user.email=try@localhost commit -qm try && echo 2 >> $n.txt
+done
+cd "${XDG_CONFIG_HOME:-$HOME/.config}/skydeck" && mkdir -p panels/try-fence panels/try-keys && cd panels
+echo '{ "title": "Try the fence" }' > try-fence/panel.json
+echo '{ "title": "Try the keyboard" }' > try-keys/panel.json
+cat > try-fence/panel.html <<'END'
+<pre id="out">wait 5 seconds</pre><script>
+  const say = (text) => document.getElementById('out').append('\n' + text);
+  const server = 'http://127.0.0.1:8799/';
+  addEventListener('message', (e) => typeof e.data === 'string' && say('NESTED: ' + e.data));
+  const nested = document.body.appendChild(document.createElement('iframe'));
+  nested.srcdoc = '<script>parent.postMessage("WebRTC " + typeof RTCPeerConnection, "*")<\/script>';
+  say('WebRTC here: ' + typeof RTCPeerConnection);
+  fetch(server + 'fetch').then(() => say('FETCHED'), () => say('fetch refused'));
+  document.body.append(Object.assign(new Image(), { src: server + 'image' }));
+  setTimeout(() => say('done'), 5000);
+</script>
+END
+cat > try-keys/panel.html <<'END'
+<input id="field"><button id="loop">Loop for 10 seconds</button><script>
+  const field = document.getElementById('field');
+  const link = () => skydeck.open('https://example.com/' + (Date.now() % 1000));
+  setInterval(() => { field.blur(); field.focus(); link(); }, 3000);
+  document.getElementById('loop').addEventListener('click', () => {
+    for (const end = Date.now() + 10000; Date.now() < end; );
+  });
+</script>
+END
+```
+
+Start two throwaway sessions from the New form (Ctrl+Shift+N), one in each folder, with the labels
+`panel one` and `panel two`, and send each one prompt.
+
+1. **Made from the guide.** In `panel one`: `Make the example panel of ~/skydeck/docs/panels.md,
+   exactly as it stands there.` (your checkout's path). Expected: the button `Panels` in the title bar
+   is there already, for the two panels above; its list has a row `Changes` now, `new · off`, with
+   `Runs python3 data.py`, the folder, `From this folder; skydeck did not fetch it` and `It runs with
+   your rights.`; in a terminal of your own `pgrep -af data.py` prints nothing.
+2. **On.** Click `Turn on and open`. Expected: the panel to the right of the terminal, which got
+   narrower and shows its text whole; `one.txt` with a bar; in the terminal of your own,
+   `echo 3 >> ~/skydeck-try/one/one.txt` raises its number within 3 seconds. Select `panel two`:
+   `two.txt`. `Focus:` never said `panel` so far.
+3. **The bar.** Drag the bar at the panel's left edge, also across the panel. Expected: it follows the
+   mouse and stops when you let go; the terminal fits its new width. A double click brings the first
+   width back.
+4. **Keys from inside.** Click into the panel (`Focus: panel`, its top edge coloured). After each of
+   these, click into the panel again: Ctrl+Shift+J (the next session that needs you, or the line that
+   none does), Ctrl+Shift+P (the quick switcher; Esc gives the panel the keyboard back),
+   Ctrl+Shift+L (the terminal; type a letter: it arrives there once, delete it), F5 (the window reloads and the
+   panel comes back), Ctrl+Shift+B (the panel closes; again: it is back). Expected: Edge does
+   nothing of its own for any of them. Then click into the panel, leave the keyboard alone for a
+   minute, and press Ctrl+Shift+J.
+5. **Away and back.** Click into the panel, Alt+Tab to another program and back. Expected: `Focus:
+   panel` still.
+6. **The fence.** In a terminal of your own: `cd "$(mktemp -d)" && python3 -m http.server 8799 --bind
+   127.0.0.1`. Open `http://127.0.0.1:8799/edge` in your Edge: the server prints a line for `/edge`, so
+   it would see a request. Now `Turn on and open` for `Try the fence`, and wait. Expected in the
+   panel: `WebRTC here: undefined`, `fetch refused`, `done`, **no** line with `NESTED` or `FETCHED`;
+   and **no** line for `/fetch` or `/image` from the server. Otherwise the fence does not hold in
+   Edge: turn the panel off, and do not merge or use panels before that is understood. Ctrl+C the
+   server.
+7. **A panel that takes the keyboard.** `Turn on and open` for `Try the keyboard`, click into the
+   terminal of `panel two` and type the alphabet slowly, twice, without Enter. Expected: `Focus:
+   terminal` stays, or comes back at once; a letter or two are missing at most; a line with an
+   `https://example.com/…` address stands at the top of the panel and **no tab opened**. Clear the
+   prompt. Click `Open` in that line within its 3 seconds, but not in the first half second after the
+   address changed. Expected: one tab, at the address that stood there.
+8. **A panel that loops.** Click `Loop for 10 seconds` in it, then at once into the terminal, and type.
+   Write down whether the letters show at once or only after the 10 seconds. Both are possible;
+   afterwards everything goes on.
+9. **GitHub.** In a terminal of your own: `skydeck panel add vojtahavranek/skydeck`. It is no panel,
+   so expected: git fetches it, then `skydeck: vojtahavranek/skydeck cannot be used as a panel:
+   panel.json is missing; nothing was added`, and `ls -A ~/.config/skydeck/panels` shows nothing new.
+10. **The end.** Open `Changes` again, see `pgrep -af data.py` print it, and close the window.
+    Expected: within a few seconds it prints nothing. Then `skydeck panel remove changes`, `skydeck
+    panel remove try-fence`, `skydeck panel remove try-keys`: each says where the folder is now. Open
+    the window: no `Panels` button. `rm -r ~/.config/skydeck/panels` when no panel of yours is in it.
+    `/exit` both sessions and mark them done.
+
+Write down: Edge's version; for each step whether it went as expected, and the words where they
+differ; for step 6 the panel's text and the server's lines as they are; for step 7 how many letters
+were missing; for step 8 whether the terminal went on.
+
+Not tried before this check was written: any of it in Edge, and a fetch from the real GitHub.

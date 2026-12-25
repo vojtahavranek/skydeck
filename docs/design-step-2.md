@@ -228,6 +228,7 @@ Added to design 11:
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
 | `src/window/panels.ts` | The panels while the server runs (7.12): the list, turning one on and off, the program of each open one and its lines to and from the page. | panels, platform, store, `src/text/`, `protocol.ts`'s types |
+| `src/window/panel-frame.ts` | The answer to `/panel-frame` (15.6): the boot script inline, and the two policies. | — |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/watches.ts` | 7.11: watching a session that runs in another terminal's tmux pane — the refusals and their words, the pane found from the session's terminal device (`paneOfTty`), the tmux client's arguments (`watchArgv`), the spec, the wait for its start, the end rule (`settle`). | platform, `env.ts`, `frames.ts`, `runtime.ts`, `shells.ts`, `terminals.ts` |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
@@ -240,6 +241,7 @@ Added to design 11:
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
 | `web/panels.js`, `web/panels-text.js`, `web/panel-width.js` | The panels in the page (12.1, 12.6, 15.6): the button and its list, the open panel and its frame, the check of what the frame posts; their words and rules, without a page; the panel's width. | — |
+| `web/panel-frame.js` | The boot script in a panel's frame (15.6): the fence's part inside the frame, the panel's page put in and started, `skydeck.on`, `send` and `open`, the window's keys. No file of the page imports it. | — |
 | `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
@@ -310,6 +312,7 @@ command's restore follows it too.
 | `src/sessions/restore.ts`, `src/sessions/restore-order.ts` | Follow-up F37 (design 7.8): `restorePlan` puts its entries in the order of the slots their sessions last had in the window in their boot (`inRememberedOrder`), the others after in list order; the slots are read from the kv key `window_restore_order` (10.2), which the window's server writes. Follow-up F42: the record holds the order the sessions had under Open in their boot (numbered or not, in the window or not), an F37 record is read by slot; `restorable` is `planRestore`'s candidate rule, which the window's memory also uses. The command's restore (also `--dry-run`, and `POST /restore`) follows that order: it decides the batches, which sessions start before a memory stop, and which one is handed off `--here`. | F37 |
 | `src/sessions/meta.ts`, `src/store/types.ts` | Follow-up F40 (design 7.1): `carryFields`, the copy of the ticked fields to the new session that the window's carry over makes inside its transaction; three `kv` keys (10.2). Nothing else of step 1 changes, and no command asks or copies. | F40 |
 | `src/platform/` | Panels: `Platform.pipes`, a program that goes on running with its three streams as pipes (4.3). | panels |
+| `src/panels/`, `src/cli/commands/panel.ts`, `src/cli/purge.ts` | Panels: the folders, the record, and `skydeck panel` (design 7.5, 9.1, 10.2 here); `--purge` keeps them (16.2). | panels |
 | `package.json`, `.prettierignore`, `tsconfig.json` | Development dependencies: `playwright`, `ws`, and the `@xterm/*` packages of 16.6 (exact versions); scripts `vendor`, `test:page`, `check` (17.5); `vendor/` added to `.prettierignore`, so that the vendored files are kept byte for byte; `web/tsconfig.json` beside the root one. | A |
 | `.github/workflows/ci.yml` | 17.5: `shellcheck` by name, the jobs `lint`, `unit (i/n)` and `page (i/n)` side by side with Node's `--test-shard`, the page suite on the newest leg only, on a runner pin of its own, the time limits. | A |
 
@@ -7809,6 +7812,15 @@ values that are none, the bar's 6 px against the style sheet). The header's `She
 stand-in views (`test-page/fixtures/*-view.js`) record only for `#terminal`, so that the second
 view leaves their globals the first view's.
 
+Panels (7.12, 15.6): the fence, every way out tried against counters on the real page, with either
+policy taken away as the control (`test-page/panel-fence.test.ts`); the list, the notes, the links
+and the width (`test-page/panels.test.ts`); the keys and who has the keyboard, judged by the letters
+the stand-in program received (`test-page/panels-keys.test.ts`); the guide's example, taken out of
+[panels.md](panels.md) as it stands there (`test-page/panels-example.test.ts`; its numbers and words
+in `test/panels/guide.test.ts`). `skydeck panel` runs the real git on bare repositories in the
+sandbox, which git's own `url.<base>.insteadOf` puts in GitHub's place
+(`test/cli/commands/panel.test.ts`).
+
 No test shows a desktop notification or asks for a permission (stage B, plan B17), whatever a
 server sends: every browser context of the suite is made by `newContext` of
 `test-page/helpers/browser.ts` (and `newPage` with it), which gives its pages an inert
@@ -7997,6 +8009,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
 | W60 | **Real login shell**, a throwaway session (issue #235): a server started from a terminal without a variable; a terminal that has it gets `doctor`'s `this terminal has 1 variable …` line and `skydeck window`'s line once, a second run silent; a variable added to the startup file is named inside the window by `doctor`'s `a fresh shell has …` line within 10 s, from a session and from its shell, whose terminal keeps its foreground; a startup file that waits gives the names or the "did not finish" line, never a hang, and leaves no process; `server.log` holds no value; after the startup file is restored and the server restarted, no line (manual-checks.md, "The variables the window's server lacks"). | #235 | 5.1, 5.2, 15.5, 16.3 |
 | W61 | The owner's own login shell in a throwaway session's shell (9.6): a link whose text differs printed on the terminal's first row; its first Ctrl+click shows the bar over it with `Open` before the ×, in the look of the page's other buttons, and the bar no higher than before; a click on Open opens the link once where links open (W12), the bar goes and the keyboard stays in the shell; the next Ctrl+click shows the bar again; with two links, Open opens the one the bar names; the × opens nothing (manual-checks.md, "A link's bar and its Open"). | the link's Open | 9.6, 12.6 |
+| W63 | A panel in the owner's Edge (7.12, 15.6), with throwaway sessions: the guide's example made by Claude, `Turn on and open` naming its program, live data that follows the selection; Ctrl+Shift+J, P, L, B and F5 from inside it, also after a minute without a key, and typing that goes to the terminal afterwards; Alt+Tab and back leaves the panel its keyboard; the bar dragged; the program gone once the window is closed; the fence: a nested frame says nothing, and a server of the owner's own sees no request; a panel that takes the keyboard and offers links from a timer while the owner types: nothing opens, a letter or two are missing at most, and `Open` opens the address it shows; a panel that loops for 10 seconds: whether the terminal goes on (manual-checks.md, "Panels"). | panels | 7.12, 12.6, 12.9, 15.6 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's
@@ -8109,6 +8122,11 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
   mark or a notification when a command in a hidden shell ends; changing the shell's height by
   keys; restoring a shell after WSL stopped; a command of the command line for it; an act that ends
   a shell (only `exit` and its session's end do); a setting for which shell runs.
+- **More of panels** (7.12): a ready-made panel or a catalogue of them; a panel that types into a
+  session, sends it a message or answers its question; a session that opens a panel by itself (a
+  panel runs a program, so the user's click opens it); several panels at once, or one pinned to a
+  session; one program shared by two windows; panels from anywhere but GitHub; a command that lists
+  or opens them; a panel that gets the keyboard without a click in it.
 - **Rotating the secret by itself** (`--new-secret` does it on request).
 - **A Start-menu shortcut — proposed, needs the user's agreement.** `skydeck window --shortcut`
   would write `skydeck.lnk` into the user's Start menu, running `wsl.exe -d <distribution> --exec
