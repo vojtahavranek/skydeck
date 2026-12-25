@@ -4403,8 +4403,9 @@ Start two throwaway sessions from the New form (Ctrl+Shift+N), one in each folde
 10. **The end.** Open `Changes` again, see `pgrep -af data.py` print it, and close the window.
     Expected: within a few seconds it prints nothing. Then `skydeck panel remove changes`, `skydeck
     panel remove try-fence`, `skydeck panel remove try-keys`, `skydeck panel remove session-info`: each
-    says where the folder is now. Open the window: no `Panels` button. `rm -r ~/.config/skydeck/panels` when no panel of yours is in it.
-    `/exit` both sessions and mark them done.
+    says where the folder is now. Open the window: no `Panels` button. `rm -r
+    ~/.config/skydeck/panels` when no panel of yours is in it. `/exit` both sessions and mark them
+    done.
 
 Write down: Edge's version; for each step whether it went as expected, and the words where they
 differ; for step 6 the panel's text and the server's lines as they are; for step 7 how many letters
