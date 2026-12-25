@@ -1,6 +1,9 @@
 {
   "name": "skydeck",
   "short_name": "skydeck",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay"],
   "icons": [

@@ -8,10 +8,12 @@
 // the pull-request refresh are in ticket-fetches.test.ts and tick.test.ts. In the test process
 // (A19) on realTestPlatform, with real keepers running the stand-in; never a real home.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, test } from 'node:test';
 
 import type { Detached, Platform } from '../../src/platform/types.ts';
+import { edgeAppId } from '../../src/window/edge-app.ts';
 import type { ListMessage, SettingsPayload } from '../../src/window/protocol.ts';
 import { sleep, until } from '../helpers/keeper.ts';
 import { S1, S2 } from '../helpers/platform.ts';
@@ -80,6 +82,40 @@ describe('the settings through the server (S2 12.13, 8.2.3)', () => {
     assert.equal(valueOf(result.settings, 'prRefreshMinutes'), 7);
     assert.equal(valueOf(result.settings, 'claudeCommand'), d.standin);
     assert.equal(result.settings?.problem, null);
+  });
+
+  test('act settings, skydeck as an app: cannot be told, not installed, installed by the port the server really has; "off" in the file counts before the running server knows it', async (t) => {
+    const d = serverSandbox(t);
+    const { test: started, a } = await twoPages(t, d);
+    const app = async (): Promise<unknown> => (await a.act({ kind: 'settings' })).settings?.app;
+    assert.deepEqual(await app(), { installed: null, off: false }, 'no profile folder is found');
+
+    const local = join(d.cDrive, 'Users', 'me', 'AppData', 'Local');
+    mkdirSync(join(local, 'Microsoft', 'Edge'), { recursive: true });
+    assert.deepEqual(await app(), { installed: false, off: false });
+
+    const apps = ['Default', 'Web Applications', 'Manifest Resources'];
+    const folder = (id: string): string => join(local, 'skydeck', 'edge-profile', ...apps, id);
+    // The app of the port in the configuration is another one: this server took port 0.
+    mkdirSync(join(folder(edgeAppId(d.deck.config.window.port)), 'Icons'), { recursive: true });
+    assert.deepEqual(await app(), { installed: false, off: false });
+    mkdirSync(join(folder(edgeAppId(started.server.port)), 'Icons'), { recursive: true });
+    assert.deepEqual(await app(), { installed: true, off: false });
+
+    const config = configOf(d);
+    const setAppId = (appId: string): void => {
+      const window = { ...(config['window'] as Record<string, unknown>), appId };
+      writeFileSync(d.deck.places.configPath, JSON.stringify({ ...config, window }));
+    };
+    setAppId('off');
+    assert.deepEqual(await app(), { installed: true, off: true });
+    const other = 'abcdefghijklmnopabcdefghijklmnop';
+    setAppId(other);
+    assert.deepEqual(await app(), { installed: false, off: false }, 'the app the file names');
+    mkdirSync(join(folder(other), 'Icons'), { recursive: true });
+    assert.deepEqual(await app(), { installed: true, off: false });
+    rmSync(folder(other), { recursive: true });
+    assert.deepEqual(await app(), { installed: false, off: false });
   });
 
   test("a change from page A: the file holds it, A's result and B's screen say so, B's next list follows; Default removes it", async (t) => {

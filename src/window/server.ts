@@ -38,6 +38,7 @@ import { createButtons } from './buttons.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
+import { appPayload } from './edge-app.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
 import { digestEnvironment } from './env-compare.ts';
 import { createEnvHint } from './env-hint.ts';
@@ -681,7 +682,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log,
     });
     // F36 (S2 12.13): the settings screen; one per server, whose first change keeps the copy.
-    const settings = createSettings({ deck, log });
+    const settings = createSettings({
+      deck,
+      log,
+      app: (window) => appPayload(platform, window, boundPort),
+    });
     // F40 (design 7.1): the carry over after `/clear`. The mark of the first start is tried here,
     // before the first tick, so that a `/clear` typed while the server starts is from after it; a
     // try that fails is made again by the tick.

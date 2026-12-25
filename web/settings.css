@@ -129,7 +129,8 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.setting-line button {
+.setting-line button,
+.short-line button {
   padding: 4px 10px;
   border: 1px solid var(--line2);
   border-radius: 6px;
@@ -144,11 +145,13 @@
   border-color: var(--accent);
   font-weight: 600;
 }
-.setting-line button[aria-disabled='true'] {
+.setting-line button[aria-disabled='true'],
+.short-line button[aria-disabled='true'] {
   opacity: 0.55;
   cursor: default;
 }
 .setting-line button:focus-visible,
+.short-line button:focus-visible,
 .settings-actions button:focus-visible {
   outline: 2px solid var(--selline);
   outline-offset: 1px;

@@ -91,6 +91,7 @@ import { createEndDialog } from './end-dialog.js';
 import { asksFirst, asksPark, cannotEndText, END_TEXTS, textsOf } from './end-text.js';
 import { serverNow } from './format.js';
 import { createHelp } from './help.js';
+import { createInstall } from './install.js';
 import { cancels, listKey, switcherKey, windowChord } from './keys.js';
 import { createList } from './list.js';
 import { holdsNoSession } from './list-text.js';
@@ -200,6 +201,8 @@ const windowId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
 const overlay = matchMedia('(display-mode: window-controls-overlay)');
 const inTab = !overlay.matches && !matchMedia('(display-mode: standalone)').matches;
 document.documentElement.dataset.display = inTab ? 'tab' : 'app';
+/** Edge's offer to install the page as an app, listened for from the start (S2 12.13). */
+const install = createInstall({ inTab, overlay });
 
 const state = {
   /** @type {ListMessage | null} */
@@ -542,6 +545,7 @@ const settingsDialog = createSettingsDialog(dom.settings, {
   closed: () => settingsClosed(),
   say: (text) => say(text),
   theme: pageTheme,
+  install,
   checkNow: () =>
     act({ kind: 'update-check' }).then((result) => {
       if (result.update !== undefined) updateState(result.update);

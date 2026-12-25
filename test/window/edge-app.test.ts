@@ -9,7 +9,7 @@ import type { TestContext } from 'node:test';
 
 import { DEFAULT_CONFIG } from '../../src/platform/config.ts';
 import type { Platform } from '../../src/platform/types.ts';
-import { appState, appToOpen, edgeAppId } from '../../src/window/edge-app.ts';
+import { appPayload, appState, appToOpen, edgeAppId } from '../../src/window/edge-app.ts';
 import { testPlatform } from '../helpers/platform.ts';
 
 const PROFILE = 'C:\\Users\\me\\edge profile';
@@ -81,4 +81,18 @@ test('appToOpen without an id opens an app only when it is known to be installed
   assert.deepEqual(appToOpen(platform, window, PROFILE, 47614), { id: null, note: null });
   rmSync(drive, { recursive: true });
   assert.deepEqual(appToOpen(platform, window, PROFILE, 47613), { id: null, note: null });
+});
+
+test('appPayload: installed or not, null when the profile cannot be found or looked at; "off" is said beside it', (t) => {
+  const { platform, drive, folder } = machine(t);
+  const window = { ...DEFAULT_CONFIG.window, profileDir: PROFILE };
+  const off = { ...window, appId: 'off' };
+  assert.deepEqual(appPayload(platform, window, 47613), { installed: false, off: false });
+  mkdirSync(join(folder, 'Icons'), { recursive: true });
+  assert.deepEqual(appPayload(platform, window, 47613), { installed: true, off: false });
+  assert.deepEqual(appPayload(platform, off, 47613), { installed: true, off: true });
+  const underived = { ...window, profileDir: null };
+  assert.deepEqual(appPayload(platform, underived, 47613), { installed: null, off: false });
+  rmSync(drive, { recursive: true });
+  assert.deepEqual(appPayload(platform, off, 47613), { installed: null, off: true });
 });

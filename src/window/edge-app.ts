@@ -6,10 +6,13 @@
  */
 
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 
 import type { WindowConfig } from '../platform/config.ts';
 import type { FileInfo, Platform } from '../platform/types.ts';
-import { readableWindowsPath } from './drive.ts';
+import { driveC, readableWindowsPath } from './drive.ts';
+import type { AppPayload } from './protocol.ts';
+import { deriveProfileDirUnder } from './windows.ts';
 
 /** Where Edge keeps an installed app's icons, one folder per app, below the profile folder. */
 const APPS = 'Default\\Web Applications\\Manifest Resources';
@@ -78,4 +81,30 @@ export function appToOpen(
     };
   }
   return { id: window.appId, note: null };
+}
+
+/** The window's profile folder: `window.profileDir`, or derived (S2 5.4); null when it cannot be. */
+function profileDirOf(
+  platform: Pick<Platform, 'env' | 'files'>,
+  window: WindowConfig,
+): string | null {
+  if (window.profileDir !== null) return window.profileDir;
+  const drive = driveC(platform.env);
+  if (drive === null) return null;
+  const derived = deriveProfileDirUnder(platform.files, join(drive, 'Users'));
+  return derived.ok ? derived.dir : null;
+}
+
+/** What the settings screen says of the app (S2 12.13): that of `window.appId`, or the port's. */
+export function appPayload(
+  platform: Pick<Platform, 'env' | 'files'>,
+  window: WindowConfig,
+  port: number,
+): AppPayload {
+  const off = window.appId === APP_OFF;
+  const profileDir = profileDirOf(platform, window);
+  if (profileDir === null) return { installed: null, off };
+  const id = window.appId === null || off ? edgeAppId(port) : window.appId;
+  const state = appState(platform, profileDir, id);
+  return { installed: state === 'unknown' ? null : state === 'installed', off };
 }

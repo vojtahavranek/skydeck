@@ -1568,6 +1568,7 @@ describe("parsePageMessage: F36's acts (S2 12.13)", () => {
           runningText: null,
         } satisfies SettingPayload,
       ],
+      app: { installed: true, off: false },
     };
     const messages: ServerMessage[] = [
       { t: 'settings', settings: payload } satisfies SettingsMessage,

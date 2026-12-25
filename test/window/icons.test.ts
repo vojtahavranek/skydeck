@@ -1157,22 +1157,24 @@ describe('scripts/icons.ts and what it wrote', () => {
 describe('web/manifest.webmanifest', () => {
   const manifest = (): unknown => JSON.parse(read('web/manifest.webmanifest').toString('utf8'));
 
-  test('no start_url, scope or id: the page is not to be installed as an app (ruled)', () => {
+  test('id, start_url and scope are /: Edge can install the page, always as the same app, and its start holds no launch token', () => {
     const value = manifest() as Record<string, unknown>;
 
-    // Without start_url Chromium counts the page as not installable (start-url-not-valid), and
-    // an installed app's shortcut would hold no launch token (S2 5.1).
-    for (const key of ['start_url', 'scope', 'id']) {
-      assert.equal(Object.hasOwn(value, key), false, key);
+    // The id is also what edgeAppId (src/window/edge-app.ts) works the app's id out from.
+    for (const key of ['id', 'start_url', 'scope']) {
+      assert.equal(value[key], '/', key);
     }
   });
 
-  test('name, short_name, display, display_override and icons, and nothing else', () => {
+  test('name, short_name, id, start_url, scope, display, display_override and icons, and nothing else', () => {
     const value = manifest() as Record<string, unknown>;
 
     assert.deepEqual(Object.keys(value), [
       'name',
       'short_name',
+      'id',
+      'start_url',
+      'scope',
       'display',
       'display_override',
       'icons',
