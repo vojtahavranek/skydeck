@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { procStartFromStat } from '../../../src/claude/procstat.ts';
 import { main } from '../../../src/cli/main.ts';
 import { fakeRunner, runResult } from '../../helpers/platform.ts';
 import { shellQuote } from '../../../src/text/shell.ts';
@@ -498,6 +499,25 @@ describe('new --window inside Claude Code: is it ready (S2 11.4)', () => {
     }
   });
 
+  test('a look that breaks, not one that is refused, ends the command', async (t) => {
+    const w = await windowNew(t, { FAKE_SERVE_OPENED: JSON.stringify([own({ shown: UUID1 })]) });
+    const { net } = w.m.platform;
+    const r = await runOn(w.m, ['new', '--window', '--label', 'x'], {
+      cwd: w.project,
+      env: { ...w.m.platform.env, CLAUDECODE: '1' },
+      net: {
+        ...net,
+        requestUnix(path, request) {
+          if (request.path === '/status') throw new TypeError('a bug');
+          return net.requestUnix(path, request);
+        },
+      },
+    });
+    assert.equal(r.code, 1);
+    assert.equal(r.stderr, 'skydeck: started a new session\nskydeck: internal error: a bug\n');
+    assert.equal(r.stdout, `started ${UUID1} x\n`);
+  });
+
   test('a label with an escape sequence is printed without it, and is in no hint', async (t) => {
     const w = await windowNew(t, {
       FAKE_SERVE_OPENED: JSON.stringify([own({ shown: UUID1 })]),
@@ -527,6 +547,93 @@ describe('new --window inside Claude Code: is it ready (S2 11.4)', () => {
       r.stderr,
     );
     assert.deepEqual(w.edgeCalls(), []);
+  });
+});
+
+describe('new inside Claude Code: who asks (S2 11.4)', () => {
+  const ONLY_WINDOW =
+    'skydeck: inside Claude Code a new session is started only in the window: skydeck new --window --label <text>\n';
+
+  test('the request names the command’s own process, also with CLAUDECODE empty; without CLAUDECODE it does not', async (t) => {
+    const w = await windowNew(t, {
+      FAKE_SERVE_OPENED: JSON.stringify([{ sessionId: UUID1, shown: UUID1 }]),
+    });
+    const { platform } = w.m;
+    const procStart = procStartFromStat(platform.proc.stat(platform.pid) ?? '');
+    assert.ok(procStart !== null);
+    const args = ['new', '--window', '--label', 'x'];
+    for (const env of [{ CLAUDECODE: '1' }, { CLAUDECODE: '' }]) {
+      assert.equal((await w.run(args, env)).code, 0);
+    }
+    assert.equal((await w.run(args)).code, 0);
+    const plain = { route: 'new', dir: w.project, label: 'x', group: null, flags: [] };
+    const named = { ...plain, caller: { pid: platform.pid, procStart } };
+    assert.deepEqual(w.requests(), [named, named, plain]);
+  });
+
+  test('--here, --tab and a configured "here" are refused: exit 2, nothing started, sent or stored', async (t) => {
+    const w = await windowNew(t);
+    for (const option of [[], ['--here'], ['--tab']]) {
+      const r = await w.run(['new', ...option, '--label', 'x'], { CLAUDECODE: '1' });
+      assert.deepEqual([r.code, r.stdout, r.stderr, r.asked], [2, '', ONLY_WINDOW, []]);
+    }
+    withTerminal(w.m, 'window');
+    const here = await w.run(['new', '--here', '--label', 'x'], { CLAUDECODE: '1' });
+    assert.deepEqual([here.code, here.stderr], [2, ONLY_WINDOW]);
+    assert.equal(existsSync(join(w.m.s.root, 'handoff')), false);
+    assert.deepEqual(w.m.deck.store.allMeta(), []);
+    assert.deepEqual(w.requests(), []);
+  });
+
+  test('its own process cannot be read: refused, exit 4, nothing sent', async (t) => {
+    const w = await windowNew(t);
+    const { proc, env } = w.m.platform;
+    for (const stat of [
+      () => null,
+      () => 'no stat line',
+      (): never => {
+        throw new Error('EIO');
+      },
+    ]) {
+      const r = await runOn(w.m, ['new', '--window', '--label', 'x'], {
+        env: { ...env, CLAUDECODE: '1' },
+        pid: 4_000_000,
+        proc: { ...proc, stat: (pid) => (pid === 4_000_000 ? stat() : proc.stat(pid)) },
+      });
+      assert.equal(r.code, 4);
+      assert.equal(
+        r.stderr,
+        'skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing\n',
+      );
+    }
+    assert.deepEqual(w.requests(), []);
+  });
+
+  test('no line advises --here: a server that does not run, an older one', async (t) => {
+    const m = windowMachine(t);
+    const none = await runOn(m, ['new', '--window', '--label', 'x'], {
+      env: { ...m.platform.env, CLAUDECODE: '1' },
+    });
+    assert.equal(none.stderr, 'skydeck: the window is not running; run skydeck window first\n');
+
+    const w = await windowNew(t);
+    const { net } = w.m.platform;
+    const older = await runOn(w.m, ['new', '--window', '--label', 'x'], {
+      cwd: w.project,
+      env: { ...w.m.platform.env, CLAUDECODE: '1' },
+      net: {
+        ...net,
+        requestUnix: (path, request) =>
+          request.path === '/new'
+            ? Promise.resolve({ status: 400, body: { error: 'body: unknown field' } })
+            : net.requestUnix(path, request),
+      },
+    });
+    assert.equal(older.code, 1);
+    assert.equal(
+      older.stderr,
+      "skydeck: the window's server is older than this command and cannot start sessions for it; run skydeck window to restart it\n",
+    );
   });
 });
 

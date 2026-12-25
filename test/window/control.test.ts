@@ -1099,6 +1099,14 @@ test('with a launch, each stage C route calls it once with the parsed body and a
   assert.deepEqual(c.logs, []);
 });
 
+test('POST /new with a caller (S2 11.4): the launch is given it', async (t) => {
+  const fake = fakeLaunch();
+  const c = await startControl(t, () => ({ launch: fake.launch }));
+  const body = { ...NEW_BODY, caller: { pid: 4242, procStart: 51234567 } };
+  assert.equal((await ask(c, 'POST', '/new', body)).status, 200);
+  assert.deepEqual(fake.calls, [{ route: 'new', request: body }]);
+});
+
 test('POST /resume with flags (#188): the launch is given the words as they are; without them, null', async (t) => {
   const fake = fakeLaunch();
   const c = await startControl(t, () => ({ launch: fake.launch }));

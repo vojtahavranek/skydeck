@@ -758,8 +758,8 @@ compared in lower case, labels exactly as typed. The first step that finds anyth
 match or more than one match is an error that lists the candidates.
 
 **Exit codes:** 0 success; 1 failure, or `doctor` found a problem; 2 usage error; 3 reference not
-found or ambiguous; 4 resume refused; 5 restore stopped before finishing. After a hand-off (`resume
---here`, `new --here`, `R` in the interactive list when it resumes here, or `restore` without a tab
+found or ambiguous; 4 resume or start refused; 5 restore stopped before finishing. After a hand-off
+(`resume --here`, `new --here`, `R` in the interactive list when it resumes here, or `restore` without a tab
 adapter) the exit status is `claude`'s own: the launcher has become `claude` (7.6 "Where"), so
 skydeck's status never reaches the caller.
 A reader that closes standard output early (`skydeck ls | head -1`) is not an error: nothing more is written and nothing is said on stderr, the command runs to its end (a state change finishes, the database is closed), and the process exits 141, the status a shell shows for a program killed by SIGPIPE, when the command itself returned 0; a command that failed keeps its own code. A closed standard error is as quiet and changes no exit code.
@@ -880,7 +880,11 @@ the flag: dropping it in silence would mislead. They are found as `new` finds it
 cluster of short flags, as `--flag=value`, before an unknown letter), after `new`'s two refusals. A
 refusal is a usage error (exit 2) before the guard and its refresh: nothing changes, nothing starts
 and no lock is taken. No
-permission flag is added; one the user gives is kept. The directory, the guard, the lock, `--here`
+permission flag is added; one the user gives is kept. Inside Claude Code (`CLAUDECODE` set, also
+empty) `resume` takes no `--`, with words after it or alone, wherever it would run: `inside Claude Code a resume takes no --: the session
+keeps the flags it was started with, and a task is sent to it as a message`, exit 2, before anything is
+read. The words could loosen the session or be a task, and `--` alone drops the recorded flags, one that
+tightens it too: a way round the limits of `new` there (7.7). The directory, the guard, the lock, `--here`
 / `--tab` / `--window` and every refusal of a plain resume are untouched: the flags change what is
 started, never whether. Nothing is stored for the session: the start is recorded as every start is
 (5.3), so `show`, the window's header and every later plain resume and restore take the new flags
@@ -996,6 +1000,10 @@ refuses them when they are given for it (7.6 "Other flags"). A
 prompt after `--` is passed on; it is the user's own and is never stored.
 With the window (design-step-2.md 11.4) it prints `started <id> <label>` once the session started and,
 when Claude Code runs the command, waits to say whether the session is ready for its first message.
+Inside Claude Code (`CLAUDECODE` set, also empty) `new` starts a session only in the window, and within
+limits: a session of the window can lead at most 4 running ones, a session it started leads none, a
+label is needed, and a task or a flag that is not on a short list is refused (design-step-2.md 11.4, "A
+session that starts other sessions").
 When opening its tab times out, `new` prints no command but the new session's id, and says that
 running `skydeck` shows whether it started: a session that never started has nothing to resume.
 When starting it definitely failed and no command was printed (the case in which a resume releases

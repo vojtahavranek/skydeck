@@ -1545,6 +1545,9 @@ export interface NewRequest {
   label: string | null;
   group: string | null;
   flags: string[];
+  /** S2 11.4: the command's own process, sent only when it runs inside Claude Code; the server
+   *  finds the session it belongs to by it. */
+  caller?: { pid: number; procStart: number };
 }
 /** `POST /resume` (plan C3): a session id; issue #188: `flags`, the words after `--` as given (no
  *  splitting), as `/new`'s, only when the command was given `--` (absent: a plain resume). */
@@ -1642,12 +1645,13 @@ function emptyOrJson(request: ControlRequest): (body: string) => ControlResult {
  *  formed without NUL. */
 const FLAG_WORDS = list(noNul(WELL_FORMED), false, false);
 /** `POST /new`'s fields (plan C3): the directory a path without NUL, the label and the group text
- *  or null, at most LIST_LIMIT flags, each well formed without NUL. */
+ *  or null, at most LIST_LIMIT flags, each well formed without NUL; `caller` may be absent. */
 const NEW_FIELDS: Record<string, Check> = {
   dir: noNul(PATH),
   label: nullable(TEXT),
   group: nullable(TEXT),
   flags: FLAG_WORDS,
+  caller: object({ pid: wholeNumber(1, Number.MAX_SAFE_INTEGER), procStart: COUNT }),
 };
 
 const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => ControlResult>>>> =
@@ -1683,13 +1687,20 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
       ),
     },
     '/new': {
-      POST: jsonBody(NEW_FIELDS, (body) => ({
-        route: 'new',
-        dir: body['dir'] as string,
-        label: body['label'] as string | null,
-        group: body['group'] as string | null,
-        flags: body['flags'] as string[],
-      })),
+      POST: jsonBody(
+        NEW_FIELDS,
+        (body) => ({
+          route: 'new',
+          dir: body['dir'] as string,
+          label: body['label'] as string | null,
+          group: body['group'] as string | null,
+          flags: body['flags'] as string[],
+          ...(Object.hasOwn(body, 'caller')
+            ? { caller: body['caller'] as { pid: number; procStart: number } }
+            : {}),
+        }),
+        ['caller'],
+      ),
     },
     '/restore': {
       POST: jsonBody({ sessionIds: SESSION_IDS, all: BOOLEAN }, (body) => ({

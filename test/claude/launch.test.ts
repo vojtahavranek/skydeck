@@ -8,6 +8,7 @@ import {
   buildResumeCommand,
   FLAGS,
   isPrintRun,
+  ledFlagsRefusal,
   nameFlags,
   newSessionFlags,
   parseLaunchArgs,
@@ -1798,4 +1799,108 @@ test('the builders take a lowercase UUID with letters in it', () => {
     buildNewCommand({ claudeCommand: 'claude', sessionId: id, label: null, extra: [] }),
     ['claude', '--session-id', id],
   );
+});
+
+// --- the flags of a session that another session starts (S2 11.4) ---------------------------------
+
+const TASK =
+  'a task cannot be given on the command line: start the session, then send it the task as a message';
+const ONLY =
+  'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools';
+/** The flags that pass, each with a value that does. */
+const LED: Record<string, string[]> = {
+  '--model': ['claude-opus-5-6[1m]'],
+  '--effort': ['high'],
+  '--worktree': ['feat-1.x'],
+  '-w': ['feat'],
+  '--permission-mode': ['plan'],
+  '--disallowedTools': ['Bash(git push *)', 'Edit', 'mcp__github__*', '*'],
+  '--disallowed-tools': ['WebFetch'],
+};
+
+test('ledFlagsRefusal passes the listed flags with their values, alone, glued and together', () => {
+  assert.equal(ledFlagsRefusal([]), null);
+  for (const [name, values] of Object.entries(LED)) {
+    assert.equal(ledFlagsRefusal([name, ...values]), null, name);
+  }
+  assert.equal(
+    ledFlagsRefusal(Object.entries(LED).flatMap(([name, values]) => [name, ...values])),
+    null,
+  );
+  for (const args of [
+    ['--worktree'],
+    ['-w'],
+    ['-wfoo'],
+    ['--worktree', '--model', 'opus'],
+    ['--permission-mode=plan'],
+    ['--model=anthropic/x:1@2'],
+    ...['default', 'manual', 'dontAsk'].map((mode) => ['--permission-mode', mode]),
+    ['--disallowedTools', ...Array<string>(20).fill('Bash')],
+  ]) {
+    assert.equal(ledFlagsRefusal(args), null, args.join(' '));
+  }
+});
+
+test('ledFlagsRefusal refuses a task wherever a positional can stand', () => {
+  for (const args of [
+    ['do it'],
+    ['--'],
+    ['--', 'x'],
+    ['--effort', 'high', 'task'],
+    ['--worktree', 'fix', 'do'],
+    ['-c-', 'do it'],
+    ['-dw', 'x', 'do it'],
+  ]) {
+    assert.equal(ledFlagsRefusal(args), TASK, args.join(' '));
+  }
+});
+
+test('ledFlagsRefusal refuses every other flag, a missing value and a value that is none, and never repeats the word', () => {
+  for (const args of [
+    ['--model'],
+    ['--model='],
+    ['--model', '--x'],
+    ['--model', 'do the task'],
+    ['--model', 'x'.repeat(101)],
+    ['--effort'],
+    ['--effort', 'High'],
+    ['--worktree', '#123'],
+    ['--worktree', 'https://example.com/pull/1'],
+    ['--worktree', '../x'],
+    ['--worktree='],
+    ['--permission-mode'],
+    ...['acceptEdits', 'auto', 'bypassPermissions', 'Plan', 'plan\n'].map((mode) => [
+      '--permission-mode',
+      mode,
+    ]),
+    ['--disallowedTools'],
+    ['--disallowedTools', 'Bash', 'please fix'],
+    ['--disallowedTools', 'Bash(git push *)', 'Edit', 'please fix'],
+    ['--disallowedTools', 'Bash(a\nb)'],
+    ['--disallowedTools', `Bash(${'x'.repeat(201)})`],
+    ['--disallowedTools', ...Array<string>(21).fill('Bash')],
+    ['--do the task now'],
+    ['-dw'],
+    ['-pw', 'x'],
+    ['-c-model', 'x'],
+    ['--permission-mode', 'plan', '-pdo it'],
+    ['--dangerously-skip-permissions'],
+    ['--allowedTools', 'Bash'],
+    ['--settings', '{}'],
+    ['--mcp-config', 'x.json'],
+    ['--add-dir', '/'],
+    ['--safe-mode'],
+    ['-p'],
+  ]) {
+    assert.equal(ledFlagsRefusal(args), ONLY, args.join(' '));
+  }
+});
+
+test('ledFlagsRefusal refuses every flag of the table that is not listed, with and without a value', () => {
+  const others = allNames.filter((name) => !(name in LED));
+  assert.equal(others.length, allNames.length - Object.keys(LED).length);
+  for (const name of others) {
+    assert.equal(ledFlagsRefusal([name]), ONLY, name);
+    assert.notEqual(ledFlagsRefusal([name, 'plan']), null, name);
+  }
 });

@@ -61,13 +61,14 @@ export function launchSpec(prepared: PreparedLaunch, lock: string | null): Launc
 /**
  * The reason a launch failed, then what the user can do about it: `command` (settleFailedLaunch) is
  * printed only when running it cannot start the session a second time and it holds nothing a
- * terminal would act on.
+ * terminal would act on. Without `byHand` the reason stands alone.
  */
 function failure(
   prepared: PreparedLaunch,
   reason: string,
   timedOut: boolean,
   command: string | null,
+  byHand: boolean,
 ): string[] {
   const lines = [`skydeck: ${sanitize(reason)}`];
   if (timedOut) {
@@ -78,6 +79,8 @@ function failure(
         ? `skydeck: the new session's id is ${prepared.sessionId}; running skydeck shows whether it started`
         : `skydeck: run skydeck again to see whether session ${prepared.sessionId} is running`,
     );
+  } else if (!byHand) {
+    // The reason alone.
   } else if (command === null) {
     // A word with a control character is safe inside the quotes of the handoff, which no terminal
     // shows, but not on the user's screen nor in a line that may be pasted into a shell.
@@ -115,12 +118,17 @@ function failure(
  * the user may run the printed command now — except after a failure other than a timeout whose
  * command cannot be printed, when nothing was started and there is nothing to run by hand: then
  * both are given back.
+ *
+ * `byHand` false (S2 11.4: a session asked for the start) offers no command: that reader would run
+ * it, outside the window and its limits. A failure other than a timeout then gives its reason only,
+ * and nothing is kept for a command, as when none can be printed.
  */
 export async function launchPrepared(
   deck: Deck,
   prepared: PreparedLaunch,
   terminal: Terminal | null,
   noTerminal?: string,
+  byHand = true,
 ): Promise<LaunchOutcome> {
   const lines = flagWarnings(prepared).map((line) => `skydeck: ${line}`);
   const lock = prepared.kind === 'resume' ? readLock(deck, prepared.sessionId) : null;
@@ -137,9 +145,9 @@ export async function launchPrepared(
     return { code: OK, lines };
   }
   // Releases the lock (and removes what `new` stored) when nothing started and nothing is printed.
-  const command = settleFailedLaunch(deck, prepared, lock, result.timedOut);
+  const command = settleFailedLaunch(deck, prepared, lock, result.timedOut, byHand);
   return {
     code: FAILURE,
-    lines: [...lines, ...failure(prepared, result.error, result.timedOut, command)],
+    lines: [...lines, ...failure(prepared, result.error, result.timedOut, command, byHand)],
   };
 }

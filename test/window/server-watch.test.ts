@@ -8,6 +8,8 @@ import { existsSync } from 'node:fs';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { procStartFromStat } from '../../src/claude/procstat.ts';
+import { setLabel } from '../../src/sessions/meta.ts';
 import { controlClient } from '../../src/window/client.ts';
 import { WATCH_OPEN_TEXTS, WATCH_SESSION_PREFIX } from '../../src/window/watches.ts';
 import type { ListMessage, WatchPayload } from '../../src/window/protocol.ts';
@@ -18,6 +20,7 @@ import { hasTmux, testTmux } from '../helpers/tmux.ts';
 import type { TestTmux } from '../helpers/tmux.ts';
 import { connectTestPage, rowsOf, serverSandbox } from '../helpers/window.ts';
 import type { ServerSandbox, TestPage, TestServer } from '../helpers/window.ts';
+import { post } from '../helpers/window-restore.ts';
 
 const WAIT_MS = 15_000;
 const AREA = { cols: 97, rows: 31 };
@@ -129,6 +132,41 @@ describe('a watch through the server (S2 7.11)', () => {
     const after = await page.list(noWatch, 'the watch gone from the list');
     assert.deepEqual(others(after), others(w.before));
     await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+  });
+
+  test('a watched session is no session of the window (S2 11.4): GET /status does not list the watch, a command under its claude starts nothing, but its label is taken', async (t) => {
+    if (!hasTmux(t)) return;
+    const w = await inTmux(t);
+    const { d, server } = w;
+    setLabel(d.deck, S3, 'docs');
+    await watched(w);
+    const own = server.server.hub.list()[0];
+    assert.ok(own?.program != null);
+    const status = await controlClient(d.platform.net, d.files.serverSock).status();
+    assert.deepEqual(
+      status.terminals.map((one) => one.id),
+      [own.id],
+    );
+    const start = async (caller: object): Promise<unknown> => {
+      const body = { dir: d.s.home, label: 'Docs', group: null, flags: [], caller };
+      return (await post(d, '/new', body)).body;
+    };
+    const elsewhere = rowsOf(w.before).find((row) => row.id === S3)?.elsewhere;
+    assert.ok(elsewhere != null);
+    const procStart = procStartFromStat(d.platform.proc.stat(elsewhere.pid) ?? '');
+    assert.deepEqual(await start({ pid: elsewhere.pid, procStart }), {
+      code: 4,
+      lines: [
+        'skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing',
+      ],
+      sessionId: null,
+    });
+    assert.deepEqual(await start(own.program), {
+      code: 2,
+      lines: ['skydeck: a running session is already called that; choose another label'],
+      sessionId: null,
+    });
+    assert.equal(server.server.hub.list().length, 1);
   });
 
   test('a refusal reaches the page in its words, and nothing is started', async (t) => {

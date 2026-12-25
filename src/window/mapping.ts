@@ -69,7 +69,7 @@ type Place = { termId: string; steps: number } | 'outside' | 'gone' | 'unknown';
  * holder without a recorded start is 'unknown': nothing is decided on it (design 5.5; ruled).
  */
 export function holderPlace(
-  holder: Holder,
+  holder: { process: { pid: number; procStart: number | null } },
   programs: ReadonlyMap<number, { procStart: number; termId: string }>,
   proc: Proc,
   maxSteps: number = MAX_STEPS,

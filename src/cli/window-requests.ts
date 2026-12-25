@@ -163,7 +163,9 @@ export function resumeInWindow(
   sessionId: string,
   flags: readonly string[] | null = null,
 ): Promise<number> {
-  return inWindow(ctx, deck, (server, times) => requestResume(server, sessionId, times, flags));
+  return inWindow(ctx, deck, true, (server, times) =>
+    requestResume(server, sessionId, times, flags),
+  );
 }
 
 /**
@@ -173,16 +175,16 @@ export function resumeInWindow(
  * (`readiness`); a user sees that in the window, and waits for nothing.
  */
 export function newInWindow(ctx: Context, deck: Deck, request: NewRequest): Promise<number> {
+  const inClaudeCode = deck.platform.env.CLAUDECODE !== undefined;
   return inWindow(
     ctx,
     deck,
+    !inClaudeCode, // --here is refused there
     (server, times) => requestNew(server, request, times),
     async (server, times, sessionId) => {
       const label = sanitize(request.label ?? '').trim();
       ctx.io.stdout(`started ${sessionId}${label === '' ? '' : ` ${label}`}\n`);
-      return deck.platform.env.CLAUDECODE === undefined
-        ? 0
-        : readiness(ctx, deck, server, times, sessionId);
+      return inClaudeCode ? readiness(ctx, deck, server, times, sessionId) : 0;
     },
   );
 }
@@ -256,17 +258,19 @@ async function readiness(
  * resume / new with the window: the server, the request, every line of the answer on stderr
  * (sanitised), `started` for a session that started (its code replaces the answer's 0), then plan
  * C12's window — none after a code of 2 or 3 (a usage or reference
- * refusal: nothing was started); the answer's code, 1 for a code that is not 0–5.
+ * refusal: nothing was started); the answer's code, 1 for a code that is not 0–5. `here` as
+ * `windowServer`'s.
  */
 async function inWindow(
   ctx: Context,
   deck: Deck,
+  here: boolean,
   ask: (server: WindowServer, times: WindowTimes) => Promise<LaunchAnswer>,
   started: (server: WindowServer, times: WindowTimes, sessionId: string) => Promise<number> = () =>
     Promise.resolve(0),
 ): Promise<number> {
   const times = windowTimes(deck.platform.env);
-  const server = await windowServer(deck, times, true);
+  const server = await windowServer(deck, times, here);
   const answer = await ask(server, times);
   for (const line of answer.lines) {
     ctx.io.stderr(`${sanitize(line)}\n`);

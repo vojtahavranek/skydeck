@@ -199,10 +199,10 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
       if (value === null) throw unreadable(what);
       return value;
     }
-    // #188: a resume's `flags` is the one field a server before it does not know.
+    // The one field of each that a server before it does not know: a resume's `flags` (#188), a
+    // new session's `caller` (S2 11.4).
     if (
-      path === '/resume' &&
-      Object.hasOwn(body, 'flags') &&
+      Object.hasOwn(body, path === '/resume' ? 'flags' : 'caller') &&
       answer.status === 400 &&
       refusalKind(answer.body) === 'body: unknown field'
     ) {
@@ -278,8 +278,9 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
     resume(sessionId, answerMs = ANSWER_MS, flags = null) {
       return launch('/resume', flags === null ? { sessionId } : { sessionId, flags }, answerMs);
     },
-    newSession({ dir, label, group, flags }, answerMs = ANSWER_MS) {
-      return launch('/new', { dir, label, group, flags }, answerMs);
+    newSession({ dir, label, group, flags, caller }, answerMs = ANSWER_MS) {
+      const body = { dir, label, group, flags };
+      return launch('/new', caller === undefined ? body : { ...body, caller }, answerMs);
     },
     async restore({ sessionIds, all }, onLine, answerMs = ANSWER_MS) {
       const what = 'POST /restore';

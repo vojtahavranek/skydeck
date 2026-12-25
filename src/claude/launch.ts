@@ -722,6 +722,54 @@ export function newSessionFlags(args: readonly string[]): FoundFlag[] {
   );
 }
 
+/** What a session may give another one it starts (S2 11.4): the flags, each with how many values it
+ *  takes and what each may be. Names and modes, no free text, and nothing that loosens. */
+const LED_FLAGS: ReadonlyMap<string, { min: number; max: number; value: RegExp }> = new Map(
+  (
+    [
+      [['--model'], 1, 1, /^[A-Za-z0-9][A-Za-z0-9._:/@[\]-]{0,99}$/],
+      [['--effort'], 1, 1, /^[a-z]{1,20}$/],
+      // No `#123` and no address: Claude Code would fetch them.
+      [['--worktree', '-w'], 0, 1, /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/],
+      [['--permission-mode'], 1, 1, /^(plan|default|manual|dontAsk)$/],
+      [
+        ['--disallowedTools', '--disallowed-tools'],
+        1,
+        20,
+        /^(\*|[A-Z][A-Za-z]*|mcp__[A-Za-z0-9_*-]+)(\([^()\n]{1,200}\))?$/,
+      ],
+    ] as const
+  ).flatMap(([names, min, max, value]) =>
+    names.map((name) => [name, { min, max, value }] as const),
+  ),
+);
+
+/**
+ * S2 11.4: why these arguments (WITHOUT the program name) are refused for a session that another
+ * session starts, or null. An allow list, so that a flag Claude Code adds later is refused. A task
+ * can also hide in a flag's value or in an unknown flag's name, so the refused word is never
+ * repeated.
+ */
+export function ledFlagsRefusal(args: readonly string[]): string | null {
+  const items = parseLaunchArgs(args);
+  if (items.some((item) => item.kind === 'positional')) {
+    return 'a task cannot be given on the command line: start the session, then send it the task as a message';
+  }
+  const allowed = items.every((item) => {
+    const rule = item.kind === 'flag' ? LED_FLAGS.get(item.name) : undefined;
+    return (
+      item.kind === 'flag' &&
+      rule !== undefined &&
+      item.values.length >= rule.min &&
+      item.values.length <= rule.max &&
+      item.values.every((value) => rule.value.test(value))
+    );
+  });
+  return allowed
+    ? null
+    : 'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools';
+}
+
 export interface ResumeCommand {
   argv: string[];
   flagsKnown: boolean;
