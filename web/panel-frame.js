@@ -34,9 +34,18 @@
   const MAX_ERROR_LENGTH = 300;
   /** A press of the mouse counts as the cause of the focus that follows it for this long. */
   const PRESS_MS = 500;
+  /** Types that name a program. Any other the browser does not know is a data block. */
+  const PROGRAM = /script|^module\b|babel|\b[jt]sx\b/;
 
   /** @type {WindowPostMessageOptions} */
   const toAny = Object.assign(Object.create(null), { targetOrigin: '*' });
+
+  /**
+   * Attributes a started script does not keep: `for` and `event` could keep it from running, and
+   * `ready` would never come; `integrity` and `crossorigin`, which mean nothing on an inline
+   * script, would count for its `blob:` source.
+   */
+  const NOT_KEPT = ['src', 'nonce', 'type', 'for', 'event', 'integrity', 'crossorigin'];
 
   let word = '';
   let loaded = false;
@@ -68,8 +77,8 @@
   );
   addEventListener(
     'focus',
-    () => {
-      post({ type: 'focus', word, down: now() - pressedAt < PRESS_MS });
+    (event) => {
+      if (event.isTrusted) post({ type: 'focus', word, down: now() - pressedAt < PRESS_MS });
     },
     true,
   );
@@ -162,18 +171,20 @@
     };
     for (const old of document.querySelectorAll('script')) {
       const type = (old.getAttribute('type') ?? '').trim().toLowerCase();
-      if (type !== '' && type !== 'text/javascript' && type !== 'module') continue;
       if (old.hasAttribute('nomodule')) continue;
+      if (type !== '' && type !== 'text/javascript' && type !== 'module') {
+        if (PROGRAM.test(type)) {
+          complain(`a script of type "${type}" is not started; use no type, or "module"`);
+        }
+        continue;
+      }
       if (old.hasAttribute('src')) {
         complain(`a script with src is not started: ${old.getAttribute('src')}; put it inline`);
         continue;
       }
       const script = document.createElement('script');
       for (const { name, value } of old.attributes) {
-        // `for` and `event` could keep the script from running, and `ready` would never come.
-        if (!['src', 'nonce', 'type', 'for', 'event'].includes(name)) {
-          script.setAttribute(name, value);
-        }
+        if (!NOT_KEPT.includes(name)) script.setAttribute(name, value);
       }
       script.type = type === 'module' ? 'module' : 'text/javascript';
       script.async = false;

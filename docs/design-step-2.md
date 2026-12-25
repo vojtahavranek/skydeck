@@ -6616,7 +6616,9 @@ frame of its own origin. The frame loads one constant document, `/panel-frame` (
 boot script and nothing of the panel, since an HTTP answer needs no login. The panel's page comes
 over the page's proven connection, and the page hands it to the frame with `postMessage`. The boot
 script parses it without running it, puts it in as the document, and starts each inline script as a
-`blob:` script, in order; a script with `src` is not started and is said so.
+`blob:` script, in order; a script with `src` is not started and is said so. Scripts without a type
+and those of type `text/javascript` or `module` run; one of another type that names a program
+(`application/javascript`, `text/babel`) does not and is said so, and any other type is a data block.
 
 The document has headers of its own: `nosniff`, `no-referrer`, no `X-Frame-Options` (`DENY` would
 keep skydeck's page out), and **two** policies, which must both allow a thing:

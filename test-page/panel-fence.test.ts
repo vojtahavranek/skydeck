@@ -431,7 +431,11 @@ test('the boot script loads a page and carries its messages', async (t) => {
          report('one, ' + document.title + ', ' + document.documentElement.lang + ', ' + document.compatMode);
        </script>
        <script type="module" id="m">report('module ' + document.querySelector('#m').id);</script>
-       <script type="application/json">not a script</script>
+       <script type="module">import 'data:text/javascript,1'; report('imported');</script>
+       <script integrity="sha256-AAAA" crossorigin="anonymous">report('integrity');</script>
+       <script type="application/json">not a script</script><script type="importmap">{}</script>
+       <script type="text/template"><p>x</p></script>
+       <script type="application/javascript">report('another type');</script>
        <script nomodule>report('nomodule')</script>
        </head><body><p id="p">x</p>
        <noscript><script>report('noscript')</script></noscript><script async for="x" event="y">report('last, ' + p.textContent);</script>`,
@@ -443,13 +447,22 @@ test('the boot script loads a page and carries its messages', async (t) => {
       assert.deepEqual(reports(all), [
         'one, T, cs, CSS1Compat',
         'module m',
+        'integrity',
         'last, x',
         'dcl',
         'load',
       ]);
       assert.deepEqual(
-        (await posted(page, 'plain')).filter(({ type }) => type !== 'report').map((m) => m.type),
-        ['boot', 'ready'],
+        (await posted(page, 'plain')).filter(({ type }) => type !== 'report'),
+        [
+          { type: 'boot' },
+          {
+            type: 'error',
+            text: 'a script of type "application/javascript" is not started; use no type, or "module"',
+          },
+          { type: 'error', text: 'not allowed in a panel: data (script-src-elem)' },
+          { type: 'ready' },
+        ],
       );
       await closeFrame(page, 'plain');
     },
@@ -546,6 +559,25 @@ test('the boot script loads a page and carries its messages', async (t) => {
     await closeFrame(page, 'talk');
   });
 
+  await t.test('a focus event of the panel’s own making is not told', async () => {
+    await openFrame(
+      page,
+      'forged',
+      `<script>skydeck.on('data', () => dispatchEvent(new Event('focus')));</script>`,
+      { word: 'secret' },
+    );
+    await untilPosted(page, 'forged', has('ready'));
+
+    await tellFrame(page, 'forged', { type: 'panel', lines: ['1'] });
+
+    const all = await untilPosted(page, 'forged', has('got'));
+    assert.deepEqual(
+      all.map(({ type }) => type),
+      ['boot', 'ready', 'got'],
+    );
+    await closeFrame(page, 'forged');
+  });
+
   await t.test('at most five errors, each cut to 300 characters', async () => {
     await openFrame(
       page,
@@ -586,10 +618,12 @@ test('the boot script loads a page and carries its messages', async (t) => {
            });
          }
          addEventListener('message', (e) => seen.push(e.data));
-         skydeck.on('data', () => { b.blur(); b.focus(); });
+         // A press of the panel's own making does not count.
+         const take = () => { dispatchEvent(new PointerEvent('pointerdown')); b.blur(); b.focus(); };
+         skydeck.on('data', take);
          const say = (m) => real.postMessage({ __proto__: null, ...m }, { __proto__: null, targetOrigin: '*' });
          b.addEventListener('click', () => say({ ['type']: 'report', r: 'clicked' }));
-         setTimeout(() => { say({ ['type']: 'boot' }); b.focus(); }, 300);
+         setTimeout(() => { say({ ['type']: 'boot' }); take(); }, 300);
          setTimeout(() => {
            let text = '';
            for (const one of seen) text += typeof one === 'string' ? one : Object.values(one ?? {}).join();

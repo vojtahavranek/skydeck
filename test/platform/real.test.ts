@@ -2178,6 +2178,30 @@ describe('real pipes', () => {
     assert.equal(stderrTail, `${'✓'.repeat(1364)}end`);
   });
 
+  test('with no file descriptor left the start rejects, and nothing is thrown past it', async (t) => {
+    const s = sandbox(t);
+    s.link('sh');
+    const script = [
+      "import { openSync } from 'node:fs';",
+      `const { realPlatform } = await import(${JSON.stringify(REAL_MODULE)});`,
+      'const { pipes } = realPlatform();',
+      "process.on('uncaughtException', (error) => console.log('uncaught', error.code));",
+      "try { for (;;) openSync('/dev/null'); } catch (error) { console.log(error.code); }",
+      'const nothing = () => {};',
+      `const options = { cwd: ${JSON.stringify(s.root)}, env: {}, maxLineBytes: 10, onLine: nothing, onLongLine: nothing, onEnd: nothing };`,
+      "await pipes.start('/bin/sh', [], options).catch((error) => console.log('rejected', error.code));",
+      'await new Promise((resolve) => setTimeout(resolve, 100));',
+    ].join('\n');
+
+    const result = await realPlatform().runner.run(
+      'sh',
+      ['-c', 'ulimit -n 100; exec "$NODE" --input-type=module -e "$1"', 'sh', script],
+      { cwd: s.root, env: s.env({ NODE: process.execPath }), timeoutMs: 20_000 },
+    );
+
+    assert.equal(result.stdout, 'EMFILE\nrejected EMFILE\n', result.stderr);
+  });
+
   test('a program or a folder that does not exist rejects with ENOENT', async (t) => {
     const s = sandbox(t);
     s.link('sh');

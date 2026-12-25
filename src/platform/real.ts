@@ -1016,9 +1016,12 @@ function realPipes(guard: WindowsGuard): Pipes {
           detached: true,
           stdio: ['pipe', 'pipe', 'pipe'],
         });
-        const { stdin, stdout, stderr } = child;
+        // ENOENT, EACCES …; without a file descriptor left (EMFILE) the child has no streams either.
+        child.on('error', reject);
+        if (child.pid === undefined) return;
+        const { pid, stdin, stdout, stderr } = child;
         const alive = (): boolean => child.exitCode === null && child.signalCode === null;
-        const killGroup = (pid: number): void => {
+        const killGroup = (): void => {
           try {
             process.kill(-pid, 'SIGKILL');
           } catch {
@@ -1045,9 +1048,7 @@ function realPipes(guard: WindowsGuard): Pipes {
           }
         });
 
-        child.on('error', reject); // before the start: ENOENT, EACCES …; after it nobody listens
         child.once('spawn', () => {
-          const pid = child.pid ?? 0;
           stdout.on('data', read);
           stderr.on('data', (chunk: Buffer) => {
             // Four bytes more than are shown: a character may begin before the cut.
@@ -1055,7 +1056,7 @@ function realPipes(guard: WindowsGuard): Pipes {
           });
           child.once('exit', (code, signal) => {
             // At once: while a member of the group is left, the kernel gives its number to nobody.
-            killGroup(pid);
+            killGroup();
             const end = (): void => {
               clearTimeout(timer);
               child.off('close', end);
@@ -1095,7 +1096,7 @@ function realPipes(guard: WindowsGuard): Pipes {
               stdout.resume();
             },
             kill() {
-              if (alive()) killGroup(pid);
+              if (alive()) killGroup();
             },
           });
         });
