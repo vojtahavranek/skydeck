@@ -10,6 +10,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   utimesSync,
@@ -40,6 +41,16 @@ const FILES = {
   'panel.json': manifest('Tests', ['node', 'data.mjs', 'two words']),
   'panel.html': '<p>one</p>',
   'data.mjs': '',
+};
+
+/** Two panels in folders of one repository, and what else such a repository holds. */
+const MANY = {
+  'README.md': 'panels',
+  'tests/panel.json': manifest('Tests', ['node', 'data.mjs']),
+  'tests/panel.html': '<p>one</p>',
+  'tests/data.mjs': '',
+  'notes/panel.json': manifest('Notes'),
+  'notes/panel.html': '<p>notes</p>',
 };
 
 /** A bare repository that git finds as https://github.com/<repo>.git, filled from its checkout. */
@@ -92,7 +103,12 @@ function world(t: TestContext): World {
       withStore(places, (store) => {
         const entry = readRecord(store).get(name);
         const panel = find(name);
-        return { state: stateOf(panel, entry), from: originOf(panel, entry)?.repo ?? null };
+        const from = originOf(panel, entry);
+        const folder = from?.folder === undefined ? '' : `/${from.folder.name}`;
+        return {
+          state: stateOf(panel, entry),
+          from: from === null ? null : `${from.repo}${folder}`,
+        };
       }),
     turnOn: (name) =>
       withStore(places, (store) => {
@@ -148,7 +164,18 @@ describe('skydeck panel add', () => {
   for (const reference of [
     'tests',
     'https://github.com/someone/tests',
-    'someone/tests/more',
+    'someone/tests/a/b',
+    'someone/tests/',
+    'someone//tests',
+    '/someone/tests',
+    'someone/tests/..',
+    'someone/tests/.',
+    'someone/tests/.git',
+    'someone/tests/Tests',
+    'someone/tests/-u',
+    'someone/tests/:a',
+    'someone/tests/a\n',
+    'someone/../tests',
     'someone/..',
     'someone/.',
     '-u/tests',
@@ -290,6 +317,153 @@ describe('skydeck panel add', () => {
     }
     assert.equal((await w.skydeck('add', 'someone/tests')).code, 0);
     assert.deepEqual(entries(w).sort(), ['.adding-0123456789cd', '.adding-mine', 'tests']);
+  });
+});
+
+describe('a folder of a repository', () => {
+  test('add installs only it, turned off; another one of the same repository stands beside it', async (t) => {
+    const w = world(t);
+    const at = onGitHub(w.s, 'someone/panels', MANY).id().slice(0, 7);
+
+    const r = await w.skydeck('add', 'someone/panels/tests');
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(
+      r.stdout,
+      `added "Tests" as tests (someone/panels/tests at ${at}), turned off\n` +
+        'it will run: node data.mjs\n' +
+        'turn it on in the window, under Panels\n',
+    );
+    assert.deepEqual(entries(w), ['tests']);
+    assert.deepEqual(readdirSync(join(w.panels, 'tests')).sort(), [
+      'data.mjs',
+      'panel.html',
+      'panel.json',
+    ]);
+    assert.deepEqual(w.shown('tests'), { state: 'off', from: 'someone/panels/tests' });
+    w.turnOn('tests');
+
+    const named = await w.skydeck('add', 'someone/panels/notes', '--name', 'mine');
+    assert.equal(named.code, 0, named.stderr);
+    assert.deepEqual(entries(w), ['mine', 'tests']);
+    assert.deepEqual(w.shown('mine'), { state: 'off', from: 'someone/panels/notes' });
+    assert.equal((await w.skydeck('remove', 'mine')).code, 0);
+    assert.equal(w.shown('tests').state, 'on');
+  });
+
+  test('update: a change elsewhere leaves the panel on, one in its folder turns it off', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/panels', MANY);
+    const first = repo.id().slice(0, 7);
+    for (const name of ['tests', 'notes']) {
+      assert.equal((await w.skydeck('add', `someone/panels/${name}`)).code, 0);
+      w.turnOn(name);
+    }
+    const record = () => withStore(w.places, (store) => store.getKv('panels'));
+    const before = record();
+
+    const next = repo.push('notes', { 'notes/panel.html': 'two', 'README.md': 'two' });
+    const same = await w.skydeck('update', 'tests');
+    assert.equal(same.code, 0, same.stderr);
+    assert.equal(same.stdout, `tests is up to date (${first})\n`);
+    assert.equal(record(), before);
+    assert.equal(w.shown('tests').state, 'on');
+    assert.deepEqual(entries(w), ['notes', 'tests']);
+
+    const changed = await w.skydeck('update', 'notes');
+    assert.equal(changed.code, 0, changed.stderr);
+    const previous = join(w.panels, '.previous', 'notes');
+    assert.equal(
+      changed.stdout,
+      `updated notes (someone/panels/notes at ${next.slice(0, 7)}), turned off\n` +
+        'it is a page alone and runs no program\n' +
+        'turn it on in the window, under Panels\n' +
+        `the version before is in ${previous}\n`,
+    );
+    assert.equal(readFileSync(join(w.panels, 'notes', 'panel.html'), 'utf8'), 'two');
+    assert.equal(readFileSync(join(previous, 'panel.html'), 'utf8'), '<p>notes</p>');
+    assert.deepEqual(w.shown('notes'), { state: 'off', from: 'someone/panels/notes' });
+    assert.equal(w.shown('tests').state, 'on');
+  });
+
+  test('update when the folder is gone, or is no panel now: refused, it stays on', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/panels', MANY);
+    assert.equal((await w.skydeck('add', 'someone/panels/notes')).code, 0);
+    w.turnOn('notes');
+    for (const [files, problem] of [
+      [{ 'notes/panel.html': null }, 'panel.html is missing'],
+      [{ 'notes/panel.json': null }, 'the repository has no such folder'],
+      [{ notes: 'a file' }, 'it is not a plain folder of the repository'],
+    ] as const) {
+      // git leaves the emptied folder in the clone the commits are made in.
+      if ('notes' in files) rmdirSync(join(repo.other, 'notes'));
+      repo.push('gone', files);
+      const r = await w.skydeck('update', 'notes');
+      assert.equal(r.code, 1);
+      assert.equal(
+        r.stderr,
+        `skydeck: someone/panels/notes cannot be used as a panel: ${problem}; nothing was changed\n`,
+      );
+      assert.deepEqual(entries(w), ['notes']);
+      assert.equal(w.shown('notes').state, 'on');
+      assert.equal(readFileSync(join(w.panels, 'notes', 'panel.html'), 'utf8'), '<p>notes</p>');
+    }
+  });
+
+  test('what is no folder with a panel is refused, and nothing is left', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/panels', { ...MANY, file: 'x', 'docs/a.md': 'x' });
+    // A panel of the user's, where a link of the repository leads.
+    const outside = writePanel(w.s.home, 'outside', {});
+    symlinkSync(outside, join(repo.other, 'link'));
+    symlinkSync('tests', join(repo.other, 'inside'));
+    const commit = repo.id();
+    repo.git(repo.other, 'update-index', '--add', '--cacheinfo', `160000,${commit},module`);
+    mkdirSync(join(repo.other, 'module')); // or `add --all` would take the entry out again
+    repo.push('links and another repository', {});
+    assert.match(repo.git(repo.other, 'ls-tree', 'HEAD', 'module'), /^160000 commit/);
+
+    for (const [folder, problem] of [
+      ['none', 'the repository has no such folder'],
+      ['file', 'it is not a plain folder of the repository'],
+      ['link', 'it is not a plain folder of the repository'],
+      ['inside', 'it is not a plain folder of the repository'],
+      ['module', 'it is not a plain folder of the repository'],
+      ['docs', 'panel.json is missing'],
+    ] as const) {
+      const r = await w.skydeck('add', `someone/panels/${folder}`);
+      assert.equal(r.code, 1, folder);
+      assert.equal(
+        r.stderr,
+        `skydeck: someone/panels/${folder} cannot be used as a panel: ${problem}; nothing was added\n`,
+      );
+      assert.equal(r.stdout, '');
+      assert.deepEqual(entries(w), []);
+    }
+    withStore(w.places, (store) => assert.equal(readRecord(store).size, 0));
+    assert.ok(existsSync(join(outside, 'panel.html')));
+  });
+
+  test('a link on the disk is refused also where git calls it a folder', async (t) => {
+    const d = testPlatform(t);
+    const { panelsDir } = d.places;
+    const outside = writePanel(d.sandbox.home, 'outside', {});
+    const id = 'a'.repeat(40);
+    const runner = fakeRunner(
+      ({ args }) =>
+        runResult({ stdout: args.includes('ls-tree') ? `040000 tree ${id}\ttests\0` : `${id}\n` }),
+      ({ args }) => {
+        const temp = args.at(-1) ?? '';
+        mkdirSync(temp);
+        symlinkSync(outside, join(temp, 'tests'));
+        return 0;
+      },
+    );
+    const r = await run({ ...d.platform, runner }, ['panel', 'add', 'someone/panels/tests']);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /it is not a plain folder of the repository; nothing was added/);
+    assert.deepEqual(readdirSync(panelsDir), []);
+    assert.ok(existsSync(join(outside, 'panel.html')));
   });
 });
 
@@ -476,7 +650,7 @@ describe('skydeck panel', () => {
     }
     const help = await run(d.platform, ['panel', '--help']);
     assert.equal(help.code, 0);
-    assert.match(help.stdout, /^skydeck panel add <owner\/repo>/);
+    assert.match(help.stdout, /^skydeck panel add <owner\/repo\[\/folder\]>/);
   });
 
   // Acceptance 7 of the brief, but for the real GitHub.

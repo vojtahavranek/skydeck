@@ -14,7 +14,16 @@ import { join } from 'node:path';
 
 import { readPage, readPanels } from '../panels/folder.ts';
 import type { Panel } from '../panels/folder.ts';
-import { forget, originOf, readRecord, revOf, stateOf, turnOff, turnOn } from '../panels/record.ts';
+import {
+  forget,
+  originOf,
+  originText,
+  readRecord,
+  revOf,
+  stateOf,
+  turnOff,
+  turnOn,
+} from '../panels/record.ts';
 import { nsFromMs } from '../platform/time.ts';
 import type { Clock, Env, Files, Ns, Piped, PipedEnd, Pipes } from '../platform/types.ts';
 import type { Store } from '../store/store.ts';
@@ -363,7 +372,7 @@ export function createPanels(deps: PanelsDeps): Panels {
           rev: revOf(panel, from),
           program: panel.program?.map(visible) ?? null,
           folder: shownPath(join(deps.dir, panel.name), deps.homeDir),
-          from: from === null ? null : sanitize(`${from.repo} at ${from.commit.slice(0, 7)}`),
+          from: from === null ? null : sanitize(originText(from)),
           problem: panel.problem === null ? null : sanitize(panel.problem),
         };
       });

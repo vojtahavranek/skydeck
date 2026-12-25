@@ -874,7 +874,7 @@ export interface PanelView {
   program: string[] | null;
   /** `~/…` under the home. */
   folder: string;
-  /** `owner/repo at 1a2b3c4`; null for a folder skydeck did not fetch. */
+  /** `owner/repo at 1a2b3c4`, or `owner/repo/folder at 1a2b3c4`; null for a folder skydeck did not fetch. */
   from: string | null;
   /** Why it cannot be turned on or opened, else null. */
   problem: string | null;

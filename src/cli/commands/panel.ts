@@ -1,10 +1,10 @@
-// `skydeck panel add <owner/repo> [--name <name>] | panel update <name> | panel remove <name>`
+// `skydeck panel add <owner/repo[/folder]> [--name <name>] | panel update <name> | panel remove <name>`
 // (design 7.5): panels of the window from GitHub. A panel is turned on in the window only.
 import { UsageError } from '../../platform/errors.ts';
-import { addPanel, removePanel, repositoryOf, updatePanel } from '../../panels/add.ts';
+import { addPanel, removePanel, sourceOf, updatePanel } from '../../panels/add.ts';
 import type { Fetched, PanelsPlace } from '../../panels/add.ts';
 import { PANEL_NAME } from '../../panels/folder.ts';
-import type { Origin } from '../../panels/record.ts';
+import { originText } from '../../panels/record.ts';
 import { sanitize } from '../../text/sanitize.ts';
 import { shellJoin } from '../../text/shell.ts';
 import { visible } from '../../window/panels.ts';
@@ -16,14 +16,17 @@ import { withDeck } from '../deck.ts';
 import { EXIT } from '../exit.ts';
 
 const SPEC: ArgSpec = {
-  usage: `skydeck panel add <owner/repo> [--name <name>] | panel update <name> | panel remove <name>
+  usage: `skydeck panel add <owner/repo[/folder]> [--name <name>] | panel update <name> | panel remove <name>
 
 Panels are small pages beside the terminal in the window; docs/panels.md says how to make one.
 
-  panel add <owner/repo>   fetch a panel from GitHub with git, turned off; --name gives it
-                           another name than the repository's
-  panel update <name>      fetch it again; when it changed it is off until you turn it on again
-  panel remove <name>      take a panel away, also one of your own
+  panel add <owner/repo>          fetch a panel from GitHub with git, turned off; --name gives it
+                                  another name than the repository's
+  panel add <owner/repo/folder>   fetch only the panel in that folder of the repository, under the
+                                  folder's name
+  panel update <name>             fetch it again; when it changed it is off until you turn it on
+                                  again
+  panel remove <name>             take a panel away, also one of your own
 
 A panel's program runs with your rights: turn on only what you trust, in the window, under Panels.
 What an update replaces and what you remove stays in the panels folder, in .previous/<name>, until
@@ -37,8 +40,6 @@ the next one of that name.
 const NAME_RULE = 'small letters, digits and -, at most 40, and not - first';
 const TURN_ON = 'turn it on in the window, under Panels';
 
-const fromText = (from: Origin): string => `${from.repo} at ${from.commit.slice(0, 7)}`;
-
 function runsText({ panel }: Fetched): string {
   return panel.program === null
     ? 'it is a page alone and runs no program'
@@ -46,21 +47,22 @@ function runsText({ panel }: Fetched): string {
 }
 
 function add(ctx: Context, reference: string, given: string | undefined): Promise<number> {
-  const repository = repositoryOf(reference);
-  if (repository === null) {
+  const source = sourceOf(reference);
+  if (source === null) {
     throw new UsageError(
-      `'${reference}' is not a GitHub repository written as owner/repo\n${SPEC.usage}`,
+      `'${reference}' is not a GitHub repository written as owner/repo, nor a folder at its top ` +
+        `written as owner/repo/folder (the folder: ${NAME_RULE})\n${SPEC.usage}`,
     );
   }
-  const name = given ?? repository.toLowerCase();
+  const name = given ?? source.folder ?? source.repo.replace(/^.*\//, '').toLowerCase();
   if (!PANEL_NAME.test(name)) {
     const hint = given === undefined ? '; give it one with --name' : '';
     throw new UsageError(`"${name}" cannot be a panel's name (${NAME_RULE})${hint}`);
   }
   return withPanels(ctx, async (place) => {
-    const added = await addPanel(place, reference, name);
+    const added = await addPanel(place, source, name);
     ctx.io.stdout(
-      `added "${sanitize(added.panel.title)}" as ${name} (${fromText(added.from)}), turned off\n` +
+      `added "${sanitize(added.panel.title)}" as ${name} (${originText(added.from)}), turned off\n` +
         `${runsText(added)}\n${TURN_ON}\n`,
     );
   });
@@ -74,7 +76,7 @@ function update(ctx: Context, name: string): Promise<number> {
       return;
     }
     ctx.io.stdout(
-      `updated ${name} (${fromText(updated.from)}), turned off\n${runsText(updated)}\n${TURN_ON}\n` +
+      `updated ${name} (${originText(updated.from)}), turned off\n${runsText(updated)}\n${TURN_ON}\n` +
         `the version before is in ${sanitize(updated.previous)}\n`,
     );
   });

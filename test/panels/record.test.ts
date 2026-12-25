@@ -11,6 +11,7 @@ import type { Panel } from '../../src/panels/folder.ts';
 import {
   forget,
   originOf,
+  originText,
   readRecord,
   revOf,
   setOrigin,
@@ -106,6 +107,27 @@ test('a rev is of the program, the repository, the commit and the folder; not of
     revOf({ ...panel, ino: panel.ino + 1n }, { ...origin, ino: panel.ino + 1n }),
   ];
   assert.equal(new Set([rev, ...others]).size, others.length + 1);
+});
+
+test('of a folder of a repository: its name and its tree are in the rev, the text and the record', (t) => {
+  const w = world(t);
+  const panel = w.put('p', { title: 'T' });
+  const tree = 'b'.repeat(40);
+  const origin = from(panel, { folder: { name: 'tests', tree } });
+  const revs = [
+    revOf(panel, from(panel)),
+    revOf(panel, origin),
+    revOf(panel, from(panel, { folder: { name: 'other', tree } })),
+    revOf(panel, from(panel, { folder: { name: 'tests', tree: 'c'.repeat(40) } })),
+  ];
+  assert.equal(new Set(revs).size, revs.length);
+  assert.equal(originText(origin), 'owner/repo/tests at 1a2b3c4');
+  assert.equal(originText(from(panel)), 'owner/repo at 1a2b3c4');
+
+  setOrigin(w.store, 'p', origin);
+  assert.equal(turnOn(w.store, panel, revOf(panel, origin)), true);
+  assert.deepEqual(readRecord(w.store).get('p'), { on: revOf(panel, origin), from: origin });
+  assert.equal(w.state('p'), 'on');
 });
 
 test('another program turns a panel off by itself, a changed page does not', (t) => {
@@ -209,6 +231,9 @@ test('a damaged record: what is malformed is no entry, the rest is read', (t) =>
       commit: { on: rev, from: { ...origin, commit: 'main' } },
       time: { on: rev, from: { ...origin, atNs: 1 } },
       ino: { on: rev, from: { ...origin, ino: '-2' } },
+      folder: { on: rev, from: { ...origin, folder: 'tests' } },
+      'folder-name': { on: rev, from: { ...origin, folder: { name: '../x', tree: COMMIT } } },
+      'folder-tree': { on: rev, from: { ...origin, folder: { name: 'x', tree: 'HEAD' } } },
     }),
   );
 
