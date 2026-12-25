@@ -1785,6 +1785,170 @@ test('without tabs a signal aborted during the hand-off prints no line for the o
   ]);
 });
 
+// --- the clean-up of /tmp after a boot (7.8) ---------------------------------------------------
+
+const TMP_WAITING =
+  'waiting for Linux to finish emptying /tmp (a session started now could not receive messages)';
+const TMP_GOING_ON = 'Linux is still emptying /tmp after 10 minutes; going on anyway';
+
+const TMP_CGROUP = '/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service';
+
+/**
+ * At each look of `d` at the clean-up's cgroup, `place` is given how many came before it and
+ * answers the path (in the sandbox) looked at instead, or throws; returns the count of looks.
+ */
+function cgroup(d: TestDeck, place: (index: number) => string): () => number {
+  const { files } = d.platform;
+  let looks = 0;
+  d.platform.files = {
+    ...files,
+    stat: (path) => files.stat(path === TMP_CGROUP ? place(looks++) : path),
+  };
+  return () => looks;
+}
+
+/** A directory of the sandbox (the clean-up runs) and a path with nothing there (it does not). */
+function places(d: TestDeck): { there: string; missing: string } {
+  return { there: projectDir(d), missing: join(d.sandbox.root, 'no-such-cgroup') };
+}
+
+test('while Linux empties /tmp nothing is opened and no lock is taken, with tabs and without; one line says so', async (t) => {
+  for (const tabs of [true, false]) {
+    const what = `tabs: ${tabs}`;
+    const { d, entries, sleeps } = fiveToRestore(t);
+    const { there, missing } = places(d);
+    const order: string[] = [];
+    cgroup(d, (index) => {
+      order.push(`looked, ${d.deck.store.kvEntries('resume_lock:').length} locks`);
+      return index < 3 ? there : missing;
+    });
+    const real = tabs ? fakeTabs(d).terminal : here(d);
+    const terminal: Terminal = {
+      ...real,
+      open: (spec) => {
+        order.push('opened');
+        return real.open(spec);
+      },
+    };
+    const { outcome, reported } = await run(d, terminal, entries.slice(0, 1));
+    assert.deepEqual(order, [...Array<string>(4).fill('looked, 0 locks'), 'opened'], what);
+    assert.deepEqual(sleeps.slice(0, 3), [1000, 1000, 1000], what);
+    assert.deepEqual(
+      outcome,
+      tabs ? { ...NOTHING, started: [sid(1)] } : { ...NOTHING, handedOff: sid(1) },
+      what,
+    );
+    assert.deepEqual(reported[0], [TMP_WAITING, undefined], what);
+    assert.equal(reported.length, 2, what);
+    assert.deepEqual(d.runner.calls, [], what); // no program is started for it
+  }
+});
+
+test('the clean-up of /tmp is looked for once per restore, not before each batch', async (t) => {
+  const { d, entries } = fiveToRestore(t);
+  const looks = cgroup(d, () => places(d).missing);
+  const { outcome } = await run(d, fakeTabs(d).terminal, entries);
+  assert.equal(outcome.started.length, 5);
+  assert.equal(looks(), 1);
+});
+
+test('no directory there, or a look that fails: no wait and no line about /tmp; in the middle of a wait it ends it', async (t) => {
+  const cases: [string, (d: TestDeck) => string][] = [
+    ['missing', (d) => places(d).missing],
+    [
+      'a file',
+      (d) => {
+        const path = join(d.sandbox.root, 'a-file');
+        writeFileSync(path, '');
+        return path;
+      },
+    ],
+    [
+      'an error',
+      () => {
+        throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      },
+    ],
+  ];
+  for (const [name, place] of cases) {
+    for (const waited of [0, 2]) {
+      const what = `${name}, after ${waited} looks`;
+      const { d, entries, sleeps } = fiveToRestore(t);
+      // Past the answer under test the directory is there: a wait that goes on is seen.
+      const looks = cgroup(d, (index) => (index === waited ? place(d) : places(d).there));
+      const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+      assert.equal(looks(), waited + 1, what);
+      assert.equal(sleeps.length, waited, what);
+      assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] }, what);
+      assert.deepEqual(
+        lines,
+        [...(waited === 0 ? [] : [TMP_WAITING]), `started 00000001 ${titleOf(entries, sid(1))}`],
+        what,
+      );
+    }
+  }
+});
+
+test('after 10 minutes of the clean-up restore says that it goes on, and does; a wall clock step changes nothing', async (t) => {
+  const { d, entries, sleeps } = fiveToRestore(t);
+  cgroup(d, (index) => {
+    if (index === 10) d.clock.setNs(d.clock.nowNs() + HOUR);
+    return places(d).there;
+  });
+  const { outcome, lines } = await run(d, fakeTabs(d).terminal, entries.slice(0, 1));
+  assert.equal(sleeps.length, 600);
+  assert.deepEqual(outcome, { ...NOTHING, started: [sid(1)] });
+  assert.deepEqual(lines, [
+    TMP_WAITING,
+    TMP_GOING_ON,
+    `started 00000001 ${titleOf(entries, sid(1))}`,
+  ]);
+});
+
+test('signal aborted during the wait for the clean-up: nothing opened or locked, every entry not started', async (t) => {
+  for (const tabs of [true, false]) {
+    const what = `tabs: ${tabs}`;
+    const { d, entries, sleeps } = fiveToRestore(t);
+    const controller = new AbortController();
+    const looks = cgroup(d, () => places(d).there);
+    const sleep = d.clock.sleep;
+    d.clock.sleep = async (ms) => {
+      await sleep(ms);
+      if (sleeps.length === 3) controller.abort('stop');
+    };
+    let opened = 0;
+    const real = tabs ? fakeTabs(d).terminal : here(d);
+    const terminal: Terminal = {
+      ...real,
+      open: (spec) => {
+        opened += 1;
+        return real.open(spec);
+      },
+    };
+    const { outcome, lines } = await run(d, terminal, entries.slice(0, 2), {
+      signal: controller.signal,
+    });
+    assert.equal(looks(), 3, what);
+    assert.equal(sleeps.length, 3, what);
+    assert.equal(opened, 0, what);
+    assert.deepEqual(d.deck.store.kvEntries('resume_lock:'), [], what);
+    assert.deepEqual(outcome, { ...NOTHING, notStarted: [sid(1), sid(2)], stopped: true }, what);
+    assert.deepEqual(
+      lines,
+      [TMP_WAITING, 'stopped: stop', notStartedLine(entries, 1), notStartedLine(entries, 2)],
+      what,
+    );
+  }
+});
+
+test('an empty restore, or one stopped before it begins, does not look for the clean-up', async (t) => {
+  const { d, entries } = fiveToRestore(t);
+  const looks = cgroup(d, () => places(d).there);
+  assert.deepEqual((await run(d, fakeTabs(d).terminal, [])).lines, []);
+  await run(d, fakeTabs(d).terminal, entries, { signal: AbortSignal.abort('stop') });
+  assert.equal(looks(), 0);
+});
+
 test('stopAfterEmptyBatch: a first batch whose tabs open and never start stops the run after its wait', async (t) => {
   const { d, entries, sleeps } = fiveToRestore(t);
   const tabs = fakeTabs(d, { starts: (id) => id !== sid(1) && id !== sid(2) });

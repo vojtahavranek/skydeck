@@ -146,7 +146,12 @@ export async function startEdge(
     };
   }
   try {
-    await startWindowsProgram(platform, window.edge, edgeArgs(port, token, profileDir), interop);
+    await startWindowsProgram(
+      platform,
+      window.edge,
+      edgeArgs(port, token, profileDir, window.appId),
+      interop,
+    );
     return { ok: true };
   } catch (error) {
     if (errorCode(error) === 'ENOENT') {

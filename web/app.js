@@ -114,6 +114,7 @@ import { createToast } from './toast.js';
 import { createUpdateDialog } from './update.js';
 import { awayParts, resultText, showsNotice, UPDATE_TEXTS } from './update-text.js';
 import { hintParts } from './env-hint-text.js';
+import { wholeTexts } from './whole-texts.js';
 
 // S2 8.2.2: before anything else.
 let token = takeToken();
@@ -194,8 +195,10 @@ const assetVersion =
 const windowId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
   byte.toString(16).padStart(2, '0'),
 ).join('');
-/** S2 5.1 `--print-url`: in a normal tab the browser keeps some chords, so the key bar says more. */
-const inTab = !matchMedia('(display-mode: standalone)').matches;
+/** S2 5.1 `--print-url`: in a normal tab the browser keeps some chords, so the key bar says more.
+ *  The installed app with one title bar (12.12) is in a mode of its own, no longer `standalone`. */
+const overlay = matchMedia('(display-mode: window-controls-overlay)');
+const inTab = !overlay.matches && !matchMedia('(display-mode: standalone)').matches;
 document.documentElement.dataset.display = inTab ? 'tab' : 'app';
 
 const state = {
@@ -668,6 +671,14 @@ dom.updateButton.addEventListener('click', () => {
   }
 });
 
+// One title bar (S2 12.12): there a part that finds no room is cut short, so it says itself whole.
+let keepAliveReason = '';
+const tellWhole = wholeTexts(
+  overlay,
+  [byId('counts'), dom.tick, dom.keepAlive, dom.notifyOn, dom.updateButton, dom.switchButton],
+  (part) => (part === dom.keepAlive ? keepAliveReason : ''),
+);
+
 /** Whether a dialog, the switcher or the tour is shown (D2, E11, F30, F36, F41: then the page is modal). */
 function modal() {
   return (
@@ -804,7 +815,8 @@ function say(text) {
  */
 function showKeepAlive(failed, reason) {
   dom.keepAlive.hidden = !failed;
-  dom.keepAlive.title = failed && reason !== null ? reason : '';
+  keepAliveReason = failed && reason !== null ? reason : '';
+  tellWhole();
 }
 
 // --- sizes and colours --------------------------------------------------------------------------
