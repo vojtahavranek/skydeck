@@ -1954,6 +1954,17 @@ describe('real pipes', () => {
     script: string,
     options: { maxLineBytes?: number; onLine?: (line: string, program: Running) => void } = {},
   ): Promise<Running> {
+    // Before the sandbox's own clean-up, which runs in the order of registration.
+    let program: Running | undefined;
+    t.after(async () => {
+      if (program === undefined) return;
+      program.kill();
+      await ended;
+      const left = inSession(program.pid);
+      for (const pid of left) process.kill(pid, 'SIGKILL');
+      assert.deepEqual(left, [], 'nothing of the program is left');
+      assert.equal(ends, 1, 'onEnd came once');
+    });
     const s = sandbox(t);
     s.link('sh', 'cat', 'sleep', 'head', 'tr', 'setsid');
     const lines: string[] = [];
@@ -1962,7 +1973,7 @@ describe('real pipes', () => {
       settle = resolve;
     });
     let ends = 0;
-    const program: Running = {
+    const running: Running = {
       s,
       lines,
       longLines: 0,
@@ -1973,10 +1984,10 @@ describe('real pipes', () => {
         maxLineBytes: options.maxLineBytes ?? 1000,
         onLine: (line) => {
           lines.push(line);
-          options.onLine?.(line, program);
+          options.onLine?.(line, running);
         },
         onLongLine: () => {
-          program.longLines++;
+          running.longLines++;
         },
         onEnd: (end) => {
           ends++;
@@ -1984,15 +1995,8 @@ describe('real pipes', () => {
         },
       })),
     };
-    t.after(async () => {
-      program.kill();
-      await ended;
-      const left = inSession(program.pid);
-      for (const pid of left) process.kill(pid, 'SIGKILL');
-      assert.deepEqual(left, [], 'nothing of the program is left');
-      assert.equal(ends, 1, 'onEnd came once');
-    });
-    return program;
+    program = running;
+    return running;
   }
 
   test('lines both ways, the last without an end, then the end with its status and stderr', async (t) => {
