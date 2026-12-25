@@ -18,7 +18,7 @@ import { describe, test } from 'node:test';
 
 import type { Platform } from '../../src/platform/types.ts';
 import { serverEnvironment } from '../../src/window/env.ts';
-import type { ShellSpec } from '../../src/window/frames.ts';
+import type { KeeperExit, ShellSpec } from '../../src/window/frames.ts';
 import type { ShellInfo, TerminalInfo } from '../../src/window/hub.ts';
 import {
   createShells,
@@ -26,10 +26,11 @@ import {
   shellProgram,
   shellRefusal,
   SHELL_OPEN_TEXTS,
+  waitForStart,
 } from '../../src/window/shells.ts';
 import type { ShellsDeps } from '../../src/window/shells.ts';
 import { PROMPT, SESSION, until } from '../helpers/keeper.ts';
-import { testPlatform } from '../helpers/platform.ts';
+import { fakeClock, T0, testPlatform } from '../helpers/platform.ts';
 import { attachMirror, info, registrySandbox } from '../helpers/registry.ts';
 import type { Mirror, RegistryBox, TestRegistry } from '../helpers/registry.ts';
 
@@ -371,5 +372,58 @@ describe('opening a shell (a real registry)', () => {
     assert.deepEqual(await shells.open(o.of, SIZE), { ok: true });
     writeFileSync(go, '');
     await until(() => o.r.registry.shells().length === 0, 'it ended later', 10_000);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The wait both opens share (a shell's, and a watch's of S2 7.11)
+
+describe('waitForStart', () => {
+  const texts = { what: 'shell', didNotStart: 'did not start', notWithin: 'not in time' };
+  /** Waits for `found` on a fake clock; `answer()` is what it said so far, null for nothing yet. */
+  const waiting = (found: () => { program: null } | undefined) => {
+    const clock = fakeClock(T0);
+    let answer: unknown = null;
+    let change = (): void => {};
+    void waitForStart(
+      {
+        clock,
+        endedAtOnceMs: 500,
+        onChange: (listener) => {
+          change = listener;
+          return () => {};
+        },
+      },
+      found,
+      new Promise<KeeperExit>(() => {}),
+      texts,
+    ).then((one) => (answer = one));
+    return {
+      clock,
+      change: () => change(),
+      answer: async (): Promise<unknown> => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return answer;
+      },
+    };
+  };
+
+  test('a program that has not started after 5 seconds: refused, no sooner', async () => {
+    const w = waiting(() => ({ program: null }));
+    w.clock.advanceMs(4999);
+    assert.equal(await w.answer(), null);
+    w.clock.advanceMs(1);
+    assert.deepEqual(await w.answer(), { ok: false, error: 'not in time' });
+    assert.equal(w.clock.timers(), 0);
+  });
+
+  test('a terminal gone before its program started: refused at once', async () => {
+    let gone = false;
+    const w = waiting(() => (gone ? undefined : { program: null }));
+    gone = true;
+    w.change();
+    w.clock.advanceMs(1);
+    assert.deepEqual(await w.answer(), { ok: false, error: 'did not start' });
+    assert.equal(w.clock.timers(), 0);
   });
 });

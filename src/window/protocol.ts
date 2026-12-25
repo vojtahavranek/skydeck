@@ -215,6 +215,10 @@ export interface ResizeMessage {
  *  the act can carry one (src/window/shells.ts). There is no act that hides, shows or ends a
  *  shell: shown and hidden is the page's, the end is the shell's `exit` or its session's.
  *
+ *  S2 7.11: `watch` opens a read-only watch of a session that runs in another terminal's tmux
+ *  pane; `ok` also when one runs. It names only the session: the pane, the program (tmux) and its
+ *  arguments are the server's (src/window/watches.ts). `unwatch` ends the watch `term`.
+ *
  *  Issue #234 (S2 5.2): `env-hint-seen` closes the bar of a changed startup file on every page:
  *  the server stores the shown file's time and shows the bar again only for a later change. It
  *  carries no field: what is dismissed is what the server shows (src/window/env-hint.ts). */
@@ -299,6 +303,8 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'dismiss-carry-over'; sessionId: string }
   | { t: 'act'; id: number; kind: 'shell'; term: string; cols: number; rows: number }
+  | { t: 'act'; id: number; kind: 'watch'; sessionId: string }
+  | { t: 'act'; id: number; kind: 'unwatch'; term: string }
   /** The title bar's status buttons (src/window/buttons.ts): their last answers; `button-action`
    *  starts one of a button's actions. */
   | { t: 'act'; id: number; kind: 'buttons' }
@@ -495,6 +501,18 @@ export interface ShellPayload {
   rows: number;
   ownsSize: boolean;
 }
+/** S2 7.11: a watch of a session that runs in another terminal's tmux pane: never a row or a
+ *  number; its stream is attached by `id`, input to it is dropped. `target` is the tmux pane. */
+export interface WatchPayload {
+  id: string;
+  sessionId: string;
+  target: string;
+  /** `starting`, `running` or `reconnecting`. */
+  state: string;
+  cols: number;
+  rows: number;
+  ownsSize: boolean;
+}
 /** For the selected session only: what the resume card shows (S2 12.6), and what the header and
  *  the dialogs of stage D need (plan D6). */
 export interface SelectedPayload {
@@ -608,6 +626,8 @@ export interface ListMessage {
   /** Issue #199 (S2 7.10): the sessions' shells. The server always sends it; optional for the
    *  reader: absent (a scripted list of the test helpers, a server before #199) is none. */
   shells?: ShellPayload[];
+  /** S2 7.11: the watches. Optional for the reader: absent is none. */
+  watches?: WatchPayload[];
   selected: SelectedPayload | null;
   /** Known project directories, most recent first (S2 12.6, the new form). */
   dirs: string[];
@@ -1351,6 +1371,8 @@ const ACTS: Readonly<Record<string, Check>> = {
   'dismiss-carry-over': object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
   // Issue #199 (S2 15.1): a terminal and a first size, nothing else: what runs is the server's.
   shell: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, cols: SIZE, rows: SIZE }),
+  watch: object({ t: ANY, id: COUNT, kind: ANY, sessionId: SESSION }),
+  unwatch: object({ t: ANY, id: COUNT, kind: ANY, term: TERM }),
   buttons: object({ t: ANY, id: COUNT, kind: ANY }),
   'button-action': object({ t: ANY, id: COUNT, kind: ANY, index: wholeNumber(0, 3), action: TEXT }),
 };
@@ -1525,10 +1547,16 @@ export interface RestoreRequest {
   sessionIds: string[];
   all: boolean;
 }
+/** `POST /end-watches` (S2 7.11, 8.3): `ended`, how many watches it ended. */
+export interface EndWatchesAnswer {
+  ok: true;
+  ended: number;
+}
 export type ControlRequest =
   | { route: 'ping' }
   | { route: 'status' }
   | { route: 'shutdown' }
+  | { route: 'end-watches' }
   | { route: 'token'; seconds: 30 | 600 }
   | { route: 'token-state'; id: string }
   | { route: 'token-drop'; id: string }
@@ -1593,7 +1621,11 @@ function jsonBody(
   };
 }
 
-const SHUTDOWN_JSON = jsonBody({}, () => ({ route: 'shutdown' }));
+/** A `POST` that needs no body: the empty one, or `{}`. */
+function emptyOrJson(request: ControlRequest): (body: string) => ControlResult {
+  const json = jsonBody({}, () => request);
+  return (body) => (body === '' ? { ok: true, value: request } : json(body));
+}
 
 /** `claude` flags as words (`/new`'s, and issue #188's `/resume`'s): at most LIST_LIMIT, each well
  *  formed without NUL. */
@@ -1611,10 +1643,9 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
   {
     '/ping': { GET: noBody({ route: 'ping' }) },
     '/status': { GET: noBody({ route: 'status' }) },
-    '/shutdown': {
-      POST: (body) =>
-        body === '' ? { ok: true, value: { route: 'shutdown' } } : SHUTDOWN_JSON(body),
-    },
+    '/shutdown': { POST: emptyOrJson({ route: 'shutdown' }) },
+    // S2 7.11: what `skydeck window --stop` and `uninstall` send right before `/shutdown`.
+    '/end-watches': { POST: emptyOrJson({ route: 'end-watches' }) },
     '/token': {
       POST: jsonBody({ seconds: SECONDS }, (body) => ({
         route: 'token',
@@ -1669,7 +1700,7 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
  * Method, path and JSON body to a request; an unknown field or route is { ok: false, kind }.
  * A kind that starts with `route` means that no route matches the method and path; one that
  * starts with `body` means a bad body (stage C's bodies with plan C3's limits). A request without a
- * body (`GET`, and `POST /shutdown`, which also takes `{}`) has the empty body. Never throws.
+ * body (`GET`, and `POST /shutdown` and `/end-watches`, which also take `{}`) has the empty body. Never throws.
  */
 export function parseControlRequest(
   method: string,

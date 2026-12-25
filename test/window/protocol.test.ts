@@ -186,6 +186,9 @@ const VALID: Record<string, PageMessage> = {
   theme: { t: 'theme', theme: { fg: '#24292f', bg: '#fbfbf9' } },
   // Issue #199: a shell under the session terminal `term`, with its first size.
   'act shell': { t: 'act', id: 18, kind: 'shell', term: TERM, cols: 120, rows: 13 },
+  // S2 7.11: a watch of a session in another terminal's tmux pane, and its end.
+  'act watch': { t: 'act', id: 24, kind: 'watch', sessionId: S1 },
+  'act unwatch': { t: 'act', id: 25, kind: 'unwatch', term: TERM },
   // The status buttons: their last answers, and one action of the first.
   'act buttons': { t: 'act', id: 22, kind: 'buttons' },
   'act button-action': { t: 'act', id: 23, kind: 'button-action', index: 0, action: 'retunnel' },
@@ -447,7 +450,7 @@ describe('parsePageMessage: what is refused', () => {
 
   test("every act's id is a whole number from 0 (stage A's, stage D's and F18's kinds alike)", () => {
     const acts = Object.entries(VALID).filter(([, message]) => message.t === 'act');
-    assert.equal(acts.length, 25); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell, the status buttons' two
+    assert.equal(acts.length, 27); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell, the status buttons' two, S2 7.11's watch and unwatch
     for (const [name, message] of acts) {
       for (const id of [-1, 1.5, 2 ** 53]) {
         refused(page({ ...message, id }));
@@ -550,6 +553,8 @@ describe('parseControlRequest', () => {
     ['GET', '/status', '', { route: 'status' }],
     ['POST', '/shutdown', '', { route: 'shutdown' }],
     ['POST', '/shutdown', '{}', { route: 'shutdown' }],
+    ['POST', '/end-watches', '', { route: 'end-watches' }],
+    ['POST', '/end-watches', '{}', { route: 'end-watches' }],
     ['POST', '/token', '{"seconds":30}', { route: 'token', seconds: 30 }],
     ['POST', '/token', '{"seconds":600}', { route: 'token', seconds: 600 }],
     ['GET', `/token/${HEX32}`, '', { route: 'token-state', id: HEX32 }],
@@ -574,6 +579,7 @@ describe('parseControlRequest', () => {
     ['GET', '/token/drop', ''],
     ['POST', '/ping', ''],
     ['GET', '/shutdown', ''],
+    ['GET', '/end-watches', ''],
     ['GET', '/token', ''],
     ['DELETE', `/token/${HEX32}`, ''],
     ['get', '/ping', ''],
@@ -605,6 +611,8 @@ describe('parseControlRequest', () => {
     ['GET', `/token/${HEX32}`, '{}'],
     ['POST', '/shutdown', '{"now":true}'],
     ['POST', '/shutdown', 'null'],
+    ['POST', '/end-watches', '{"now":true}'],
+    ['POST', '/end-watches', 'null'],
     ['POST', '/shutdown', `{"${MARKER}`],
   ];
   for (const [method, path, body] of badBody) {

@@ -12,8 +12,9 @@ import type { TestContext } from 'node:test';
 
 import type { Page } from 'playwright';
 
+import { encodeOutputFrame } from '../src/window/protocol.ts';
 import { prepareResumeById } from '../src/sessions/resume-by-id.ts';
-import { sleep } from '../test/helpers/keeper.ts';
+import { sleep, until } from '../test/helpers/keeper.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { readRecords } from '../test/helpers/standin.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
@@ -38,6 +39,7 @@ import {
   zone,
 } from './helpers/shell.ts';
 import type { Launched, StandinConnection } from './helpers/shell.ts';
+import { untilScreen } from './helpers/terminal.ts';
 
 /** 2026-11-12T09:00:00Z, the stand-in's `nowNs`. */
 const NOW_NS = 1794474000000000000n;
@@ -695,7 +697,7 @@ test('the right side', async (t) => {
   );
 
   await t.test(
-    'a session running in another terminal shows its pid, its terminal device, its directory and that it cannot be shown here',
+    'a session running in another terminal shows its pid, its terminal device, its directory, that skydeck never types into it, and Watch',
     async (t) => {
       const s = await scripted(t, chromium);
       s.serve(
@@ -715,8 +717,211 @@ test('the right side', async (t) => {
       assert.match(text, /pid 4321/);
       assert.match(text, /\/dev\/pts\/7/);
       assert.match(text, /\/home\/u\/far/);
-      assert.match(text, /cannot be shown here/);
-      assert.equal(await s.page.locator('#cards .card button').count(), 0, 'nothing to press');
+      assert.match(text, /never types into it/);
+      assert.deepEqual(await texts(s.page, '.card button'), ['Watch (read-only)']);
+    },
+  );
+
+  await t.test(
+    'S2 7.11: Watch asks for a watch; a listed one shows its terminal under a bar, Stop ends it, and without it the card is back; no Watch without a terminal device',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const W = 'abcdefabcdef';
+      const serve = (tty: string | null, watched: boolean): void => {
+        s.serve(
+          listWith([[{ id: S1, terminal: null, slot: null }], []], {
+            rows: {
+              [S1]: { state: 'running', dir: '/u', elsewhere: { pid: 4321, tty, dir: '/u' } },
+            },
+            list: watched
+              ? {
+                  watches: [
+                    {
+                      id: W,
+                      sessionId: S1,
+                      target: 'work:0.0',
+                      state: 'running',
+                      cols: 80,
+                      rows: 24,
+                      ownsSize: false,
+                    },
+                  ],
+                }
+              : {},
+          }),
+        );
+      };
+      const acts = (): Row[] => s.sent.filter((message) => message['t'] === 'act');
+      serve('/dev/pts/7', false);
+      await clickRow(s.page, S1);
+      await s.page.click('#cards .card button:has-text("Watch (read-only)")');
+      await until(() => acts().length > 0, 'the watch act');
+      assert.deepEqual(
+        acts().map(({ kind, sessionId }) => ({ kind, sessionId })),
+        [{ kind: 'watch', sessionId: S1 }],
+      );
+      serve('/dev/pts/7', true);
+      await showsText(s.page, '#cards .card', /Watching work:0\.0, read-only/);
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane'), 'watch');
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane-term'), W);
+      assert.ok(await s.page.locator('#terminal').isVisible(), 'the terminal is shown');
+      await s.page.click('#cards .card button:has-text("Stop")');
+      await until(() => acts().length > 1, 'the unwatch act');
+      assert.deepEqual(acts().at(-1), {
+        t: 'act',
+        id: acts().at(-1)?.['id'],
+        kind: 'unwatch',
+        term: W,
+      });
+      serve('/dev/pts/7', false);
+      await showsText(s.page, '#cards .card', /Running in another terminal/);
+      assert.equal(await s.page.getAttribute('#right-zone', 'data-pane'), 'elsewhere');
+      for (const tty of [null, '/dev/null']) {
+        serve('/dev/pts/7', false);
+        await s.page.waitForFunction(
+          () => document.querySelector('#cards .card button')?.hasAttribute('hidden') === false,
+        );
+        serve(tty, false);
+        await s.page.waitForFunction(
+          () => document.querySelector('#cards .card button')?.hasAttribute('hidden') === true,
+        );
+      }
+    },
+  );
+
+  const WATCH = 'abcdefabcdef';
+  /** S1 running in another terminal, with a watch of it when `watch` is given. */
+  const elsewhereList = (watch: Row | null): Row =>
+    listWith([[{ id: S1, terminal: null, slot: null }], []], {
+      rows: {
+        [S1]: {
+          title: 'the watched one',
+          state: 'running',
+          dir: '/u',
+          elsewhere: { pid: 4321, tty: '/dev/pts/7', dir: '/u' },
+        },
+      },
+      list:
+        watch === null
+          ? {}
+          : {
+              watches: [
+                {
+                  id: WATCH,
+                  sessionId: S1,
+                  target: 'work:0.0',
+                  state: 'running',
+                  cols: 80,
+                  rows: 24,
+                  ownsSize: true,
+                  ...watch,
+                },
+              ],
+            },
+    });
+
+  await t.test(
+    'S2 7.11: Watch and Stop by keyboard, each with its name; a refusal of either is shown on its card',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      s.answer.act = (message) => ({
+        ok: false,
+        lines: [],
+        error: `no ${String(message['kind'])} for you`,
+        sessionId: null,
+      });
+      const pressed = async (name: string): Promise<void> => {
+        const button = s.page.getByRole('button', { name, exact: true });
+        await button.waitFor();
+        await s.page.locator('#right-zone').focus();
+        for (let n = 0; n < 30; n++) {
+          if (await button.evaluate((element) => element === document.activeElement)) break;
+          await s.page.keyboard.press('Tab');
+        }
+        assert.ok(
+          await button.evaluate((element) => element === document.activeElement),
+          `${name} is reached by Tab`,
+        );
+        await s.page.keyboard.press('Enter');
+      };
+      s.serve(elsewhereList(null));
+      await clickRow(s.page, S1);
+      await pressed('Watch (read-only)');
+      await showsText(s.page, '#cards .card-lines', /no watch for you/);
+      s.serve(elsewhereList({}));
+      await showsText(s.page, '#cards .card', /Watching work:0\.0, read-only/);
+      await pressed('Stop');
+      await showsText(s.page, '#cards .card-lines', /no unwatch for you/);
+      assert.deepEqual(
+        s.sent.filter((message) => message['t'] === 'act').map((message) => message['kind']),
+        ['watch', 'unwatch'],
+      );
+    },
+  );
+
+  await t.test(
+    "S2 7.11: a watch's stream is attached and shown under the session's header; after a lost connection it is attached again and goes on; no hint to type over it, whoever owns its size",
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const attaches = (): Row[] =>
+        s.sent.filter((message) => message['t'] === 'attach' && message['term'] === WATCH);
+      const snap = (ch: number, data: string): void =>
+        s.conn().send({ t: 'snap', term: WATCH, ch, cols: 80, rows: 24, data });
+      const output = (ch: number, text: string): void =>
+        s.conn().ws.send(encodeOutputFrame(ch, new TextEncoder().encode(text)));
+      s.serve(elsewhereList({}));
+      await clickRow(s.page, S1);
+      await showsText(s.page, '#cards .card-header', /the watched one/);
+      await until(() => attaches().length === 1, 'the attach', PAGE_WAIT_MS);
+      snap(1, 'from-the-snap ');
+      output(1, 'first-output');
+      await untilScreen(s.page, /from-the-snap first-output/);
+
+      // Another window owns its size: nothing on it says to type.
+      s.serve(elsewhereList({ ownsSize: false }));
+      s.conn().send({ t: 'size', term: WATCH, cols: 70, rows: 20, owner: false });
+      output(1, ' smaller');
+      await untilScreen(s.page, /smaller/);
+      assert.equal(await shownText(s.page, '#terminal .tv-term:not([hidden]) .tv-hint'), '');
+
+      s.conn().ws.terminate();
+      await until(() => attaches().length === 2, 'attached again', PAGE_WAIT_MS);
+      snap(1, 'the-new-snap ');
+      output(1, 'goes-on');
+      await untilScreen(s.page, /the-new-snap goes-on/);
+    },
+  );
+
+  await t.test(
+    'S2 7.11: after a lost connection the shown watch is attached first, and the terminal opened before it once its snap came',
+    async (t) => {
+      const s = await scripted(t, chromium);
+      const attaches = (): unknown[] =>
+        s.sent.filter((message) => message['t'] === 'attach').map((message) => message['term']);
+      const snap = (term: string, ch: number, data: string): void =>
+        s.conn().send({ t: 'snap', term, ch, cols: 80, rows: 24, data });
+      const watched = elsewhereList({}) as { sections: { rows: Row[] }[] } & Row;
+      const withTerminal = scriptedList(
+        [{ id: S2, terminal: TERM_A, slot: 1 }],
+        [{ id: TERM_A, slot: 1, sessionId: S2 }],
+      ) as { sections: { rows: Row[] }[]; terminals: Row[] } & Row;
+      withTerminal.sections[0]?.rows.push(...(watched.sections[0]?.rows ?? []));
+      s.serve({ ...withTerminal, watches: watched['watches'] });
+      await clickRow(s.page, S2);
+      await until(() => attaches().length === 1, 'the terminal attached', PAGE_WAIT_MS);
+      snap(TERM_A, 1, 'the-terminal');
+      await untilScreen(s.page, /the-terminal/);
+      await clickRow(s.page, S1);
+      await until(() => attaches().length === 2, 'the watch attached', PAGE_WAIT_MS);
+      snap(WATCH, 2, 'the-watch');
+      await untilScreen(s.page, /the-watch/);
+
+      s.conn().ws.terminate();
+      await until(() => attaches().length === 3, 'one attached again', PAGE_WAIT_MS);
+      assert.deepEqual(attaches(), [TERM_A, WATCH, WATCH]);
+      snap(WATCH, 1, 'the-watch-again');
+      await until(() => attaches().length === 4, 'the other after it', PAGE_WAIT_MS);
+      assert.equal(attaches().at(-1), TERM_A);
     },
   );
 
@@ -756,10 +961,10 @@ test('the right side', async (t) => {
         title: ['Running in another terminal'],
         facts: ['Processpid 4321 · /dev/pts/7', 'Directory/home/u/far'],
         why: [
-          'It cannot be shown here: its terminal belongs to another program, and skydeck never takes it over. Once it has ended it can be resumed in the window.',
+          'Its terminal belongs to another program, and skydeck never types into it. When it runs in tmux, Watch shows it here, read-only. Once it has ended it can be resumed in the window.',
         ],
         code: [],
-        buttons: 0,
+        buttons: 1,
       };
       serve(true);
       await clickRow(s.page, S1);
@@ -1799,7 +2004,7 @@ async function realServerCases(
         0,
         'no stale button on the card',
       );
-      assert.match(await shownText(l.page, '#cards .card'), /cannot be shown here/);
+      assert.match(await shownText(l.page, '#cards .card'), /never types into it/);
 
       await clickRow(l.page, S1);
       await l.page.locator('#cards button', { hasText: 'Resume here' }).click();

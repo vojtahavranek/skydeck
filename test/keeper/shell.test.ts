@@ -1,8 +1,8 @@
-// The keeper's second kind of terminal, a session's shell (keeper version 4, S2 7.10, 7.1): the
+// The keeper's second kind of terminal, a session's shell (S2 7.10, 7.1; keeper version 4 on): the
 // shell meta and its hello, the sixth field of its pid line, the spec's `file` run with the spec's
 // argv, the hang-up, and what is refused. A session spec is unchanged but for an optional `shell`
-// in its meta. And A13 (S2 7.7), the build before meeting this keeper: a version 4 session
-// keeper's hello read by the frames codec of that build, kept as a fixture. Real python3 in a
+// in its meta. And A13 (S2 7.7), the build before meeting this keeper: its session
+// terminal's hello read by the frames codec of that build, kept as a fixture. Real python3 in a
 // sandbox (realTestPlatform); the program is the stand-in shell or the test's Node.js.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -34,16 +34,16 @@ async function gone(k: Keeper<KeeperSpec | ShellSpec>): Promise<void> {
   assert.equal(existsSync(k.pidFile), false, 'its pid line is removed');
 }
 
-describe("keeper version 4: a session's shell", { concurrency: true }, () => {
+describe("the keeper: a session's shell", { concurrency: true }, () => {
   test("a shell spec's hello says keeper 4, lock null and exactly the shell meta's five fields; its pid line ends with shell", async (t) => {
     const box = keeperSandbox(t);
     const k = await box.start({ shell: { meta: { ...box.shellSpec().meta, of: OF } } });
 
-    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 4 0 shell\n'), true);
-    assert.deepEqual(k.pidLine()?.keeper, { version: '4', started: false, shell: true });
+    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 5 0 shell\n'), true);
+    assert.deepEqual(k.pidLine()?.keeper, { version: '5', started: false, shell: true });
 
     const { client, hello } = await k.claim();
-    assert.equal(hello.keeper, '4');
+    assert.equal(hello.keeper, '5');
     assert.equal(hello.protocol, 1);
     assert.equal(hello.lock, null);
     assert.deepEqual(hello.meta, k.spec.meta);
@@ -59,7 +59,7 @@ describe("keeper version 4: a session's shell", { concurrency: true }, () => {
     const { pid, procStart } = started(await client.next('T'));
     await client.waitForOutput(SHELL_PROMPT, 15_000);
     await until(() => k.pidLine()?.keeper?.started === true, 'the pid line says started');
-    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 4 1 shell\n'), true);
+    assert.equal(readFileSync(k.pidFile, 'utf8').endsWith(' 5 1 shell\n'), true);
 
     client.send('I', 'exit 0\r');
     const x = exit(await client.next('X', 10_000));
@@ -125,7 +125,7 @@ describe("keeper version 4: a session's shell", { concurrency: true }, () => {
   });
 });
 
-describe('keeper version 4: a session terminal', { concurrency: true }, () => {
+describe('the keeper: a session terminal', { concurrency: true }, () => {
   test("a session spec is unchanged: seven meta fields, a five-field pid line, and its meta's shell echoed when it has one", async (t) => {
     const box = keeperSandbox(t);
     const plain = await box.start();
@@ -139,18 +139,18 @@ describe('keeper version 4: a session terminal', { concurrency: true }, () => {
       'sessionId',
       'slot',
     ]);
-    assert.equal(first.keeper, '4');
-    assert.match(readFileSync(plain.pidFile, 'utf8'), /^\d+ \d+ \S+ 4 0\n$/);
+    assert.equal(first.keeper, '5');
+    assert.match(readFileSync(plain.pidFile, 'utf8'), /^\d+ \d+ \S+ 5 0\n$/);
 
     const withShell = await box.start({ spec: { meta: { ...box.spec().meta, shell: OF } } });
     const { hello } = await withShell.claim();
     assert.equal(hello.meta.shell, OF);
     assert.deepEqual(hello.meta, withShell.spec.meta);
-    assert.match(readFileSync(withShell.pidFile, 'utf8'), /^\d+ \d+ \S+ 4 0\n$/);
+    assert.match(readFileSync(withShell.pidFile, 'utf8'), /^\d+ \d+ \S+ 5 0\n$/);
   });
 });
 
-describe('keeper version 4: what is refused (bad-spec, exit 2)', { concurrency: true }, () => {
+describe('the keeper: what is refused (bad-spec, exit 2)', { concurrency: true }, () => {
   /** Starts a keeper on `spec` as written, and checks that it ends as a bad spec. */
   async function refused(
     box: ReturnType<typeof keeperSandbox>,
@@ -211,10 +211,10 @@ describe('keeper version 4: what is refused (bad-spec, exit 2)', { concurrency: 
 });
 
 describe(
-  'A13: the build before (its frames codec, kept as a fixture) and a version 4 keeper',
+  'A13: the build before (its frames codec, kept as a fixture) and this keeper',
   { concurrency: true },
   () => {
-    test("a version 4 session keeper's hello, its meta carrying shell, reads in the codec of the build before, which can end it", async (t) => {
+    test("this session keeper's hello, its meta carrying shell, reads in the codec of the build before, which can end it", async (t) => {
       const box = keeperSandbox(t);
       const k = await box.start({ spec: { meta: { ...box.spec().meta, shell: OF } } });
       const { client } = await k.claim();
@@ -225,7 +225,7 @@ describe(
       assert.ok(parsed.ok, parsed.ok ? '' : parsed.kind);
       const { shell: _shell, ...seven } = k.spec.meta;
       assert.deepEqual(parsed.value.meta, seven, 'the seven fields as the spec has them');
-      assert.equal(parsed.value.keeper, '4');
+      assert.equal(parsed.value.keeper, '5');
       assert.equal(
         parsed.value.protocol,
         before.KEEPER_PROTOCOL,

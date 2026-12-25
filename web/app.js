@@ -74,7 +74,7 @@
 // Order at load (S2 8.2.2): the launch token leaves the address first, before anything can open a
 // connection; then the stored key is read; then the connection opens.
 
-/** @import { ClosedBlock, EnvHintPayload, ExitMessage, ListMessage, ResultMessage, RowPayload, SearchChip, SectionPayload, ServerMessage, ShellPayload, SwitchItem, TerminalPayload, WelcomeMessage } from '../src/window/protocol.ts' */
+/** @import { ClosedBlock, EnvHintPayload, ExitMessage, ListMessage, ResultMessage, RowPayload, SearchChip, SectionPayload, ServerMessage, ShellPayload, SwitchItem, TerminalPayload, WatchPayload, WelcomeMessage } from '../src/window/protocol.ts' */
 /** @import { EditWhat, ListAction, WindowChord, Zone } from './keys.js' */
 /** @import { Change } from './connection.js' */
 /** @import { Pane } from './pane.js' */
@@ -2368,7 +2368,7 @@ function nextReattach() {
   const queue = state.reattach;
   while (queue !== null && queue.length > 0) {
     const id = /** @type {string} */ (queue.shift());
-    const term = state.list?.terminals.find((candidate) => candidate.id === id);
+    const term = attachable(state.list).find((candidate) => candidate.id === id);
     // Skipped: one the new list lacks, and one the view detached meanwhile.
     if (term === undefined || !terminalView.attached().includes(id)) {
       continue;
@@ -2378,6 +2378,15 @@ function nextReattach() {
     return;
   }
   state.reattach = null;
+}
+
+/**
+ * What the terminal view attaches: the list's terminals and its watches (S2 7.11).
+ * @param {ListMessage | null} list
+ * @returns {(TerminalPayload | WatchPayload)[]}
+ */
+function attachable(list) {
+  return [...(list?.terminals ?? []), ...(list?.watches ?? [])];
 }
 
 /** The terminal the pane shows, if any. @returns {TerminalPayload | null} */
@@ -2418,7 +2427,7 @@ function welcomed(welcome, change, lostSince) {
     dom.shellBar.hidden = true;
     shellPanel.draw(false);
   }
-  const shown = shownTerminal()?.id;
+  const shown = state.pane.kind === 'watch' ? state.pane.watch.id : shownTerminal()?.id;
   state.reattach =
     change === 'wsl-restarted'
       ? []
@@ -2496,7 +2505,7 @@ function received(message) {
         nextReattach();
       } else if (
         state.waitingSnap !== null &&
-        (!message.terminals.some((term) => term.id === state.waitingSnap) ||
+        (!attachable(message).some((term) => term.id === state.waitingSnap) ||
           !terminalView.attached().includes(state.waitingSnap))
       ) {
         nextReattach();
@@ -2909,6 +2918,7 @@ function render() {
           state.list?.terminals ?? [],
           state.newOpen,
           sessionRow(state.list, state.selected), // E13: also a session the list does not show
+          state.list?.watches ?? [],
         );
   const exit = pane.kind === 'terminal' ? (state.exits.get(pane.term.id) ?? null) : null;
   // `list.selected` when it is the pane's session, for every pane (plan D 2.4, ruled on review B).
@@ -2946,8 +2956,10 @@ function render() {
     state.lowFlip = null;
   }
   dom.rightZone.dataset.pane = pane.kind;
-  dom.rightZone.dataset.paneTerm = pane.kind === 'terminal' ? pane.term.id : '';
-  terminalView.show(pane.kind === 'terminal' ? pane.term : null);
+  const shownTerm =
+    pane.kind === 'terminal' ? pane.term : pane.kind === 'watch' ? pane.watch : null;
+  dom.rightZone.dataset.paneTerm = shownTerm?.id ?? '';
+  terminalView.show(pane.kind === 'watch' ? { ...pane.watch, readOnly: true } : shownTerm);
   cards.hide();
   switch (pane.kind) {
     case 'terminal':
@@ -2961,6 +2973,11 @@ function render() {
     case 'elsewhere':
       cards.header(pane.row, selected, null, listNow);
       cards.elsewhere(pane.row);
+      carry.render(pane.row, selected?.carryOver ?? null);
+      break;
+    case 'watch':
+      cards.header(pane.row, selected, null, listNow);
+      cards.watchBar(pane.watch);
       carry.render(pane.row, selected?.carryOver ?? null);
       break;
     case 'resume':

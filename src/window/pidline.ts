@@ -3,9 +3,9 @@
  * `terms/<id>.pid`. The line, exactly, with one '\n' at the end:
  *   server.pid, keepalive.pid:  "4242 51234567 6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
  *   terms/<id>.pid (a keeper): "4242 51234567 6c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f 1 0"
- *   terms/<id>.pid (a shell's keeper, version 4 on): "4242 51234567 6c1d2e3f-… 4 0 shell"
+ *   terms/<id>.pid (a shell's keeper, version 4 on, or a watch's, 5 on): "4242 51234567 6c1d2e3f-… 4 0 shell"
  * — pid, process start (field 22), boot id, and for a keeper its KEEPER_VERSION and started 0|1,
- * and for the keeper of a session's shell (S2 7.10) the word `shell`, separated by one space. A
+ * and for the keeper of a session's shell or a watch (S2 7.10, 7.11) the word `shell`, separated by one space. A
  * skydeck before shells reads three or five fields only, so to it a shell's keeper holds no line. The keep-alive script (sh) and the keeper (python) write and read the
  * same form. A reader judges a line by design 5.5's liveness rule, never by the pid alone.
  */
@@ -17,7 +17,7 @@ export interface PidLine {
   pid: number;
   procStart: number;
   bootId: string;
-  /** `shell`: the line is a session's shell's keeper (its sixth field, S2 7.10). */
+  /** `shell`: the line is a session's shell's or a watch's keeper (its sixth field, S2 7.10). */
   keeper?: { version: string; started: boolean; shell?: true };
 }
 

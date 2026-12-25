@@ -70,6 +70,8 @@ const DEFAULT_TIMES: Required<LifecycleTimes> = {
 const POLL_MS = 100;
 /** The longest a single ping of startServe's wait waits, whatever `pingMs` says: then it looks again. */
 const START_PING_MS = 1000;
+/** How long a stop waits for the answer to `POST /end-watches` before it goes on without one. */
+const END_WATCHES_MS = 1000;
 
 /**
  * Settled (server-findable, review 2): the server this command started, or the one it waited for,
@@ -623,6 +625,10 @@ function refusalReason(platform: Platform, dir: string): string | null {
  * answering (findServer's 'hung'); when server.json still names that pid, it is not pinged again
  * and gets SIGTERM at once (S2 5.1), so that a command's stop does not wait the ping twice.
  * Without it, or for another pid, the server is pinged as above.
+ * `options.endWatches` (S2 7.11; `--stop` and uninstall, which start no server after it): a server
+ * that answered the ping is sent `POST /end-watches` right before `POST /shutdown`, and `keepers`
+ * is without the watches it ended. Whatever goes wrong with it — a 404 of an older server, no
+ * answer within END_WATCHES_MS — is passed over: the stop goes on as without it.
  * A server that is starting (ruled, server-findable): while server.json names no live process, a
  * live holder of the window_server lock is waited for within `pingMs` to record itself — then it
  * is pinged in what is left of `pingMs` and stopped as above; one that has not recorded itself by
@@ -633,22 +639,23 @@ function refusalReason(platform: Platform, dir: string): string | null {
 export async function stopServer(
   deck: Deck,
   times: LifecycleTimes = {},
-  options: { hungPid?: number } = {},
+  options: { hungPid?: number; endWatches?: boolean } = {},
 ): Promise<{ stopped: boolean; keepers: number }> {
   const { platform } = deck;
   const { pingMs, stopMs, killMs } = timesOf(times);
   const deadline = deadlineIn(platform, pingMs);
-  let target: { found: Found; answered: boolean } | 'none' | 'gone';
+  let target: Awaited<ReturnType<typeof stopTarget>>;
   let keepers: number;
   try {
     keepers = keeperLines(platform, serverFiles(deck)).filter((k) => k.state !== 'dead').length;
-    target = await stopTarget(deck, pingMs, deadline, options.hungPid);
+    target = await stopTarget(deck, pingMs, deadline, options);
   } finally {
     deadline.cancel();
   }
   if (target === 'none') return { stopped: false, keepers };
   if (target === 'gone') return { stopped: true, keepers };
   const { found, answered } = target;
+  keepers = Math.max(0, keepers - target.watchesEnded);
   const { line } = found;
   if (answered && (await gone(platform, line, stopMs))) return { stopped: true, keepers };
   const files = found.kind === 'recorded' ? found.files : serverFiles(deck);
@@ -669,30 +676,36 @@ export async function stopServer(
 /**
  * stopServer's first step: the server to stop and whether it was asked to (`answered`: it answered
  * the ping and got POST /shutdown); 'none' when no live server is found; 'gone' when the one found
- * ended while it was pinged.
+ * ended while it was pinged. `watchesEnded`: what `POST /end-watches` ended, when it was asked for.
  */
 async function stopTarget(
   deck: Deck,
   pingMs: number,
   deadline: Deadline,
-  hungPid: number | undefined,
-): Promise<{ found: Found; answered: boolean } | 'none' | 'gone'> {
+  { hungPid, endWatches }: { hungPid?: number; endWatches?: boolean },
+): Promise<{ found: Found; answered: boolean; watchesEnded: number } | 'none' | 'gone'> {
   const found = await serverWithin(deck, deadline, (line) => line.pid === hungPid);
   if (found === null) return 'none';
-  if (found.kind === 'starting' || found.line.pid === hungPid) return { found, answered: false };
+  if (found.kind === 'starting' || found.line.pid === hungPid) {
+    return { found, answered: false, watchesEnded: 0 };
+  }
   // Ruled (server-findable, third ruling): a refused or failed ping is tried again within pingMs,
   // as findServer's is — a server listens a moment after it records itself, and one in its orderly
   // stop no longer accepts; only one that times out, or none answered in time, is no answer.
   const ping = await pingWithin(deck, found.files, found.line, pingMs, deadline);
   if (ping === 'dead') return 'gone';
   const answered = typeof ping === 'object';
+  let watchesEnded = 0;
   if (answered) {
     const client = controlClient(deck.platform.net, found.files.serverSock);
+    if (endWatches === true) {
+      watchesEnded = await client.endWatches(END_WATCHES_MS).catch(() => 0);
+    }
     await client.shutdown().catch((error: unknown) => {
       if (!(error instanceof SkydeckError)) throw error;
     });
   }
-  return { found, answered };
+  return { found, answered, watchesEnded };
 }
 
 /** The keepers' .pid lines (listKeeperLines); a terms/ that cannot be listed is a SkydeckError. */

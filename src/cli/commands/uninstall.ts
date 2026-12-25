@@ -187,10 +187,10 @@ async function withStoreAt<T>(
 /**
  * S2 16.2: the server stopped as `skydeck window --stop` stops it. `keepers` is what keeps running
  * in the window: the keepers whose `.pid` line is alive or cannot be judged, read before the stop
- * (stopServer). A server that cannot be stopped is the command's error: nothing is undone.
+ * (stopServer), without the watches the stop ended (S2 7.11). A server that cannot be stopped is the command's error: nothing is undone.
  */
 async function stopTheServer(ctx: Context, deck: Deck): Promise<void> {
-  const { stopped, keepers } = await stopServer(deck);
+  const { stopped, keepers } = await stopServer(deck, {}, { endWatches: true });
   if (stopped) {
     const terminals =
       keepers === 1

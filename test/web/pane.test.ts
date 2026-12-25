@@ -113,6 +113,30 @@ test('a session running in another terminal shows the elsewhere card; one not ru
   });
 });
 
+test("S2 7.11: a session running in another terminal with a watch shows the watch; another session's watch changes nothing", () => {
+  const elsewhere = row(S1, { elsewhere: { pid: 42, tty: '/dev/pts/3', dir: null } });
+  const watch = {
+    id: 'abcdefabcdef',
+    sessionId: S1,
+    target: 'dev:0.0',
+    state: 'running',
+    cols: 80,
+    rows: 24,
+    ownsSize: false,
+  };
+  assert.deepEqual(paneFor(S1, [elsewhere], [], false, null, [watch]), {
+    kind: 'watch',
+    row: elsewhere,
+    watch,
+  });
+  assert.equal(
+    paneFor(S1, [elsewhere], [], false, null, [{ ...watch, sessionId: S2 }]).kind,
+    'elsewhere',
+  );
+  // The session ended, its watch not yet: the resume card.
+  assert.equal(paneFor(S1, [row(S1)], [], false, null, [watch]).kind, 'resume');
+});
+
 test('the new form wins over the selection; no selection or a session not listed shows nothing', () => {
   assert.deepEqual(paneFor(S1, [row(S1)], [], true), { kind: 'new' });
   assert.deepEqual(paneFor(null, [row(S1)], [], false), { kind: 'none' });

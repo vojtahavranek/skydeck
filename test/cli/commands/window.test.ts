@@ -1479,6 +1479,45 @@ describe('skydeck window --restart, --stop, --new-secret (S2 5.1, 5.5)', () => {
     assert.equal(h.started.filter(isServe).length, 1, 'no server started');
   });
 
+  test('S2 7.11: --stop sends POST /end-watches right before POST /shutdown; --restart and --new-secret never', async (t) => {
+    const h = windowHarness(t);
+    const env = { FAKE_EDGE_PAGE: 'once' };
+    assert.equal((await h.run([], { env })).code, 0);
+    for (const args of [['--restart'], ['--new-secret']]) {
+      const r = await h.run(args, { env });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(h.asked('POST', '/end-watches').length, 0, args[0]);
+    }
+    assert.equal(h.asked('POST', '/shutdown').length, 2, 'both stopped a server');
+
+    const r = await h.run(['--stop']);
+
+    assert.equal(r.code, 0, r.stderr);
+    const posts = r.requests.filter((q) => q.method === 'POST');
+    assert.deepEqual(
+      posts.map((q) => q.path),
+      ['/end-watches', '/shutdown'],
+    );
+    assert.deepEqual(posts[0]?.answer, { status: 200, body: { ok: true, ended: 0 } });
+  });
+
+  test('S2 7.11: --stop of a server that never answers POST /end-watches, and of one that does not know it: stopped all the same, no signal', async (t) => {
+    const servers: Record<string, string>[] = [{ FAKE_SERVE_END_WATCHES: 'silent' }, {}];
+    for (const env of servers) {
+      const h = windowHarness(t);
+      const exited = once(await h.fakeServe(env), 'exit');
+
+      const r = await h.run(['--stop']);
+
+      assert.equal(r.code, 0, r.stderr);
+      assert.match(r.stdout, /^stopped skydeck's window server; /);
+      assert.equal(r.stderr, '');
+      await exited;
+      assert.equal(h.asked('POST', '/shutdown').length, 1);
+      assert.deepEqual(h.signals, []);
+    }
+  });
+
   test('--stop with no server: says so, exit 0, starts nothing', async (t) => {
     const h = windowHarness(t);
 

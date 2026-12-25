@@ -18,7 +18,7 @@ import { KeeperStartError } from './terminals.ts';
 import type { Registry } from './terminals.ts';
 
 /** S2 7.1: a shell's keeper must start its program before this (as a new session's must). */
-const START_BY_NS = 55_000_000_000n;
+export const START_BY_NS = 55_000_000_000n;
 /** How long the open waits for the shell's program to start (its T). */
 const START_WAIT_MS = 5000;
 /**
@@ -121,7 +121,7 @@ export interface Shells {
 
 const failureKind = (error: unknown): string => (error as Error)?.name ?? 'error';
 
-function sizeOf(size: { cols: number; rows: number }): { cols: number; rows: number } {
+export function sizeOf(size: { cols: number; rows: number }): { cols: number; rows: number } {
   const fits = (n: number): boolean => Number.isInteger(n) && n >= 1 && n <= MAX_SIZE;
   return fits(size.cols) && fits(size.rows) ? { cols: size.cols, rows: size.rows } : FALLBACK;
 }
@@ -139,55 +139,61 @@ function exitText(exit: KeeperExit): string {
   return exit.signal !== null ? `signal ${exit.signal}` : `status ${exit.code ?? 0}`;
 }
 
+/**
+ * After G: the program's start, then a short wait for an end at once; shared by a shell's and a
+ * watch's open (S2 7.10, 7.11). `find` gives the terminal while it is listed, `texts` the words.
+ */
+export function waitForStart(
+  deps: { clock: Platform['clock']; endedAtOnceMs: number; onChange: Registry['onChange'] },
+  find: () => { program: unknown } | undefined,
+  ended: Promise<KeeperExit>,
+  texts: { what: string; didNotStart: string; notWithin: string },
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { clock } = deps;
+  return new Promise((resolve) => {
+    let done = false;
+    const cleanups: (() => void)[] = [];
+    const finish = (answer: { ok: true } | { ok: false; error: string }): void => {
+      if (done) return;
+      done = true;
+      for (const cleanup of cleanups) cleanup();
+      resolve(answer);
+    };
+    void ended.then((exit) => {
+      finish({
+        ok: false,
+        error:
+          exit.notStarted === null
+            ? `the ${texts.what} ended at once (${exitText(exit)})`
+            : texts.didNotStart,
+      });
+    });
+    let started = false;
+    const check = (): void => {
+      if (done || started) return;
+      const one = find();
+      if (one === undefined) {
+        // Gone before its T: the exit (told to `ended`) says how, at once.
+        clock.after(0, () => finish({ ok: false, error: texts.didNotStart }));
+        return;
+      }
+      if (one.program === null) return;
+      started = true;
+      cleanups.push(clock.after(deps.endedAtOnceMs, () => finish({ ok: true })));
+    };
+    cleanups.push(deps.onChange(check));
+    cleanups.push(
+      clock.after(START_WAIT_MS, () => {
+        if (!started) finish({ ok: false, error: texts.notWithin });
+      }),
+    );
+    check();
+  });
+}
+
 export function createShells(deps: ShellsDeps): Shells {
   const { registry, platform } = deps;
   const clock = platform.clock;
-
-  /** After G: the program's start, then a short wait for an end at once. */
-  function waitForShell(
-    id: string,
-    ended: Promise<KeeperExit>,
-  ): Promise<{ ok: true } | { ok: false; error: string }> {
-    return new Promise((resolve) => {
-      let done = false;
-      const cleanups: (() => void)[] = [];
-      const finish = (answer: { ok: true } | { ok: false; error: string }): void => {
-        if (done) return;
-        done = true;
-        for (const cleanup of cleanups) cleanup();
-        resolve(answer);
-      };
-      void ended.then((exit) => {
-        finish({
-          ok: false,
-          error:
-            exit.notStarted === null
-              ? `the shell ended at once (${exitText(exit)})`
-              : SHELL_OPEN_TEXTS.didNotStart,
-        });
-      });
-      let started = false;
-      const check = (): void => {
-        if (done || started) return;
-        const shell = registry.shells().find((one) => one.id === id);
-        if (shell === undefined) {
-          // Gone from the shells before its T: the exit (told to `ended`) says how, at once.
-          clock.after(0, () => finish({ ok: false, error: SHELL_OPEN_TEXTS.didNotStart }));
-          return;
-        }
-        if (shell.program === null) return;
-        started = true;
-        cleanups.push(clock.after(deps.endedAtOnceMs, () => finish({ ok: true })));
-      };
-      cleanups.push(registry.onChange(check));
-      cleanups.push(
-        clock.after(START_WAIT_MS, () => {
-          if (!started) finish({ ok: false, error: SHELL_OPEN_TEXTS.notWithin });
-        }),
-      );
-      check();
-    });
-  }
 
   return {
     async open(termId, size) {
@@ -244,7 +250,12 @@ export function createShells(deps: ShellsDeps): Shells {
       }
       deps.log(`terminal ${id}: a shell is opened under terminal ${termId}`);
       registry.start(id);
-      const answer = await waitForShell(id, ended);
+      const answer = await waitForStart(
+        { clock, endedAtOnceMs: deps.endedAtOnceMs, onChange: registry.onChange },
+        () => registry.shells().find((one) => one.id === id),
+        ended,
+        { what: 'shell', ...SHELL_OPEN_TEXTS },
+      );
       if (!answer.ok) deps.log(`terminal ${id}: the shell did not open (${answer.error})`);
       return answer;
     },

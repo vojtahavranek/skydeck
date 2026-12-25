@@ -35,9 +35,12 @@ import type {
   ShellHello,
   ShellMeta,
   ShellSpec,
+  WatchMeta,
+  WatchSpec,
 } from './frames.ts';
 import type {
   ShellInfo,
+  WatchInfo,
   SlotHold,
   StreamSink,
   TerminalHub,
@@ -199,6 +202,12 @@ export interface Registry extends TerminalHub {
    * its exit (or the loss of its keeper).
    */
   spawnShell(spec: ShellSpec, ended?: (exit: KeeperExit) => void): Promise<ShellInfo>;
+  /** S2 7.11: the watches that start, run or are reconnected to. Never in `list()` nor `shells()`. */
+  watches(): readonly WatchInfo[];
+  /** S2 7.11: spawns a watch's keeper as `spawnShell` spawns a shell's (no G sent). */
+  spawnWatch(spec: WatchSpec, ended?: (exit: KeeperExit) => void): Promise<WatchInfo>;
+  /** S2 7.11: hangs the watch up, as a shell is ended; nothing for an id that is no watch. */
+  endWatch(termId: string, why: string): void;
 }
 
 export class KeeperStartError extends Error {
@@ -389,6 +398,9 @@ interface Term {
   redrawTo: { cols: number; rows: number; due: boolean } | null;
 }
 
+/** What a terminal sends when it loses the focus. */
+const FOCUS_OUT = new TextEncoder().encode('\x1b[O');
+
 /** Issue #199: what the registry keeps of a session's shell (S2 7.10). */
 interface Shell {
   /**
@@ -409,17 +421,32 @@ interface Shell {
   notFoundLogged: boolean;
   /** The listener `spawnShell` was given, told once at the shell's exit; null once told. */
   ended: ((exit: KeeperExit) => void) | null;
+  /** S2 7.11: a watch's session and tmux target; null for a session's shell. A watch has no owner. */
+  watch: { sessionId: string; target: string } | null;
+  /** S2 7.11: the watch's tmux client, started by this server, is still to be told that it is not
+   *  focused (at its first output, once). */
+  tellUnfocused: boolean;
 }
 
-const newShell = (of: string | null, metaOf: string): Shell => ({
+const newShell = (of: string | null, metaOf: string, watch: Shell['watch'] = null): Shell => ({
   of,
   metaOf,
+  watch,
+  tellUnfocused: false,
   ending: false,
   hungUp: false,
   refused: false,
   notFoundLogged: false,
   ended: null,
 });
+
+/** A shell-like terminal's record from its meta: a shell's, a watch's (no owner), or none. */
+const shellOf = (meta: KeeperMeta | ShellMeta | WatchMeta): Shell | null =>
+  meta.kind === 'shell'
+    ? newShell(meta.of, meta.of)
+    : meta.kind === 'watch'
+      ? newShell(null, '', { sessionId: meta.sessionId, target: meta.target })
+      : null;
 
 /** Issue #166: what the registry keeps of a restart's hold (`holdSlot`). */
 interface Hold {
@@ -929,7 +956,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
    */
   function newTerm(
     id: string,
-    meta: KeeperMeta | ShellMeta,
+    meta: KeeperMeta | ShellMeta | WatchMeta,
     cols: number,
     rows: number,
     kindKnown: boolean,
@@ -937,23 +964,23 @@ export function createRegistry(deps: RegistryDeps): Registry {
     const placeNs = placed.get(id);
     placed.delete(id);
     knowOpened(BigInt(meta.openedNs)); // a spawn's stamp (a found keeper's is known at its hello)
-    const shell = meta.kind === 'shell';
+    const session = meta.kind === 'shell' || meta.kind === 'watch' ? null : meta;
     return {
-      metaSlot: shell ? null : meta.slot,
+      metaSlot: session === null ? null : session.slot,
       slotFreed: false,
       lostHold: null,
       hold: null,
-      shell: shell ? newShell(meta.of, meta.of) : null,
-      metaShell: shell ? null : (meta.shell ?? null),
+      shell: shellOf(meta),
+      metaShell: session === null ? null : (session.shell ?? null),
       kindKnown,
       info: {
         id,
-        slot: shell ? null : meta.slot,
+        slot: session === null ? null : session.slot,
         state: 'starting',
-        expectedSessionId: shell ? '' : meta.sessionId,
+        expectedSessionId: session === null ? '' : session.sessionId,
         sessionId: null,
-        kind: shell ? 'resume' : meta.kind,
-        label: shell ? null : meta.label,
+        kind: session === null ? 'resume' : session.kind,
+        label: session === null ? null : session.label,
         dir: meta.dir,
         program: null,
         openedNs: BigInt(meta.openedNs),
@@ -1139,6 +1166,12 @@ export function createRegistry(deps: RegistryDeps): Registry {
           term.keeperSeq = claim.position;
           record(term, frame);
         }
+        if (frame.type === 'D' && term.shell?.tellUnfocused === true) {
+          // tmux takes a new client for focused and tells the program so; its first output shows
+          // that it is attached and reads.
+          term.shell.tellUnfocused = false;
+          claim.link.send('I', FOCUS_OUT);
+        }
         replayed(term, claim);
         return;
       case 'T': {
@@ -1176,7 +1209,11 @@ export function createRegistry(deps: RegistryDeps): Registry {
       return;
     }
     // Issue #199: a terminal's kind never changes: a keeper that says otherwise is not its own.
-    if (term.kindKnown && (term.shell !== null) !== isShellHello(hello)) {
+    if (
+      term.kindKnown &&
+      ((term.shell !== null) !== isShellHello(hello) ||
+        (term.shell?.watch != null) !== (hello.meta.kind === 'watch'))
+    ) {
       drop(term, claim, isShellHello(hello) ? 'hello of a shell' : 'hello of a session terminal');
       return;
     }
@@ -1187,7 +1224,10 @@ export function createRegistry(deps: RegistryDeps): Registry {
     if (isShellHello(hello)) {
       // S2 7.10: no slot, no session; it belongs to the terminal it was opened under.
       // Found after a restart: its owner is resolved once, at a settle (`resolveOwner`).
-      if (term.shell === null) term.shell = newShell(null, hello.meta.of);
+      if (term.shell === null) {
+        term.shell =
+          hello.meta.kind === 'watch' ? shellOf(hello.meta) : newShell(null, hello.meta.of);
+      }
       info.dir = hello.meta.dir;
     } else {
       term.metaShell = hello.meta.shell ?? null;
@@ -1659,9 +1699,13 @@ export function createRegistry(deps: RegistryDeps): Registry {
     return true;
   }
 
-  /** Whether `term` is a shell that is not forgotten, not being ended and not over. */
+  /** Whether `term` is a session's shell (no watch) not forgotten, not being ended, not over. */
   const liveShell = (term: Term): boolean =>
-    term.shell !== null && !term.forgotten && !term.shell.ending && !isOver(term.info.state);
+    term.shell !== null &&
+    term.shell.watch === null &&
+    !term.forgotten &&
+    !term.shell.ending &&
+    !isOver(term.info.state);
 
   let settling = false;
   let unresolvedWatch: (() => void) | null = null;
@@ -1793,7 +1837,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
 
   /** The body of `spawn` and `spawnShell`: resolves to the terminal once its hello came. */
   async function spawnKeeper(
-    spec: KeeperSpec | ShellSpec,
+    spec: KeeperSpec | ShellSpec | WatchSpec,
     ended: ((exit: KeeperExit) => void) | null,
   ): Promise<Term> {
     const pathBytes = Buffer.byteLength(spec.socket);
@@ -1811,7 +1855,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
     // The registry claims terms/<id>.sock: a keeper told to listen elsewhere could never be found.
     if (spec.socket !== own) throw startError('spawn-failed', "not the terminal's socket");
     const size = clampSize(spec.cols, spec.rows) ?? { cols: 120, rows: 40 };
-    const sent: KeeperSpec | ShellSpec = { ...spec, ...size };
+    const sent: KeeperSpec | ShellSpec | WatchSpec = { ...spec, ...size };
     const term = newTerm(spec.id, spec.meta, size.cols, size.rows, true);
     if (term.shell !== null) term.shell.ended = ended;
     term.origin = 'spawned';
@@ -1914,6 +1958,15 @@ export function createRegistry(deps: RegistryDeps): Registry {
     if (!stopped && shellUnseen()) throw startError('unseen');
     const term = await spawnKeeper(spec, ended ?? null);
     return shellCopy(term, term.shell?.of ?? spec.meta.of);
+  }
+
+  async function spawnWatch(
+    spec: WatchSpec,
+    ended?: (exit: KeeperExit) => void,
+  ): Promise<WatchInfo> {
+    const term = await spawnKeeper(spec, ended ?? null);
+    if (term.shell !== null) term.shell.tellUnfocused = true; // it runs only at `start`
+    return watchCopy(term, { sessionId: spec.meta.sessionId, target: spec.meta.target });
   }
 
   /** After 'no-hello': goes on claiming the keeper's socket until its hello comes (origin 'late'). */
@@ -2128,6 +2181,17 @@ export function createRegistry(deps: RegistryDeps): Registry {
     rows: term.info.rows,
   });
 
+  /** A watch as `watches()` gives it. */
+  const watchCopy = (term: Term, watch: { sessionId: string; target: string }): WatchInfo => ({
+    id: term.info.id,
+    sessionId: watch.sessionId,
+    target: watch.target,
+    state: term.info.state as WatchInfo['state'],
+    program: term.info.program === null ? null : { ...term.info.program },
+    cols: term.info.cols,
+    rows: term.info.rows,
+  });
+
   const registry: Registry = {
     list: () => [...terms.values()].filter((term) => term.shell === null).map(copy),
     shells: () =>
@@ -2141,11 +2205,25 @@ export function createRegistry(deps: RegistryDeps): Registry {
           : [],
       ),
     spawnShell,
+    watches: () =>
+      [...terms.values()].flatMap((term) =>
+        term.shell?.watch != null && !term.shell.ending && SHELL_STATES.has(term.info.state)
+          ? [watchCopy(term, term.shell.watch)]
+          : [],
+      ),
+    spawnWatch,
+    endWatch(termId, why) {
+      const term = terms.get(termId);
+      if (term?.shell?.watch == null) return;
+      endShell(term, why);
+      changed();
+    },
     attach,
     input(termId, data) {
       const term = terms.get(termId);
       if (term === undefined) return 'unknown';
       if (isOver(term.info.state) || term.shell?.ending === true) return 'ended';
+      if (term.shell?.watch != null) return 'ok';
       const claim = usable(term);
       // S2 7.1 step 5: while the keeper does not take what waits, input is refused.
       if (claim === null || claim.link.unwritten() > INPUT_UNWRITTEN) return 'full';

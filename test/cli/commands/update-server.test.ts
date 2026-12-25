@@ -221,6 +221,7 @@ describe('skydeck update with a window server of this checkout (U5)', () => {
         'git merge',
         `launch ${h.root}/bin/skydeck window`,
       );
+      assert.ok(!h.events.includes('POST /end-watches'), 'an update keeps the watches');
       assert.equal(runningAtMerge, false, 'the server had ended before the merge');
       const [launch] = h.launches;
       assert.deepEqual(launch?.args, ['window']);

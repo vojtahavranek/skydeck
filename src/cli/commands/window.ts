@@ -131,7 +131,7 @@ async function openWindow(
   const { platform } = deck;
   const say = (line: string): void => ctx.io.stdout(`${line}\n`);
   if (options.stop) {
-    const { stopped, keepers } = await stopServer(deck, times);
+    const { stopped, keepers } = await stopServer(deck, times, { endWatches: true });
     say(
       stopped
         ? `stopped skydeck's window server; ${keepRunning(keepers)}`

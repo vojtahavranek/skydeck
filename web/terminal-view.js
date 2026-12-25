@@ -23,8 +23,9 @@
 /** @import { IBufferRange, ILink, ILinkHandler, ITheme } from '@xterm/xterm' */
 /**
  * What `show` reads of a terminal: a session terminal's `list.terminals` entry, or (issue #199) a
- * session's shell's `list.shells` entry, which the page shows in a second view.
- * @typedef {Pick<TerminalPayload, 'id' | 'state' | 'cols' | 'rows' | 'ownsSize'>} ShownPayload
+ * session's shell's `list.shells` entry, which the page shows in a second view, or a watch's
+ * `list.watches` entry (S2 7.11), which is `readOnly`: typing in it does nothing.
+ * @typedef {Pick<TerminalPayload, 'id' | 'state' | 'cols' | 'rows' | 'ownsSize'> & { readOnly?: boolean }} ShownPayload
  */
 import { Terminal } from '../vendor/xterm/xterm/lib/xterm.mjs';
 import { SearchAddon } from '../vendor/xterm/addon-search/lib/addon-search.mjs';
@@ -110,6 +111,7 @@ const URL_PATTERN = /https?:\/\/[A-Za-z0-9\-._~:/?#[\]@!$&*+,;=%()']+/g;
  * @property {boolean} replay after a snap, until the terminal's first record
  * @property {boolean} over its program is over (S2 7.8): dimmed, takes no input
  * @property {boolean} owner whether this page owns the size (S2 8.2.6)
+ * @property {boolean} readOnly a watch (S2 7.11): what is typed in it goes nowhere
  * @property {string} state
  * @property {Map<string, Notice>} notices by kind
  * @property {Set<string>} dismissed `<kind>:<text>` of the gap and newer-keeper notices the user
@@ -248,6 +250,7 @@ export function createTerminalView(root, deps) {
       replay: false,
       over: false,
       owner: true,
+      readOnly: payload.readOnly === true,
       state: payload.state,
       notices: new Map(),
       dismissed: new Set(),
@@ -884,7 +887,7 @@ export function createTerminalView(root, deps) {
     } else {
       dropNotice(t, 'reconnecting');
     }
-    t.hint.hidden = t.owner || t.over;
+    t.hint.hidden = t.owner || t.over || t.readOnly; // it says to type, which a watch cannot take
     t.box.classList.toggle('over', t.over);
   };
 

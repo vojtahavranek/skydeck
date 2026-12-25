@@ -66,6 +66,22 @@ export interface ShellInfo {
 }
 
 /**
+ * S2 7.11: a watch, a read-only tmux client on a session that runs in another terminal. As a
+ * shell, never a `TerminalInfo`; its stream is served by id, and input to it is dropped.
+ */
+export interface WatchInfo {
+  id: string;
+  /** The session it shows. */
+  sessionId: string;
+  /** The tmux pane it shows (`<session>:<window>.<pane>`). */
+  target: string;
+  state: 'starting' | 'running' | 'reconnecting';
+  program: { pid: number; procStart: number } | null;
+  cols: number;
+  rows: number;
+}
+
+/**
  * Issue #166 (S2 7.6, 7.8): a restart's hold on its terminal's number, from before the hang-up to
  * the session's next terminal. Every rule that reads which numbers are taken sees the held one as
  * taken, so between the program's exit and the next terminal's spawn nobody else gets it.
@@ -136,6 +152,8 @@ export interface TerminalHub {
    * none.
    */
   shells?(): readonly ShellInfo[];
+  /** S2 7.11: the watches, never in `list()` nor `shells()`. Optional: a hub without it has none. */
+  watches?(): readonly WatchInfo[];
   /** The colours the last focused page reported, for OSC 10 and 11 (S2 7.2). Pages calls it when
    *  a page starts focused and when a page reports focus (with the theme of its start, or of its
    *  latest `theme` message; ruled), and when the page that had focus last sends `theme`
