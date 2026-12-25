@@ -145,10 +145,13 @@ function formatAsks(row: ListRow, withDetail: boolean): string {
     : INPUT_NEEDED;
 }
 
+/** A new session that has not reported in its time (S2 7.5): it may be asking its user something. */
+const NOT_READY = 'needs you: not ready';
+
 /** Everything after the title: each part after two spaces. */
 function tailOf(row: ListRow, nowNs: Ns, columns: Columns): string {
   const parts = [
-    formatAsks(row, columns.askDetail),
+    row.starting === 'not-ready' ? NOT_READY : formatAsks(row, columns.askDetail),
     formatParked(row, nowNs),
     formatMarks(row.marks, columns.marks),
     row.chip === null
@@ -169,10 +172,13 @@ function tailOf(row: ListRow, nowNs: Ns, columns: Columns): string {
  * there is something to show. When that is longer than `width`, columns are dropped until the title
  * has 24 characters (or all of it): the note mark and what an asking session waits for, the time in
  * state, all marks but the first (shown as "+n"), the pull-request count. The state, the title,
- * "input needed", the parked mark and the short id always stay. A title that still does not fit is cut and ends with an ellipsis.
+ * "input needed", the parked mark and the short id always stay. A new session of the window that has
+ * not reported yet (`row.starting`) has the state `starting`, and `needs you: not ready` in the place
+ * of "input needed" once it is past its time. A title that still does not fit is cut and ends with an ellipsis.
  */
 export function formatRow(row: ListRow, nowNs: Ns, width: number): string {
-  const head = `${row.state.padEnd(STATE_WIDTH)} `;
+  const state = row.starting === undefined ? row.state : 'starting';
+  const head = `${state.padEnd(STATE_WIDTH)} `;
   const wanted = Math.min(row.title.length, MIN_TITLE);
   let tail = '';
   let room = 0;

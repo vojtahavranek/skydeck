@@ -1471,6 +1471,17 @@ export interface StatusAnswer {
     state: string;
     sessionId: string | null;
     pid: number | null;
+    /** What it was opened for (S2 7.5): the session id (known before that session reports), the
+     *  label and directory as given, when, and whether it is past its time without a report.
+     *  Absent: a server of an older build. */
+    opened?: {
+      sessionId: string;
+      kind: 'resume' | 'new';
+      label: string | null;
+      dir: string;
+      openedNs: NsText;
+      notReported: boolean;
+    };
   }[];
   keepAlive: KeepAlivePayload;
   python: { found: boolean; version: string | null };

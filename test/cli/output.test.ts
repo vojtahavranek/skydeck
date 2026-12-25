@@ -93,6 +93,7 @@ const SESSION_KEYS = [
   'state',
   'stateDetail',
   'asks',
+  'starting',
   'since',
   'lastActivity',
   'dir',
@@ -120,6 +121,7 @@ test('sessionJson of a row with every field set is the object of 2.10.5, keys in
     state: 'waiting',
     stateDetail: 'a permission',
     asks: null, // the row's session has no holder with a live file
+    starting: null,
     since: '2026-11-12T08:55:00.000Z',
     lastActivity: '2026-11-12T08:58:00.000Z',
     dir: '/home/dev/projects/api',

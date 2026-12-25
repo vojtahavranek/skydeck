@@ -295,6 +295,26 @@ test('formatRow: "input needed" and the short id are kept at every width; the de
   }
 });
 
+test('formatRow: a new session that has not reported is "starting"; not ready, it says so at every width', () => {
+  const row = askingRow(null, {
+    state: 'running',
+    session: ds({ id: S1, state: 'running' }),
+    starting: 'starting',
+  });
+  assert.equal(
+    formatRow(row, T0, 200),
+    'starting    Waiting for the review of the retry loop    3h  0b5f3c1e',
+  );
+  const late = listRow({ ...row, starting: 'not-ready' });
+  assert.equal(
+    formatRow(late, T0, 200),
+    'starting    Waiting for the review of the retry loop    3h  needs you: not ready  0b5f3c1e',
+  );
+  for (const width of [80, 30, 10]) {
+    assert.ok(formatRow(late, T0, width).endsWith('  needs you: not ready  0b5f3c1e'));
+  }
+});
+
 test('formatRow: an idle session has no such mark', () => {
   const row = askingRow(null, {
     session: ds({ id: S1, state: 'waiting', holders: [holderWith('idle', null)] }),

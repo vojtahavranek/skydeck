@@ -131,6 +131,9 @@ export interface ServerOptions {
   /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
    *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
   envHintEveryMs?: number;
+  /** A seam for tests: how long a session started with `new` may stay unreported before its row
+   *  needs the user (`NEW_QUIET_MS` when absent). `serve` never sets it. */
+  newQuietMs?: number;
 }
 
 export interface RunningServer {
@@ -1116,6 +1119,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       envHint,
       carryOver,
+      ...(options.newQuietMs === undefined ? {} : { newQuietMs: options.newQuietMs }),
     });
     tick = startedTick;
 
@@ -1198,6 +1202,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 state: term.state,
                 sessionId: term.sessionId,
                 pid: term.program?.pid ?? null,
+                opened: {
+                  sessionId: term.expectedSessionId,
+                  kind: term.kind,
+                  label: term.label,
+                  dir: term.dir,
+                  openedNs: String(term.openedNs),
+                  notReported: term.notReported,
+                },
               })),
               keepAlive: keepAlive.state(),
               python,

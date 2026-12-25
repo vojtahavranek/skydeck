@@ -1,5 +1,6 @@
 // `skydeck ls [--all] [--json] [--refresh]` (design 7.4, 7.5): print the session list, as text or as
-// the stable JSON. Without `--refresh` it never touches the network (design 7.3).
+// the stable JSON. Without `--refresh` it never touches the network (design 7.3). The window's server,
+// when it runs, is asked once for the new sessions that have not reported yet (design 7.2).
 import { refreshPrs } from '../../github.ts';
 import { buildList, flatRows } from '../../sessions/list.ts';
 import { loadRows } from '../../sessions/load.ts';
@@ -10,11 +11,14 @@ import { withDeck } from '../deck.ts';
 import { EXIT } from '../exit.ts';
 import { jsonText } from '../json.ts';
 import { formatList, listJson } from '../output.ts';
+import { askStarting, withStarting } from '../starting.ts';
 
 const SPEC: ArgSpec = {
   usage: `skydeck ls [--all] [--json] [--refresh]
 
 Prints the sessions skydeck knows, in groups, one row each. It never starts or stops a session.
+"input needed" is a session that asks its user something; a new session of the window that has not
+reported yet is "starting", then "needs you: not ready".
 
   --all       also list the sessions marked done, and the copies of a session Claude Code made
               that have no message yet
@@ -44,9 +48,15 @@ export const command: Command = {
     return withDeck(ctx, { refresh: true }, async (deck) => {
       const { runner, clock, env } = ctx.platform;
       const showAll = parsed.flags['all'] === true;
+      const { opened, problem } = await askStarting(deck);
+      if (problem !== null) {
+        ctx.io.stderr(`skydeck: ${problem}\n`);
+      }
+      const groupOf = (id: string) => deck.store.meta(id)?.group ?? null;
       const build = () => {
         const nowNs = clock.nowNs();
-        return { nowNs, model: buildList(loadRows(deck), { showAll, filter: '', nowNs }) };
+        const rows = withStarting(loadRows(deck), opened, groupOf);
+        return { nowNs, model: buildList(rows, { showAll, filter: '', nowNs }) };
       };
       let { nowNs, model } = build();
       if (parsed.flags['refresh'] === true) {

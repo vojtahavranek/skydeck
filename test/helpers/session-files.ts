@@ -18,7 +18,7 @@ import { S1, S2, SEC, T0, statLine } from './platform.ts';
 import { hookInput, spoolName, spoolText } from './spool.ts';
 
 /** `<claudeHome>/projects/demo/<sessionId>.jsonl` */
-export function transcriptPath(d: TestDeck, sessionId: string): string {
+export function transcriptPath(d: Pick<TestDeck, 'deck'>, sessionId: string): string {
   return join(d.deck.places.claudeHome, 'projects', 'demo', `${sessionId}.jsonl`);
 }
 
@@ -43,7 +43,7 @@ export function prLinkRecord(sessionId: string, url: string, atNs: Ns): Record<s
  * The file's modification time is T0 - 10 s.
  */
 export function writeTranscript(
-  d: TestDeck,
+  d: Pick<TestDeck, 'deck'>,
   sessionId: string,
   records: readonly Record<string, unknown>[] = [userRecord(sessionId, T0 - 30n * SEC)],
 ): string {

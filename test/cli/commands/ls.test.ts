@@ -182,6 +182,7 @@ test('ls --json lists the sessions in list order with the stable keys', async (t
     'state',
     'stateDetail',
     'asks',
+    'starting',
     'since',
     'lastActivity',
     'dir',

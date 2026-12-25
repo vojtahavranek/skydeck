@@ -570,6 +570,15 @@ or input lists it by the rules above, with no reload. Hiding is a matter of the 
 link and the empty transcript —: a session with no link whose transcript holds only a title is
 listed as before.
 
+A new session of the window whose program runs and has not reported yet (design-step-2.md 7.5; a
+session waiting at the question whether to trust its folder never does) is in no event and no
+transcript. `ls` lists it too: it asks the window's server once what its terminals were opened for
+(`GET /status`, design-step-2.md 8.3, at most 1 second) and adds a row for each terminal opened for
+`new` that shows no session and whose session does not run by the store, in place of a row of that
+id. With no server it adds nothing and says nothing; when the server does not answer, or is still
+starting, one line on stderr says that such sessions are not listed, or may be missing, and the exit
+code stays 0. The interactive list and `show` do not know these sessions.
+
 ### 7.3 Pull requests
 
 - **Key.** A pull request is identified by the lowercased URL
@@ -707,7 +716,9 @@ otherwise it behaves like `skydeck ls`.
   marks, the pull-request chip, a note mark, and the short id (first 8 characters of the session
   id). A parked session stays in its own group at its usual place; when a row is too wide, the
   parked mark and `input needed` are never dropped, as the short id is not; what an asking session
-  waits for is dropped with the note mark, first. `ls` and the interactive list show it alike
+  waits for is dropped with the note mark, first. In `ls` a new session that has not reported yet (7.2)
+  has `starting` in the place of its state and, once it is past its time (design-step-2.md 7.5),
+  `needs you: not ready` in the place of `input needed`, never dropped either. `ls` and the interactive list show it alike
   (the interactive list has no key for it).
 - Every string that comes from a transcript, a live-session file or GitHub passes through the
   sanitiser, which removes control characters and escape sequences, when the list model is built.
@@ -759,7 +770,7 @@ A reader that closes standard output early (`skydeck ls | head -1`) is not an er
 { "version": 1, "generatedAt": "<ISO>",
   "sessions": [ { "id": "<uuid>", "shortId": "<8 chars>", "title": "", "titleSource": "label|name|generated|fallback",
                   "label": null, "group": null, "state": "working|waiting|running|not-running",
-                  "stateDetail": null, "asks": false, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
+                  "stateDetail": null, "asks": false, "starting": null, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
                   "marks": [], "hasNote": false, "continuedFrom": null, "done": false,
                   "parked": false, "parkedAt": null,
                   "prs": [ { "url": "", "repo": "<owner>/<repo>", "number": 0, "state": "",
@@ -784,7 +795,9 @@ version 1, an addition only: `parked` (`true` while the session is parked, 7.1) 
 (the time it was parked, ISO, while it is; else null), after `done`, in `ls --json` and `show
 --json` alike. `asks`, after `stateDetail`, still version 1, an addition only and in both alike:
 `true` while a dialog of Claude Code is open in the session, `false` when none is or it is not
-running, null when that is not known (6.2). Since F32
+running, null when that is not known (6.2). `starting`, after `asks`, likewise: `"starting"` or
+`"not-ready"` for a new session of the window that has not reported yet, in its time or past it (7.2;
+its `state` is `running` and its `asks` null), null for every other session. Since F32
 `review` is no longer GitHub's decision alone: an approved pull request that has open
 conversations or that GitHub will not merge exports `unresolved-comments` or `blocked`, so a
 reader that looks for `approved` no longer finds it there. `show --json` prints one

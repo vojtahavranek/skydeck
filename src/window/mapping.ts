@@ -13,7 +13,8 @@ import type { TerminalInfo } from './hub.ts';
 export interface Mapping {
   /** termId → the session it shows, null while starting. */
   shown: ReadonlyMap<string, string | null>;
-  /** Terminals past restoreStartTimeoutSeconds without a holder. */
+  /** Terminals past their time without a holder: NEW_QUIET_MS for a new session's, else
+   *  restoreStartTimeoutSeconds. */
   notReported: ReadonlySet<string>;
   /** Running sessions none of whose holders belongs to a terminal, with the first holder's pid and tty. */
   elsewhere: ReadonlyMap<string, { pid: number; tty: string | null }>;
@@ -29,6 +30,13 @@ export interface Mapping {
    */
   unknown: ReadonlySet<string>;
 }
+
+/**
+ * S2 7.5: how long a program started for `new` may hold no session before its row needs the user
+ * (12.4). A guess, not a proof: Claude Code runs no hook before its folder is trusted, so a start
+ * that waits at that question can only be told from a slow one by the time it takes.
+ */
+export const NEW_QUIET_MS = 20_000;
 
 /** S2 7.5: a holder belongs to a terminal when the program is at most this many parents above it. */
 const MAX_STEPS = 8;
@@ -136,7 +144,7 @@ export function holderPlace(
  *   yet"): between the end and the start of `/clear`, and after its program ended, it stays with
  *   its session — else null.
  * - `notReported`: a terminal with a program, no exit and nothing shown, opened `startTimeoutNs`
- *   or longer before `nowNs`. While `unknown` is not empty, or without a boot id, no terminal is
+ *   (`newQuietNs` for one opened for `new`) or longer before `nowNs`. While `unknown` is not empty, or without a boot id, no terminal is
  *   added: only one already marked (its input's `notReported`) stays marked.
  * - `elsewhere`: a session with a live holder outside every terminal, none in one and none unknown,
  *   with the first such holder's pid (holders are latest first) and the target of that process's fd 0,
@@ -150,8 +158,9 @@ export function mapTerminals(input: {
   bootId: string | null;
   nowNs: Ns;
   startTimeoutNs: Ns;
+  newQuietNs: Ns;
 }): Mapping {
-  const { terminals, sessions, proc, bootId, nowNs, startTimeoutNs } = input;
+  const { terminals, sessions, proc, bootId, nowNs, startTimeoutNs, newQuietNs } = input;
   const programs = new Map<number, { procStart: number; termId: string }>();
   for (const terminal of terminals) {
     const { program } = terminal;
@@ -205,7 +214,7 @@ export function mapTerminals(input: {
       sessionId === null &&
       terminal.program !== null &&
       terminal.exit === null &&
-      nowNs - terminal.openedNs >= startTimeoutNs &&
+      nowNs - terminal.openedNs >= (terminal.kind === 'new' ? newQuietNs : startTimeoutNs) &&
       (decided || terminal.notReported)
     ) {
       notReported.add(terminal.id);

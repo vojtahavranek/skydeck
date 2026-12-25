@@ -22,6 +22,15 @@
 //   FAKE_SERVE_BOOT_ID      the boot id /ping reports (default: the current one; server.json
 //                           always carries the current one, so that its line stays alive)
 //   FAKE_SERVE_TERMINALS    how many terminals /status lists (default 0)
+//   FAKE_SERVE_OPENED       a JSON array: the terminals /status lists, in place of
+//                           FAKE_SERVE_TERMINALS. Each item is what a terminal was opened for
+//                           (`opened`: { sessionId, … } over `new`, no label,
+//                           /home/dev/projects/demo, opened at the fake's start, not past its
+//                           time), but for its own `state` (default running) and `shown` (the
+//                           session it shows, default null), which are the terminal's. An array of
+//                           such arrays is one answer after another, the last one repeated; in
+//                           their place "starting" answers `starting: true` without terminals, and
+//                           "fail" fails (500)
 //   FAKE_SERVE_ENV_AT       decimal ns: the time the environment was taken that server.json and
 //                           /status report as `envOrigin.atNs` (default: its own start)
 //   FAKE_SERVE_ENV_CHANGED  `<file>|<ns>`: /status reports `envChanged` with that file and time;
@@ -157,6 +166,7 @@ refuseMalformed('FAKE_SERVE_RESTORE', /^(\[.*\]|silent-after:(0|[1-9][0-9]*))$/s
 );
 refuseMalformed('FAKE_SERVE_STATE', /^(starting(:(0|[1-9][0-9]*))?|stopping)$/);
 refuseMalformed('FAKE_SERVE_REQUESTS', /^\/./);
+refuseMalformed('FAKE_SERVE_OPENED', /^\[.*\]$/s, isJson);
 refuseMalformed('FAKE_SERVE_ENV_AT', /^(0|[1-9][0-9]*)$/);
 refuseMalformed('FAKE_SERVE_ENV_CHANGED', /^(null|[^|]*\|(0|[1-9][0-9]*))$/s);
 refuseMalformed('FAKE_SERVE_ENV_DIGEST', /^(copy:.*|throws|answer:.*)$/s, (text) =>
@@ -238,12 +248,13 @@ async function serve(silent: boolean): Promise<void> {
   platform.files.remove(files.serverSock);
   let stop = async (): Promise<void> => {};
   const timed = timedStatus(pages);
+  const openedNow = openedStatus(startedAt);
   const handler = controlHandler({
     ping: () => ping,
     status: () =>
       env.FAKE_SERVE_STATUS === 'pages-only'
         ? ({ pages: status.pages } as unknown as StatusAnswer)
-        : { ...status, ...timed.now() },
+        : { ...status, ...timed.now(), ...openedNow() },
     tokens: createTokens(platform.clock, platform.randomBytes, () => {}),
     shutdown: () => {
       if (env.FAKE_SERVE_ON_SHUTDOWN !== 'stay') {
@@ -295,6 +306,39 @@ function envChangedOf(text: string | undefined): Pick<StatusAnswer, 'envChanged'
   if (text === 'null') return { envChanged: null };
   const bar = text.lastIndexOf('|');
   return { envChanged: { file: text.slice(0, bar), changedAtNs: text.slice(bar + 1) } };
+}
+
+/** The fields of /status that FAKE_SERVE_OPENED gives, one look after another; none when unset. */
+function openedStatus(openedNs: string): () => Partial<StatusAnswer> {
+  type Item = { state?: string; shown?: string | null } & Record<string, unknown>;
+  type Look = Item[] | 'starting' | 'fail';
+  const text = env.FAKE_SERVE_OPENED;
+  if (text === undefined) return () => ({});
+  const value = JSON.parse(text) as Item[] | Look[];
+  const single = value.every((one) => typeof one === 'object' && !Array.isArray(one));
+  const looks = (single ? [value] : value) as Look[];
+  let at = 0;
+  return () => {
+    const look = looks[Math.min(at++, looks.length - 1)] ?? [];
+    if (look === 'fail') throw new Error('fake-serve: this /status fails');
+    if (look === 'starting') return { starting: true, terminals: [] };
+    const terminals = look.map(({ state = 'running', shown = null, ...opened }, i) => ({
+      id: String(i).padStart(12, '0'),
+      slot: i + 1,
+      state,
+      sessionId: shown,
+      pid: null,
+      opened: {
+        kind: 'new',
+        label: null,
+        dir: '/home/dev/projects/demo',
+        openedNs,
+        notReported: false,
+        ...opened,
+      },
+    }));
+    return { terminals: terminals as unknown as StatusAnswer['terminals'] };
+  };
 }
 
 /** Ends the fake with exit 2 when `name` is set but not of `form`: a typo in a test must not pass. */

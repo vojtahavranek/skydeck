@@ -8,6 +8,7 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { parentPidFromStat } from '../../src/claude/procstat.ts';
+import { nsFromMs } from '../../src/platform/time.ts';
 import type { Ns, Proc } from '../../src/platform/types.ts';
 import { launchPrepared } from '../../src/sessions/launch.ts';
 import { loadSessions } from '../../src/sessions/load.ts';
@@ -15,7 +16,7 @@ import { refresh } from '../../src/sessions/refresh.ts';
 import { prepareResumeById } from '../../src/sessions/resume-by-id.ts';
 import type { Holder } from '../../src/sessions/types.ts';
 import type { TerminalInfo } from '../../src/window/hub.ts';
-import { lostProgramMayRun, mapTerminals } from '../../src/window/mapping.ts';
+import { lostProgramMayRun, mapTerminals, NEW_QUIET_MS } from '../../src/window/mapping.ts';
 import { windowTerminal } from '../../src/window/window-terminal.ts';
 import { ds } from '../helpers/derived.ts';
 import { BOOT_A, BOOT_B, S1, S2, S3, SEC, T0, fakeProc, statLine } from '../helpers/platform.ts';
@@ -33,6 +34,7 @@ import { standinCommand } from '../helpers/standin.ts';
 import { windowDeck } from '../helpers/window-deck.ts';
 import type { WindowDeck } from '../helpers/window-deck.ts';
 
+const NEW_QUIET = nsFromMs(NEW_QUIET_MS);
 const TIMEOUT: Ns = 120n * SEC;
 
 function terminal(over: Partial<TerminalInfo> & { id: string }): TerminalInfo {
@@ -93,6 +95,7 @@ function map(
     bootId: over.bootId === undefined ? BOOT_A : over.bootId,
     nowNs: over.nowNs ?? T0 + SEC,
     startTimeoutNs: TIMEOUT,
+    newQuietNs: NEW_QUIET,
   });
 }
 
@@ -282,6 +285,30 @@ describe('mapTerminals: no holder', () => {
     const late = map(terms, [], proc, { nowNs: T0 + TIMEOUT });
     assert.equal(late.shown.get('aaaaaaaaaaaa'), null);
     assert.deepEqual([...late.notReported], ['aaaaaaaaaaaa']);
+  });
+
+  test('one opened for `new` is notReported after 20 s already, a resume not before the timeout', () => {
+    const proc = procOf([
+      [5000, 900, 4000],
+      [6000, 950, 4000],
+    ]);
+    const terms = [
+      terminal({ id: 'aaaaaaaaaaaa', kind: 'new', program: PROGRAM, openedNs: T0 }),
+      terminal({ id: 'bbbbbbbbbbbb', program: { pid: 6000, procStart: 950 }, openedNs: T0 }),
+    ];
+    const at = (ns: Ns) => [...map(terms, [], proc, { nowNs: T0 + ns }).notReported];
+    assert.deepEqual(at((199n * SEC) / 10n), []);
+    assert.deepEqual(at(20n * SEC), ['aaaaaaaaaaaa']);
+    assert.deepEqual(at(TIMEOUT - 1n), ['aaaaaaaaaaaa']);
+    assert.deepEqual(at(TIMEOUT), ['aaaaaaaaaaaa', 'bbbbbbbbbbbb']);
+    // A holder that cannot be read may be its own: nothing is newly decided.
+    const unread = map(
+      terms,
+      [ds({ id: S2, state: 'running', holders: [holder(7000, 700)] })],
+      unreadable(proc, 7000),
+      { nowNs: T0 + 20n * SEC },
+    );
+    assert.deepEqual([...unread.notReported], []);
   });
 
   test('a terminal whose keeper has not started its program: null, never notReported', () => {
@@ -880,6 +907,7 @@ describe('mapTerminals with real programs', { concurrency: true }, () => {
       bootId: proc.bootId(),
       nowNs: clock.nowNs(),
       startTimeoutNs: TIMEOUT,
+      newQuietNs: NEW_QUIET,
     });
   }
 

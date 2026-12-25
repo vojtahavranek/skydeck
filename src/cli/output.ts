@@ -45,6 +45,8 @@ export interface SessionJson {
   stateDetail: string | null;
   /** The session asks its user something now (`asksOf`, design 6.2); null when not known. */
   asks: boolean | null;
+  /** A new session of the window that has not reported yet, `not-ready` past its time; else null. */
+  starting: 'starting' | 'not-ready' | null;
   since: string;
   lastActivity: string;
   dir: string;
@@ -155,6 +157,7 @@ export function sessionJson(row: ListRow): SessionJson {
     state: row.state,
     stateDetail: row.stateDetail,
     asks: asksOf(row.session).asks,
+    starting: row.starting ?? null,
     since: isoFromNs(row.sinceNs),
     lastActivity: isoFromNs(row.lastActivityNs),
     dir: row.session.dir ?? '',
