@@ -3304,6 +3304,7 @@ kept the backup /home/you/.claude/settings.json.skydeck-backup-20261113T090105Z
 | The window's light or dark, for a status line or a script ("Colours") | `<stateDir>/theme` |
 | The window's sockets and `.pid` files (`server.json`, `server.sock`, `terms/`, the keep-alive's files, the `interop` link) | The runtime directory, which `skydeck doctor` names (see `XDG_RUNTIME_DIR` under "Environment variables") |
 | The window's Edge profile | The profile folder on Windows ("The profile folder"); Edge's, not skydeck's |
+| The shortcut in the Start menu and its icon, only after `skydeck window --shortcut` | `C:\Users\<you>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\skydeck.lnk` and `C:\Users\<you>\AppData\Local\skydeck\skydeck-shortcut.ico` |
 | The window's xterm.js | `vendor/` in the checkout |
 
 Sessions and transcripts live in Claude Code's folder, and skydeck only reads them. The screens of

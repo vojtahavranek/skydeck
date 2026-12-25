@@ -22,6 +22,7 @@ import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 import { tmuxTests as programTests } from '../helpers/tmux.ts';
 import { serverSandbox, WAIT_MS } from '../helpers/window.ts';
+import type { ServerSandbox } from '../helpers/window.ts';
 
 const SCRIPT = fileURLToPath(new URL('../../bin/skydeck-shortcut', import.meta.url));
 const FAKE_EDGE = fileURLToPath(new URL('../fixtures/fake-edge/msedge', import.meta.url));
@@ -89,7 +90,8 @@ interface Click {
   open(): boolean;
   /** Waits for `text` on the screen. */
   shows(text: string): Promise<void>;
-  enter(): void;
+  /** The user presses keys; Enter is `\n`, Ctrl+D `\x04`. */
+  types(keys: string): void;
   /** The user closes the terminal window. */
   close(): void;
 }
@@ -119,7 +121,7 @@ function click(t: TestContext, script: string, env: Record<string, string>): Cli
     ended,
     open: () => open,
     shows: (text) => until(() => screen().includes(text), `"${text}" on: ${screen()}`, WAIT_MS),
-    enter: () => void child.stdin?.write('\n'),
+    types: (keys) => void child.stdin?.write(keys),
     close: () => void child.kill('SIGKILL'), // the pty goes with it, which hangs its session up
   };
 }
@@ -130,7 +132,7 @@ async function staysWith(c: Click, words: string): Promise<void> {
   assert.ok(c.screen().endsWith(`\n${words}\n\n${ENTER}\n`), c.screen());
   await delay(300);
   assert.ok(c.open(), 'the terminal stays');
-  c.enter();
+  c.types('\n');
   assert.equal(await c.ended, 0);
 }
 
@@ -192,6 +194,12 @@ function checkout(t: TestContext, login: string, env: Record<string, string> = {
     }),
   };
 }
+
+/**
+ * A line of bash's startup file that waits until the test writes `go` in the home. `began` holds
+ * the process that later runs `skydeck window` and ends after it.
+ */
+const WAITS = 'echo $$ >"$HOME/began"; while [ ! -e "$HOME/go" ]; do sleep 0.05; done';
 
 function startupFile(s: Sandbox, shell: Shell, line: string): void {
   const path = join(s.home, STARTUP[shell].file);
@@ -285,11 +293,31 @@ test('with bash the screen of a failure is these lines and no others', async (t)
   ]);
 });
 
+for (const [key, typed] of [
+  ['Enter', '\n'],
+  ['Ctrl+D', '\x04'],
+] as const) {
+  test(`${key} pressed while skydeck starts does not close the terminal of a failure`, async (t) => {
+    const login = realShell(t, 'bash');
+    if (login === null) return;
+    const { s, script, env } = checkout(t, login, { FAKE_CODE: '1' });
+    startupFile(s, 'bash', WAITS);
+
+    const c = click(t, script, env);
+    await until(() => existsSync(join(s.home, 'began')), 'the startup file runs', WAIT_MS);
+    c.types(`${typed}#`);
+    await c.shows('#'); // echoed after the key, so the key waits in the terminal by now
+    writeFileSync(join(s.home, 'go'), '');
+
+    await staysWith(c, FAILED);
+  });
+}
+
 test('a terminal closed while the startup files still run does not cut the start off', async (t) => {
   const login = realShell(t, 'bash');
   if (login === null) return;
   const { s, script, env } = checkout(t, login);
-  startupFile(s, 'bash', ': >"$HOME/began"; while [ ! -e "$HOME/go" ]; do sleep 0.05; done');
+  startupFile(s, 'bash', WAITS);
 
   const c = click(t, script, env);
   await until(() => existsSync(join(s.home, 'began')), 'the startup file runs', WAIT_MS);
@@ -306,6 +334,7 @@ describe('what the shortcut does not start', () => {
   for (const [what, login, shown] of [
     ['of another kind', '/bin/dash', '/bin/dash'],
     ['whose name only begins like one', '/opt/bash-5', '/opt/bash-5'],
+    ['whose name only ends like one', '/bin/rbash', '/bin/rbash'],
     ['that is not known', '', 'not known'],
   ] as const) {
     test(`a login shell ${what}: it is named, nothing runs`, async (t) => {
@@ -319,9 +348,38 @@ describe('what the shortcut does not start', () => {
     });
   }
 
+  // The account's own shell, as outside a test sandbox. None of these is one the script starts, and
+  // nothing on this PATH could start one.
+  const uid = String(process.getuid?.());
+  for (const [what, getent, shown] of [
+    [
+      "the last field of the account's line",
+      `[ "$*" = 'passwd ${uid}' ] || exit 2\necho 'me:x:${uid}:${uid}:,,,:/home/me:/opt/x/dash'`,
+      '/opt/x/dash',
+    ],
+    ['$SHELL when the account has no line', 'exit 2', '/opt/other/ksh'],
+  ] as const) {
+    test(`the login shell is ${what}`, async (t) => {
+      const { s, script } = checkout(t, '');
+      s.link('id', 'cut');
+      writeFileSync(join(s.bin, 'getent'), `#!/bin/sh\n${getent}\n`, { mode: 0o755 });
+      const env = s.env({
+        PATH: s.bin,
+        TERM: 'xterm-256color',
+        SHELL: '/opt/other/ksh',
+        SKYDECK_TEST_NO_WINDOWS: undefined,
+      });
+      assert.equal(env['SKYDECK_TEST_LOGIN_SHELL'], undefined);
+      await staysWith(
+        click(t, script, env),
+        `Your login shell is ${shown}; the shortcut works with bash, zsh and fish. ${BY_HAND}`,
+      );
+    });
+  }
+
   for (const [what, setsid] of [
     ['no setsid', null],
-    ['a setsid that does not know -w', '#!/bin/sh\necho "setsid: unknown option $1" >&2\nexit 1\n'],
+    ['a setsid that does not know -w', '#!/bin/sh\n[ "$1" != -w ] || exit 1\nexec "$@"\n'],
   ] as const) {
     test(`${what}: the words for it, nothing runs`, async (t) => {
       const { s, script, env } = checkout(t, '/bin/bash');
@@ -337,11 +395,25 @@ describe('what the shortcut does not start', () => {
   }
 });
 
-test('two clicks at once, down to the server: one server with the startup files in its environment, one Edge, both terminals go', async (t) => {
-  const login = realShell(t, 'bash');
-  if (login === null) return;
-  // Before the sandbox's own: a server these clicks started ends while its files are there.
+interface RealWindow {
+  d: ServerSandbox;
+  env: Record<string, string>;
+  /** The processes of the fake Edge, one for each start. */
+  edges(): number[];
+}
+
+/** The repository's own `skydeck window` behind the script: a real server and the fake Edge. */
+function realWindow(t: TestContext, login: string): RealWindow {
+  // Before the sandbox's own: what these clicks started ends while its files are there (a node that
+  // ends later would make the sandbox's folder again, for its compile cache).
   t.after(async () => {
+    for (const pid of edges()) {
+      const start = procStartOf(pid);
+      if (start === null || !readFileSync(`/proc/${pid}/environ`, 'utf8').includes(record))
+        continue;
+      process.kill(pid, 'SIGKILL');
+      await until(() => !stillRuns(pid, start), 'the fake Edge ended', WAIT_MS);
+    }
     const json = readServerJson(d.platform.files, d.files.serverJson);
     const start = json === null ? null : procStartOf(json.pid);
     if (json === null || start === null) return;
@@ -352,20 +424,58 @@ test('two clicks at once, down to the server: one server with the startup files 
   });
   const d = serverSandbox(t, { window: { edge: FAKE_EDGE, profileDir: PROFILE } });
   const record = join(d.s.root, 'records', 'edge.jsonl');
+  const edges = (): number[] =>
+    !existsSync(record)
+      ? []
+      : readFileSync(record, 'utf8')
+          .split('\n')
+          .slice(0, -1)
+          .map((line) => JSON.parse(line) as { run: string; argv?: string[] })
+          .filter((entry) => entry.argv !== undefined)
+          .map((entry) => Number(entry.run));
   writeFileSync(join(d.s.home, '.hushlogin'), '');
-  startupFile(d.s, 'bash', STARTUP.bash.exported);
-  const env = {
-    ...(d.platform.env as Record<string, string>),
-    PATH: '/usr/bin:/bin',
-    TERM: 'xterm-256color',
-    SKYDECK_NODE: process.execPath,
-    SKYDECK_TEST_PORT: '0',
-    SKYDECK_TEST_INTEROP_FIRST: d.interopFirst,
-    SKYDECK_TEST_LOGIN_SHELL: login,
-    SKYDECK_TEST_WINDOW_TIMES: 'startMs=30000,pageMs=20000,reuseMs=1000,reconnectMs=2000',
-    FAKE_EDGE_RECORD: record,
-    FAKE_EDGE_PAGE: 'once',
+  return {
+    d,
+    edges,
+    env: {
+      ...(d.platform.env as Record<string, string>),
+      PATH: '/usr/bin:/bin',
+      TERM: 'xterm-256color',
+      SKYDECK_NODE: process.execPath,
+      SKYDECK_TEST_PORT: '0',
+      SKYDECK_TEST_INTEROP_FIRST: d.interopFirst,
+      SKYDECK_TEST_LOGIN_SHELL: login,
+      SKYDECK_TEST_WINDOW_TIMES: 'startMs=30000,pageMs=20000,reuseMs=1000,reconnectMs=2000',
+      FAKE_EDGE_RECORD: record,
+      FAKE_EDGE_PAGE: 'once',
+    },
   };
+}
+
+test('a terminal closed early, down to the server: skydeck window starts the server and Edge all the same', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { d, env, edges } = realWindow(t, login);
+  startupFile(d.s, 'bash', WAITS);
+
+  const c = click(t, SCRIPT, env);
+  await until(() => existsSync(join(d.s.home, 'began')), 'the startup file runs', WAIT_MS);
+  c.close();
+  await c.ended;
+  await delay(200);
+  writeFileSync(join(d.s.home, 'go'), '');
+
+  await until(() => edges().length === 1, 'Edge is started', WAIT_MS);
+  const shell = Number(readFileSync(join(d.s.home, 'began'), 'utf8'));
+  await until(() => procStartOf(shell) === null, 'skydeck window is done', WAIT_MS);
+  assert.ok(readServerJson(d.platform.files, d.files.serverJson) !== null, 'a server runs');
+});
+
+test('two clicks at once, down to the server: one server with the startup files in its environment, one Edge, both terminals go', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { d, env, edges } = realWindow(t, login);
+  startupFile(d.s, 'bash', STARTUP.bash.exported);
 
   await goesByItself(click(t, SCRIPT, env), click(t, SCRIPT, env));
   const json = readServerJson(d.platform.files, d.files.serverJson);
@@ -375,10 +485,5 @@ test('two clicks at once, down to the server: one server with the startup files 
   assert.ok(!environment.some((entry) => entry.startsWith('SKYDECK_SHORTCUT=')));
   const starts = d.serverLog().filter((line) => line.includes('listening on'));
   assert.equal(starts.length, 1, 'one server');
-  const edge = readFileSync(record, 'utf8')
-    .split('\n')
-    .slice(0, -1)
-    .map((line) => JSON.parse(line) as { argv?: string[] })
-    .filter((entry) => entry.argv !== undefined);
-  assert.equal(edge.length, 1, 'one Edge start');
+  assert.equal(edges().length, 1, 'one Edge start');
 });

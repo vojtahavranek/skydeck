@@ -28,8 +28,14 @@ if [ "${1-}" = inside ]; then
   exit 71
 fi
 
-# Shows the line $1 and keeps the terminal window until Enter.
+# Shows the line $1 and keeps the terminal window until Enter. What was typed while skydeck started
+# still waits in the terminal and would answer at once, so it is taken away first.
 stay() {
+  if modes=$(stty -g 2>/dev/null); then
+    stty -icanon min 0 time 0
+    dd bs=1024 count=16 >/dev/null 2>&1
+    stty "$modes"
+  fi
   printf '\n%s\n\nPress Enter to close this window.\n' "$1"
   read -r _
   exit 0

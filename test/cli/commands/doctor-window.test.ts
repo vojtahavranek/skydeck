@@ -1196,6 +1196,20 @@ describe('doctor: the shortcut', () => {
     }
   });
 
+  test('another skydeck whose folder this user cannot look into: info, no problem', async (t) => {
+    if (process.getuid?.() === 0) return t.skip('root looks into anything');
+    const { m, args } = await withShortcut(t, (machine) => ({ appRoot: elsewhere(machine) }));
+    const root = join(m.s.root, 'elsewhere');
+    chmodSync(root, 0o000);
+    const r = await doctor(m).finally(() => {
+      chmodSync(root, 0o700); // for the sandbox's own clean-up
+    });
+    assert.equal(
+      shortcutLineOf(r),
+      `info     the shortcut in the Start menu, ${LINK}, starts another skydeck: ${args}`,
+    );
+  });
+
   test("this distribution's checkout that is gone: the one problem, with what renews it", async (t) => {
     const { m } = await withShortcut(t, (machine) => ({ appRoot: elsewhere(machine) }));
     const root = join(m.s.root, 'elsewhere');

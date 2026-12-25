@@ -902,7 +902,8 @@ interactive login shell, and in it plain `skydeck window`:
   15.5). Its command is a constant; the script's own path travels in a variable, so no path is
   quoted into a shell.
 - When `skydeck window` did its work the terminal closes. Else it stays until Enter, with skydeck's
-  own lines and one of the script's: that skydeck did not open its window; that the login shell
+  own lines and one of the script's (keys pressed before that line are dropped, so that an early
+  Enter does not close it): that skydeck did not open its window; that the login shell
   ended before it could start skydeck (a startup file that stops, or hands over to another shell); a
   login shell of another kind; no `setsid -w`. Each but the first names what to do.
 - Closing the terminal early ends nothing: the start goes on in a session of its own. Two clicks at

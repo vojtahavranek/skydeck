@@ -215,16 +215,21 @@ describe('skydeck window --shortcut', () => {
     });
   }
 
-  test('WSL_INTEROP not set: written all the same, and what a click cannot do is said', async (t) => {
-    const s = setup(t, { env: () => ({ WSL_INTEROP: undefined }) });
-    const r = await s.command(shortcut);
-    assert.equal(r.code, 0);
-    assert.ok(existsSync(s.link));
-    assert.equal(
-      r.stderr,
-      'skydeck: WSL_INTEROP is not set: Windows programs cannot be started from this WSL, so a click on the shortcut will start the server but open no window\n',
-    );
-  });
+  for (const [what, value] of [
+    ['not set', undefined],
+    ['empty', ''],
+  ] as const) {
+    test(`WSL_INTEROP ${what}: written all the same, and what a click cannot do is said`, async (t) => {
+      const s = setup(t, { env: () => ({ WSL_INTEROP: value }) });
+      const r = await s.command(shortcut);
+      assert.equal(r.code, 0);
+      assert.ok(existsSync(s.link));
+      assert.equal(
+        r.stderr,
+        'skydeck: WSL_INTEROP is not set: Windows programs cannot be started from this WSL, so a click on the shortcut will start the server but open no window\n',
+      );
+    });
+  }
 });
 
 describe('skydeck window --shortcut never replaces what skydeck did not write', () => {
@@ -242,6 +247,18 @@ describe('skydeck window --shortcut never replaces what skydeck did not write', 
     ],
     ['a shortcut with a word more', (s) => void putShortcut(s, `${s.args} --more`), 'link'],
     ['a shortcut of another program', (s) => void putShortcut(s, '--app-id=abc'), 'link'],
+    [
+      'a shortcut of the right words that is over 64 KiB',
+      (s) => {
+        const block = Buffer.alloc(64 * 1024); // of a kind nobody knows, before the end's 4 bytes
+        block.writeUInt32LE(block.length, 0);
+        const bytes = putShortcut(s, s.args);
+        const big = Buffer.concat([bytes.subarray(0, -4), block, bytes.subarray(-4)]);
+        assert.equal(readShellLink(big)?.args, s.args);
+        writeFileSync(s.link, big);
+      },
+      'link',
+    ],
     ['a folder at the place of the shortcut', (s) => mkdirSync(s.link), 'link'],
     [
       'a link to a shortcut of skydeck',
@@ -323,7 +340,7 @@ describe('skydeck window --shortcut refuses before it writes anything', () => {
         /the user name ".*" cannot stand in a shortcut/,
       ],
     ),
-    ...['a"b', '%PATH%', 'a\\b', 'a\nb'].map(
+    ...['a"b', '%PATH%', 'a\\b', 'a\nb', 'a\u0085b'].map(
       (name): [string, MachineOptions, (s: Setup) => Partial<Platform>, RegExp] => [
         `a checkout in ${JSON.stringify(name)}`,
         {},
@@ -350,6 +367,14 @@ describe('skydeck window --shortcut refuses before it writes anything', () => {
       },
       /the folder C:\\Users\\other\\AppData\\Local is not there/,
     ],
+    ...['.', '..'].map(
+      (name): [string, MachineOptions, (s: Setup) => Partial<Platform>, RegExp] => [
+        `a Windows user named ${name}`,
+        { window: { profileDir: `C:\\Users\\${name}\\x` } },
+        () => ({}),
+        /written: the Windows user folder cannot be found\n/,
+      ],
+    ),
     [
       'several Windows users',
       {},
@@ -449,6 +474,18 @@ describe('skydeck window --remove-shortcut', () => {
     putIcon(s, 'an older drawing');
     assert.deepEqual(lines(await s.command(removeIt)), ["there is no shortcut of skydeck's"]);
     assert.ok(existsSync(s.icon));
+  });
+
+  test("skydeck's own icon cannot be read: the shortcut goes all the same, its icon stays and the reason is said", async (t) => {
+    const s = setup(t);
+    await s.command(shortcut);
+    const own = join(s.checkout, 'web', 'icons', 'favicon.ico');
+    rmSync(own);
+    const r = await s.command(removeIt);
+    assert.equal(r.code, 1);
+    assert.deepEqual(lines(r), [`removed ${s.linkName}`, UNPIN]);
+    assert.equal(r.stderr, `skydeck: cannot read ${own} (ENOENT)\n`);
+    assert.ok(!existsSync(s.link) && existsSync(s.icon));
   });
 
   for (const [what, args, override] of [

@@ -297,8 +297,9 @@ export function removeShortcut(platform: Platform, places: Places): Removed {
     const found = findShortcut(platform, places);
     result.found = found;
     if (found.kind === 'other' || found.kind === 'foreign') return result;
-    const icon = findIcon(platform, places, found);
+    // The shortcut first: an icon that cannot be judged must not keep it.
     if (found.kind === 'this') remove(places.link);
+    const icon = findIcon(platform, places, found);
     if (icon === 'ours') {
       remove(places.icon);
       try {
