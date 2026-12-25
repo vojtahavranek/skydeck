@@ -750,7 +750,7 @@ The interactive list is built as two pure functions — `reduce(model, key)` and
 | `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window, printing its id and label (design-step-2.md 11.4). |
 | `skydeck resume <ref> [--here \| --tab \| --window] [-- <claude flags>]` | Resume one session (7.6); with `--`, with the flags after it in place of the recorded ones (7.6 "Other flags"); `--window` in the skydeck window (design-step-2.md 11.4). |
 | `skydeck restore [--all] [--dry-run] [--yes]` | Bring back what was open (7.8). |
-| `skydeck panel add <owner/repo> [--name <name>]` / `panel update <name>` / `panel remove <name>` | Panels of the window (9.1; design-step-2.md 12.6) from GitHub; below. |
+| `skydeck panel add <owner/repo[/folder]> [--name <name>]` / `panel update <name>` / `panel remove <name>` | Panels of the window (9.1; design-step-2.md 12.6) from GitHub; below. |
 | `skydeck install` / `uninstall [--purge]` / `doctor` | Section 8. |
 
 **`skydeck panel`.** `add` runs `git clone --depth 1` of `https://github.com/<owner>/<repo>.git`, only
@@ -762,7 +762,21 @@ origin written down (design-step-2.md 10.2), turned off. The panel's name is the
 small letters, or `--name`; one in use is refused. The command prints the program the panel will run.
 Nothing of a panel runs here: it is turned on in the window. `update` clones again, only a panel that
 was added so and is no symbolic link. The same commit changes nothing and leaves it on; another one
-replaces the folder and turns it off. `remove` takes any panel away, also one made by hand. What an
+replaces the folder and turns it off.
+
+A repository can hold many panels, each in a folder at its top. `add <owner>/<repo>/<folder>` clones
+the repository in the same way and takes only that folder, under the folder's name or `--name`. The
+folder has a panel's name (9.1), so it is one level and nothing git or a path treats specially. It
+must be a folder for git (`git ls-tree`: no file, link or submodule) and, by `lstat`, on the disk: a
+link would lead out of the clone, into any folder of the user's. `update` of such a panel compares
+the folder's git tree, not the commit: while only something else in the repository changed, nothing
+is written and the panel stays on. A folder that is gone, or is no panel now, is refused, and the
+panel stays as it is. `add <owner>/<repo>` of a repository without a `panel.json` at its top, but
+with one in folders there, installs nothing: it prints those folders by name, at most 50, each with
+its title and the command that adds it, or with what is wrong with it, and exits 1. Folders whose
+name starts with `.` and links are left out.
+
+`remove` takes any panel away, also one made by hand. What an
 update replaces and what is removed is moved to `panels/.previous/<name>`, where the one before it is
 deleted; of a panel whose folder is a symbolic link only the link is removed. A running window ends a
 panel that was updated or removed at its next look (design-step-2.md 7.12).
