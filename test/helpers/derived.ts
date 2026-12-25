@@ -5,7 +5,7 @@
 import { DEFAULT_CONFIG } from '../../src/platform/config.ts';
 import { buildRows } from '../../src/sessions/list.ts';
 import type { ListRow } from '../../src/sessions/list.ts';
-import type { DerivedSession } from '../../src/sessions/types.ts';
+import type { DerivedSession, Holder } from '../../src/sessions/types.ts';
 import type { PrRow, SessionMeta, SessionPrRow, TranscriptRow } from '../../src/store/types.ts';
 import { BOOT_A, T0 } from './platform.ts';
 
@@ -62,6 +62,34 @@ export function ds(
     parkedAtNs: null,
     parked: false,
     ...rest,
+  };
+}
+
+/** A live holder whose trusted live file has this status (null: it has no live file). */
+export function holderWith(status: string | null, waitingFor: string | null = null): Holder {
+  const pid = 4242;
+  const procStart = 777;
+  return {
+    process: { bootId: BOOT_A, pid, procStart },
+    sinceNs: T0,
+    scripted: false,
+    live:
+      status === null
+        ? null
+        : {
+            pid,
+            sessionId: '',
+            cwd: null,
+            procStart,
+            entrypoint: 'cli',
+            name: null,
+            status,
+            waitingFor,
+            updatedAtNs: T0,
+            statusUpdatedAtNs: T0,
+            background: false,
+            mtimeNs: T0,
+          },
   };
 }
 

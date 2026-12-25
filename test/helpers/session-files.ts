@@ -73,9 +73,15 @@ function touch(path: string, ns: Ns): void {
 
 /**
  * Process `pid` running `sessionId`, busy: a `startup` event waiting in the spool, a trusted live
- * file and an entry in the fake `/proc`. The row is `working` once the deck has refreshed.
+ * file and an entry in the fake `/proc`. The row is `working` once the deck has refreshed; `live`
+ * replaces fields of the live file (its `status`, `waitingFor`).
  */
-export function startRunning(d: TestDeck, sessionId: string, pid: number): void {
+export function startRunning(
+  d: TestDeck,
+  sessionId: string,
+  pid: number,
+  live: Record<string, unknown> = {},
+): void {
   const fields = {
     event: 'SessionStart' as const,
     timeNs: T0 - 20n * SEC,
@@ -91,7 +97,7 @@ export function startRunning(d: TestDeck, sessionId: string, pid: number): void 
   ) as Record<string, unknown>;
   writeFileSync(
     join(d.deck.places.claudeHome, 'sessions', `${pid}.json`),
-    JSON.stringify({ ...busy, pid, sessionId }),
+    JSON.stringify({ ...busy, pid, sessionId, ...live }),
   );
   d.proc.setProcess(pid, { stat: statLine(pid, 51234567), cmdline: ['claude'] });
 }

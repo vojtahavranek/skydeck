@@ -413,6 +413,13 @@ There are three states, plus one fallback.
 | `running` | Running, but no live-session file can be read for the holder, or its `status` is another value. |
 | `not-running` | Not running. |
 
+A session **asks** its user something while a dialog of Claude Code is open in it: any holder's
+trusted live-session file has `status` `waiting`, whatever `waitingFor` says. It does not ask when
+it is not running or a holder's `status` is `busy` or `idle` (`idle` is a turn that ended, also one
+that ended with a question in its text); otherwise (no live-session file, or another `status`) it is
+not known. This changes none of the states above: `asksOf` (`src/sessions/asks.ts`) works it out for
+the row (7.4) and the JSON (7.5).
+
 The time a session has been in its state ("since") is: for `working` and `waiting`, the file's
 `statusUpdatedAt` (falling back to `updatedAt`), or the time of the holder's latest `start` event
 for the session when that is later (the file keeps its status time when the process changes session
@@ -694,11 +701,13 @@ otherwise it behaves like `skydeck ls`.
   row that takes its place, not to the top, and the message line says which session left.
 - The title line counts the sessions shown and how many of them are in each state, so that a
   session that starts waiting out of view is still seen.
-- A row shows: state, title, time in state, the parked mark with its age (follow-up F44, 7.1:
+- A row shows: state, title, time in state, `input needed` while the session asks (6.2; with what it
+  waits for in brackets when Claude Code says more, as in `input needed (permission prompt)`), the parked mark with its age (follow-up F44, 7.1:
   `parked 6d`, the time since the parking, in the one age format; only while the session is parked),
   marks, the pull-request chip, a note mark, and the short id (first 8 characters of the session
   id). A parked session stays in its own group at its usual place; when a row is too wide, the
-  parked mark is never dropped, as the short id is not. `ls` and the interactive list show it alike
+  parked mark and `input needed` are never dropped, as the short id is not; what an asking session
+  waits for is dropped with the note mark, first. `ls` and the interactive list show it alike
   (the interactive list has no key for it).
 - Every string that comes from a transcript, a live-session file or GitHub passes through the
   sanitiser, which removes control characters and escape sequences, when the list model is built.
@@ -750,7 +759,7 @@ A reader that closes standard output early (`skydeck ls | head -1`) is not an er
 { "version": 1, "generatedAt": "<ISO>",
   "sessions": [ { "id": "<uuid>", "shortId": "<8 chars>", "title": "", "titleSource": "label|name|generated|fallback",
                   "label": null, "group": null, "state": "working|waiting|running|not-running",
-                  "stateDetail": null, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
+                  "stateDetail": null, "asks": false, "since": "<ISO>", "lastActivity": "<ISO>", "dir": "",
                   "marks": [], "hasNote": false, "continuedFrom": null, "done": false,
                   "parked": false, "parkedAt": null,
                   "prs": [ { "url": "", "repo": "<owner>/<repo>", "number": 0, "state": "",
@@ -773,7 +782,9 @@ holds `continued` and `continuedFrom` is the id of the session it is a copy of; 
 `links` can hold a link of kind `copy` (5.3), from that id to the session. Follow-up F44, still
 version 1, an addition only: `parked` (`true` while the session is parked, 7.1) and `parkedAt`
 (the time it was parked, ISO, while it is; else null), after `done`, in `ls --json` and `show
---json` alike. Since F32
+--json` alike. `asks`, after `stateDetail`, still version 1, an addition only and in both alike:
+`true` while a dialog of Claude Code is open in the session, `false` when none is or it is not
+running, null when that is not known (6.2). Since F32
 `review` is no longer GitHub's decision alone: an approved pull request that has open
 conversations or that GitHub will not merge exports `unresolved-comments` or `blocked`, so a
 reader that looks for `approved` no longer finds it there. `show --json` prints one

@@ -9,6 +9,7 @@ import { testDeck } from '../../helpers/deck.ts';
 import { S1, S2, SEC, T0, fakeRunner, runResult } from '../../helpers/platform.ts';
 import type { RunCall } from '../../helpers/platform.ts';
 import {
+  startRunning,
   twoSessions,
   userRecord,
   withRunner,
@@ -180,6 +181,7 @@ test('ls --json lists the sessions in list order with the stable keys', async (t
     'group',
     'state',
     'stateDetail',
+    'asks',
     'since',
     'lastActivity',
     'dir',
@@ -191,6 +193,29 @@ test('ls --json lists the sessions in list order with the stable keys', async (t
     'parkedAt',
     'prs',
   ]);
+});
+
+test('ls says "input needed" for a session with an open question, and --json asks: true', async (t) => {
+  const d = twoSessions(t, { size: { columns: 200, rows: 24 } });
+  startRunning(d, S1, 4242, { status: 'waiting', waitingFor: 'permission prompt' });
+  startRunning(d, S2, 4243, { status: 'idle' });
+
+  assert.equal(await main(['ls'], d.ctx), 0);
+  const text = d.stdout();
+  assert.match(text, / {2}input needed \(permission prompt\) {2}0b5f3c1e\n/);
+  assert.equal(text.split('input needed').length, 2, 'the idle one has no mark');
+
+  assert.equal(await main(['ls', '--json'], d.ctx), 0);
+  const { sessions } = JSON.parse(d.stdout().slice(text.length)) as {
+    sessions: { id: string; state: string; asks: boolean | null }[];
+  };
+  assert.deepEqual(
+    sessions.map((one) => [one.id, one.state, one.asks]),
+    [
+      [S1, 'waiting', true],
+      [S2, 'waiting', false],
+    ],
+  );
 });
 
 test('ls hides a session marked done', async (t) => {
