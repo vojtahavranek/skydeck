@@ -469,9 +469,10 @@ you saw instead, with a screenshot (Win+Shift+S).
 
 1. Open the window with `skydeck window`, without the app installed (W62 step 7 takes it away).
    Open Settings: the last row of The window is `skydeck as an app` with the button `Install`, in
-   the look of the rows above it. Click it, and say yes to Edge. Expect: this window becomes the
-   app, the sessions still shown, and Settings has no such row any more. Write down what Edge asked
-   and offered (a pin, a start with Windows).
+   the look of the rows above it. Click it, say yes to Edge, and no to a pin and a start with
+   Windows. Expect: this window becomes the app, the sessions still shown, and the row now has the
+   button `Add shortcut` (no row when skydeck's shortcut is in Start already). Write down what Edge
+   asked and offered. The button is W62 step 1's.
 2. Count the bars at the top. Expect: one, skydeck's, as high as the window's buttons, which stand at
    its right end with nothing of skydeck under them. With two bars, click the arrow in Edge's bar and
    write down that it was needed and what its tooltip says; then close the window, run
@@ -4199,7 +4200,10 @@ it fails, leave the steps about the shortcut out and write down exactly what Win
 In a WSL terminal of your own, unless a step says otherwise.
 
 1. **Windows takes the file.** `skydeck window --shortcut`. Expect: the two paths, and what a click
-   runs. Then Start, type `skydeck`. Expect: skydeck with its own icon. Click it with no window
+   runs. With the app installed, take it away again (step 9's command), open Settings in the app and
+   click `Add shortcut` in the row `skydeck as an app`. Expect: `Added.` and how to pin it; Settings
+   closed and opened again has no such row. When the row says that skydeck did not write the file
+   there, write down its words and who made that file. Then Start, type `skydeck`. Expect: skydeck with its own icon. Click it with no window
    open. Expect: a terminal with `skydeck is starting. …`, then the window, and the terminal gone.
    Click it again with the window open. Expect: the terminal says `skydeck is already open. Look for
    it on the taskbar. This window closes by itself.`, closes after about 3 seconds, and no second

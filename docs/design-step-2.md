@@ -121,11 +121,11 @@ Design 2 still holds, with these amendments. Each is a change to design 2 made b
   itself, and each of these can change how it does. A **control character**, here and wherever
   this document escapes or refuses one, is U+0000–U+001F, U+007F (DEL) or U+0080–U+009F (C1).
   skydeck **writes on the Windows side only when the user asks for the shortcut** (`skydeck window
-  --shortcut`, 5.6): two files, and at most the one folder the second stands in, each named by the
-  command; `--remove-shortcut` and `uninstall` take them away. (Until 2026-12-25 it wrote nothing
-  there: a window that cannot be started from Windows leaves the user without a way back when WSL is
-  off, and the owner agreed to the file that day.) Everything else there is Edge's, which writes
-  into the profile folder it is given (5.4). The `wsl.exe` a click on the shortcut runs is the
+  --shortcut`, or a click on `Add shortcut` in the installed app's Settings, 5.6): two files, and at
+  most the one folder the second stands in, each named by the command; `--remove-shortcut` and
+  `uninstall` take them away. (Until 2026-12-25 it wrote nothing there: a window that cannot be started from
+  Windows leaves the user without a way back when WSL is off, and the owner agreed to the file that
+  day.) Everything else there is Edge's, which writes into the profile folder it is given (5.4). The `wsl.exe` a click on the shortcut runs is the
   user's start, not skydeck's, so the three programs above stay the whole list.
 - **"No runtime dependencies" (design 10) is amended, not dropped.** Step 2 adds:
   - `python3` 3.9 or newer from the distribution (Ubuntu ships it), standard library only, for the
@@ -207,7 +207,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Looked at with each report of the page's colours and written when it does not hold their word (two servers sharing the state folder: the latest report wins), whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename; a symbolic link there is replaced by the regular file, never followed; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
 | the store | Migration 2 (10.2) and the `kv` entries of 10.2. |
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
-| the shortcut and its icon | Two Windows files, only after `skydeck window --shortcut` (5.6): `skydeck.lnk` in the user's Start menu and `skydeck-shortcut.ico` beside the derived profile folder. |
+| the shortcut and its icon | Two Windows files, only after `skydeck window --shortcut` or the click on `Add shortcut` (5.6, 12.13): `skydeck.lnk` in the user's Start menu and `skydeck-shortcut.ico` beside the derived profile folder. |
 
 A unix socket path must be shorter than 108 bytes. With a fallback under `<stateDir>` or
 `$SKYDECK_HOME` and a long home directory it can be longer. The longest is a keeper's,
@@ -226,7 +226,7 @@ Added to design 11:
 | `bin/skydeck-shortcut` | What a click on the shortcut runs (5.6), POSIX `sh`. | — |
 | `src/window/edge-app.ts` | skydeck as an Edge app (5.3): its id, whether it is in the profile, which app `skydeck window` opens. Reads one folder. | platform, `drive.ts`, `windows.ts` |
 | `src/window/shell-link.ts` | The form of a Windows shortcut file as bytes, written and read (5.6): the one place that knows it. | — |
-| `src/window/shortcut.ts` | The shortcut's places and arguments, whose the one at the place is, writing and removing it (5.6). Its words are `src/cli/shortcut.ts`'s. | platform, `drive.ts`, `windows.ts`, `shell-link.ts` |
+| `src/window/shortcut.ts` | The shortcut's places and arguments, whose the one at the place is, writing and removing it (5.6), and what the settings row needs of it (12.13). The command's words are `src/cli/shortcut.ts`'s; those the row says too are here. | platform, `drive.ts`, `windows.ts`, `shell-link.ts` |
 | `src/claude/terminal.ts` | What Claude Code sets in its children's environment (7.4); the meaning of a live-file status change for a turn end (10.3). | platform |
 | `src/window/` | The server: HTTP and WebSocket (8.2), authentication (15), keeper connections (8.1), screen sides (7.2), the view model of the page (12), the server's tick (10.1), Edge and the keep-alive (5, 6), and the `window` terminal (11.2), which only the server uses; from follow-up F19 the reads of a ticket's status (`ticket-fetches.ts`); from follow-up F36 the settings screen's table of every key of `config.json` and the change of one of them (`settings.ts`, 12.13); from follow-up F38 the check for a newer skydeck (`updates.ts`, 16.5). | platform, text, store, claude, sessions, terminals, github, ticket-status (F19), update (F38) |
 | `src/window/carry-over.ts` | Follow-up F40 (design 7.1, 12.6): the offer to carry fields over after `/clear` — the lookups it is computed with from the store (the `clear` link and the mark of the first start, the pull requests attached by hand, the resume lock), its `rev`, the two acts in one transaction each, the kv entries and their removal. | platform, store, sessions, `view/carry-over.ts`, `protocol.ts`'s types, and `auth.ts`'s `failureKind` |
@@ -248,7 +248,7 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
-| `web/install.js`, `web/install-text.js` | The settings row `skydeck as an app` (12.13): Edge's offer and the click; the row's words for each state, pure. | — |
+| `web/install.js`, `web/install-text.js` | The settings row `skydeck as an app` (12.13): Edge's offer, the shortcut, and the click; the row's words for each state, pure. | — |
 | `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
@@ -862,8 +862,12 @@ signalled, by the identity its lock names.
 
 `skydeck window --shortcut` writes one shortcut, `skydeck`, into the Windows user's Start menu, so
 that the window can be started when no terminal is open, the server does not run or WSL is off. It
-is optional and never pushed: nothing but this command makes it, no part of the page offers it, and
-who has none sees no difference (the owner, 2026-12-25: nobody is to be forced to install anything).
+is optional and never pushed (the owner, 2026-12-25: nobody is to be forced to install anything):
+nothing is written without this command or a click, and one place of the page offers it, the row
+`skydeck as an app` in Settings (12.13), only to who runs the installed app. (Later that day the owner
+asked how people would know to add it: Edge offers to pin the app it installs, that icon cannot
+start skydeck's server, and nobody would look for a command's option.) The click writes the same
+bytes as the command, through the same code.
 
 **The files.** Both belong to the Windows user of the window's profile (the one `window.profileDir`
 names under `C:\Users`, else the derivation's, 5.4):
@@ -6044,15 +6048,34 @@ screen's describe Advanced, which keeps F36's screen whole.
 
   | State | Control | Hint |
   |---|---|---|
-  | the page runs as the app (the overlay mode is on, or `appinstalled` came to this page) | no row | |
-  | Edge offers it | button `Install` | `A window of its own, with one title bar.` |
+  | the page runs as the app (the overlay mode is on, or `appinstalled` came to this page) | the shortcut, below | |
+  | Edge offers it | button `Install` | `A window of its own, with one title bar. Say no when Edge offers to pin it or to start it with Windows: Edge’s icon cannot start skydeck’s server, the shortcut of the next step can.` |
   | Edge's question is open | the same button, `aria-disabled` | the same |
   | the server says that the app is installed (`app`, 8.2.3) | `Installed` | `skydeck window opens it.`; with `"off"`: `window.appId is "off": skydeck window opens the plain window.` |
   | a browser tab | `Not from this tab` | `Run skydeck window and install it there.` |
   | else | `Not offered now` | `Press F5 and look here again. If it stays so, the install guide says what to do.` |
 
-  On a yes the open window becomes the app in place, its page and connection going on, and the row
-  goes. A no, or a question that fails, uses the offer up: `Not offered now` until Edge offers it
+  In the app the row leads on to the shortcut in the Windows Start menu (5.6), by `shortcut` of the
+  server's settings (8.2.3); again the first line that holds:
+
+  | State | Control | Hint |
+  |---|---|---|
+  | it was added while this screen is open | `Added.` | `To pin it: open Start, type skydeck, right-click it, Pin to taskbar.` |
+  | another skydeck's is there, or a file skydeck did not write | `No shortcut yet` | skydeck's reason, which names the command |
+  | it cannot be told or written from here (no Windows user found, no `WSL_DISTRO_NAME`) | `No shortcut from here` | the reason, and the command |
+  | the last try while this screen is open failed | button `Add shortcut` | the reason, and the command, in the colour of a refusal |
+  | the server was asked for it and has not answered | button `Add shortcut`, `aria-disabled` | as in the last line |
+  | this skydeck's is there | no row | |
+  | none is there | button `Add shortcut` | `Start skydeck from the Windows Start menu, even when its server is off.` |
+
+  The click sends `act shortcut-add`, which names nothing (15). The server judges the place again, so
+  a file that came since the screen was drawn is not replaced. What was added or failed is said until
+  the screen closes; an answer that comes later is said by the key bar when it is a failure. Another
+  open page shows the change when its Settings opens next. When the button goes, the keyboard moves
+  to the screen's first control, and the screen does not scroll away from the row's words.
+
+  On a yes to Edge the open window becomes the app in place, its page and connection going on, and the
+  row is at the shortcut at once, the keyboard still on its button. A no, or a question that fails, uses the offer up: `Not offered now` until Edge offers it
   again. In a browser tab the page does not listen: an app installed there lands in the user's own
   profile, where `skydeck window` never looks. An app whose title bar the user switched back to
   Edge's own cannot be told from the plain window, and its Settings show the row with `Installed`.
@@ -6772,7 +6795,8 @@ an argument list, the server's own environment, stdin `/dev/null` and the update
 ### 16.1 Install
 
 Unchanged in what it writes: the same two hook entries (10.3), the same links, nothing on the
-Windows side (the shortcut is only ever `skydeck window --shortcut`'s, 5.6). It adds one line, in a
+Windows side (the shortcut is only ever written by `skydeck window --shortcut` or a click on the
+settings row's button, 5.6). It adds one line, in a
 section `Window` of its own (design 8), when `python3` 3.9 or newer is not found: `the window
 (skydeck window) needs python3 3.9 or newer; the commands do not`. (3.9 is the oldest the keeper's
 code allows; it is tested on 3.12, which Ubuntu 24.04 and the CI runners have.)
@@ -7981,7 +8005,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
 | W60 | **Real login shell**, a throwaway session (issue #235): a server started from a terminal without a variable; a terminal that has it gets `doctor`'s `this terminal has 1 variable …` line and `skydeck window`'s line once, a second run silent; a variable added to the startup file is named inside the window by `doctor`'s `a fresh shell has …` line within 10 s, from a session and from its shell, whose terminal keeps its foreground; a startup file that waits gives the names or the "did not finish" line, never a hang, and leaves no process; `server.log` holds no value; after the startup file is restored and the server restarted, no line (manual-checks.md, "The variables the window's server lacks"). | #235 | 5.1, 5.2, 15.5, 16.3 |
 | W61 | The owner's own login shell in a throwaway session's shell (9.6): a link whose text differs printed on the terminal's first row; its first Ctrl+click shows the bar over it with `Open` before the ×, in the look of the page's other buttons, and the bar no higher than before; a click on Open opens the link once where links open (W12), the bar goes and the keyboard stays in the shell; the next Ctrl+click shows the bar again; with two links, Open opens the one the bar names; the × opens nothing (manual-checks.md, "A link's bar and its Open"). | the link's Open | 9.6, 12.6 |
-| W62 | The app and the shortcut (5.3, 5.6): Windows takes the shortcut file skydeck writes, and a click opens the window and leaves no terminal, and with a window open says so for 3 seconds; a pinned shortcut brings an open window back after `--stop`, with no second one; the same with WSL off; an app removed at `edge://apps` leaves no folder behind, and the plain window opens at once; what Edge offers after a no; whether an update of skydeck makes Edge ask about the icon; whether Edge started from the shortcut runs elevated (issue #175). | — | 5.3, 5.6, 12.12, 12.13 |
+| W62 | The app and the shortcut (5.3, 5.6): Windows takes the shortcut file skydeck writes, by the command and by Settings' `Add shortcut` after Edge installed the app, and a click opens the window and leaves no terminal, and with a window open says so for 3 seconds; a pinned shortcut brings an open window back after `--stop`, with no second one; the same with WSL off; an app removed at `edge://apps` leaves no folder behind, and the plain window opens at once; what Edge offers after a no; whether an update of skydeck makes Edge ask about the icon; whether Edge started from the shortcut runs elevated (issue #175). | — | 5.3, 5.6, 12.12, 12.13 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's

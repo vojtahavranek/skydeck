@@ -2,16 +2,32 @@
 // that takes it up. Edge offers once per load, maybe before the screen was ever opened, so app.js
 // makes this at its start. The page asks nothing by itself: Edge's question comes only from a
 // click on the row's button, and an offer is good for one question. On a yes this same window
-// becomes the app (`appinstalled`), and the row goes. In a browser's tab no offer is listened to:
+// becomes the app (`appinstalled`), and the row goes on to the shortcut in the Windows Start menu
+// (S2 5.6): a click asks the server for it (`act shortcut-add`). In a browser's tab no offer is listened to:
 // an app installed there would be in the user's own profile, where `skydeck window` never looks.
 
-/** @import { AppPayload } from '../src/window/protocol.ts' */
-import { INSTALL, installRow } from './install-text.js';
+/** @import { ResultMessage, SettingsPayload } from '../src/window/protocol.ts' */
+/** @import { InstallRow } from './install-text.js' */
+import { installRow, withCommand } from './install-text.js';
 
 /**
  * Chromium's `beforeinstallprompt`, which no typings hold.
  * @typedef {Event & { prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }> }} InstallOffer
  */
+
+/**
+ * What the settings screen gives the row.
+ * @typedef {object} RowHost
+ * @property {(action: { kind: string }) => Promise<ResultMessage>} act
+ * @property {(text: string) => void} say  the key bar's message
+ * @property {() => number} opens  another number once the screen was closed
+ * @property {() => void} lost  gives the keyboard another place when the row's button goes
+ */
+
+/** Sets `text` only when it differs, so that it is read out once. @param {HTMLElement} at @param {string} text */
+function setText(at, text) {
+  if (at.textContent !== text) at.textContent = text;
+}
 
 /**
  * @param {object} deps
@@ -25,10 +41,18 @@ export function createInstall({ inTab, overlay }) {
   let asked = null;
   /** `appinstalled` came to this page: its window is the app now. */
   let installedHere = false;
-  /** @type {AppPayload} */
-  let app = { installed: null, off: false };
-  /** Called when the button that had the keyboard goes. */
-  let keyboardLost = () => {};
+  /** What the server said last. @type {Pick<SettingsPayload, 'app' | 'shortcut'>} */
+  let known = { app: { installed: null, off: false }, shortcut: null };
+  /** The shortcut: asked for, added (how to pin it) or refused (why) since the screen was opened. */
+  let adding = false;
+  /** @type {string | null} */
+  let added = null;
+  /** @type {string | null} */
+  let failed = null;
+  /** What the button does now. @type {InstallRow['button']} */
+  let does = null;
+  /** @type {RowHost | null} */
+  let host = null;
 
   const root = document.createElement('div');
   root.className = 'short-setting';
@@ -40,12 +64,13 @@ export function createInstall({ inTab, overlay }) {
   label.className = 'short-label';
   const button = document.createElement('button');
   button.type = 'button';
-  button.textContent = INSTALL;
   const text = document.createElement('span');
+  text.setAttribute('aria-live', 'polite');
   line.append(label, button, text);
   const hint = document.createElement('div');
   hint.className = 'short-hint';
   hint.id = 'settings-app-hint';
+  hint.setAttribute('aria-live', 'polite');
   button.setAttribute('aria-describedby', hint.id);
   root.append(line, hint);
 
@@ -55,23 +80,31 @@ export function createInstall({ inTab, overlay }) {
       offered: offer !== null,
       asking: asked !== null,
       inTab,
-      app,
+      app: known.app,
+      shortcut: known.shortcut,
+      adding,
+      added,
+      failed,
     });
     const held = document.activeElement === button;
     root.hidden = row === null;
-    const pressable = row !== null && row.button !== null;
+    does = row?.button ?? null;
+    const pressable = does !== null;
     button.hidden = !pressable;
     text.hidden = pressable;
     if (row !== null) {
-      text.textContent = pressable ? '' : row.text;
-      hint.textContent = row.hint;
-      if (row.button === 'asking') button.setAttribute('aria-disabled', 'true');
+      setText(text, pressable ? '' : row.text);
+      if (pressable) setText(button, row.text);
+      setText(hint, row.hint);
+      if (row.refused) hint.dataset['outcome'] = 'refused';
+      else delete hint.dataset['outcome'];
+      if (does === 'asking' || does === 'adding') button.setAttribute('aria-disabled', 'true');
       else button.removeAttribute('aria-disabled');
     }
-    if (held && !pressable) keyboardLost();
+    if (held && !pressable) host?.lost();
   };
 
-  button.addEventListener('click', async () => {
+  const ask = async () => {
     if (offer === null) return;
     const one = offer;
     offer = null;
@@ -88,6 +121,33 @@ export function createInstall({ inTab, overlay }) {
       asked = null;
       draw();
     }
+  };
+
+  const add = async () => {
+    if (host === null) return;
+    const { act, say, opens } = host;
+    const open = opens();
+    adding = true;
+    failed = null;
+    draw();
+    const result = await act({ kind: 'shortcut-add' });
+    adding = false;
+    if (result.settings !== undefined) known = result.settings;
+    const why = result.error ?? 'skydeck could not do that';
+    if (open !== opens()) {
+      // The screen was closed meanwhile: a failure is not lost, the key bar says it.
+      if (!result.ok) say(withCommand(why));
+    } else if (result.ok) {
+      added = result.lines.join(' ');
+    } else {
+      failed = why;
+    }
+    draw();
+  };
+
+  button.addEventListener('click', () => {
+    if (does === 'install') void ask();
+    else if (does === 'add') void add();
   });
   if (!inTab) {
     window.addEventListener('beforeinstallprompt', (event) => {
@@ -106,20 +166,26 @@ export function createInstall({ inTab, overlay }) {
   return {
     /**
      * The row, for the settings screen, which holds it in a group that is hidden until the
-     * server's payload came. `lost` gives the keyboard another place when the row's button goes.
+     * server's payload came.
      * @param {string} name
-     * @param {() => void} lost
+     * @param {RowHost} screen
      * @returns {HTMLElement}
      */
-    row(name, lost) {
+    row(name, screen) {
       label.textContent = name;
-      keyboardLost = lost;
+      host = screen;
       draw();
       return root;
     },
-    /** What the server says now. @param {AppPayload} now */
+    /** The screen opens: what came of a click while it was open before is not said again. */
+    opened() {
+      added = null;
+      failed = null;
+      draw();
+    },
+    /** What the server says now. @param {SettingsPayload} now */
     update(now) {
-      app = now;
+      known = now;
       draw();
     },
   };

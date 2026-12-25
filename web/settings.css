@@ -257,7 +257,8 @@
 .short-message:empty {
   display: none;
 }
-.short-message[data-outcome='refused'] {
+.short-message[data-outcome='refused'],
+.short-hint[data-outcome='refused'] {
   color: var(--crash);
 }
 .short-hint,
