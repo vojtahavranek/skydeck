@@ -689,7 +689,7 @@ export function createActions(deps: ActionDeps): ActionHandler {
       case 'panel-open': {
         if (deps.panels === undefined || page.id === undefined) return refusal(NOT_AN_ACTION);
         const opened = await deps.panels.open(page.id, action.name, action.run);
-        if (opened.ok) return { ...DONE, panel: { html: opened.html } };
+        if (opened.ok) return { ...DONE, panel: { html: opened.html, title: opened.title } };
         return { ...refusal(opened.error), ...(opened.off ? { panelOff: true } : {}) };
       }
       case 'panel-close':

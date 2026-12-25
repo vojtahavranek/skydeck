@@ -39,8 +39,8 @@ export const panelView = (name: string, more: Partial<PanelView> = {}): PanelVie
 export interface Scripted extends EditWorld {
   page: Page;
   views: PanelView[];
-  /** What `panel-open` answers for a name: the panel's page, or a refusal. */
-  pages: Record<string, string | Partial<ResultMessage>>;
+  /** What `panel-open` answers for a name: the panel's page, a refusal, or null for no answer. */
+  pages: Record<string, string | Partial<ResultMessage> | null>;
   /** The page's acts but `panels` so far, each as its kind and what it names. */
   asked: string[];
   /** The number of the last opening. */
@@ -106,10 +106,12 @@ export async function scripted(
       asked.push([kind, name ?? act['url'] ?? act['run']].join(' '));
       if (kind === 'panel-open') {
         run = act['run'] as number;
-        const given = world.pages[name ?? ''] ?? '<p>a panel</p>';
-        if (typeof given === 'string')
-          w.answer(act, { ok: true, more: { panel: { html: given } } });
-        else w.answer(act, { ok: false, error: given.error ?? 'no', more: given });
+        const given = world.pages[name ?? ''];
+        if (given === null) continue;
+        const html = given ?? '<p>a panel</p>';
+        const title = views.find((one) => one.name === name)?.title ?? '';
+        if (typeof html === 'string') w.answer(act, { ok: true, more: { panel: { html, title } } });
+        else w.answer(act, { ok: false, error: html.error ?? 'no', more: html });
       } else {
         w.answer(act, { ok: true });
       }

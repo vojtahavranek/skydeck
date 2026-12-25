@@ -61,7 +61,7 @@ type Outcome = { ok: true } | { ok: false; error: string };
 export interface Panels {
   /** How many the last scan found. */
   count(): number;
-  /** Their names and titles, sanitised, as the last scan found them. */
+  /** The names and titles, sanitised, of those without a problem, as the last scan found them. */
   listed(): { name: string; title: string }[];
   /** The panels as they are now. */
   views(): PanelView[];
@@ -77,7 +77,9 @@ export interface Panels {
     pageId: string,
     name: string,
     run: number,
-  ): Promise<{ ok: true; html: string } | { ok: false; error: string; off: boolean }>;
+  ): Promise<
+    { ok: true; html: string; title: string } | { ok: false; error: string; off: boolean }
+  >;
   /** Nothing when the page's opening is another one. */
   close(pageId: string, run: number): void;
   /** `line`: the text of one JSON value, for the program. */
@@ -344,7 +346,10 @@ export function createPanels(deps: PanelsDeps): Panels {
   return {
     count: () => panels.length,
 
-    listed: () => panels.map(({ name, title }) => ({ name: sanitize(name), title })),
+    listed: () =>
+      panels
+        .filter((panel) => panel.problem === null)
+        .map(({ name, title }) => ({ name: sanitize(name), title: sanitize(title) })),
 
     views() {
       const record = readRecord(store);
@@ -409,7 +414,7 @@ export function createPanels(deps: PanelsDeps): Panels {
       if (panel.program !== null) await start(opening, panel.program);
       if (opening.over) return { ok: false, error: CLOSED, off: false };
       sendNext(opening);
-      return { ok: true, html: page.html };
+      return { ok: true, html: page.html, title: sanitize(panel.title) };
     },
 
     close(pageId, run) {

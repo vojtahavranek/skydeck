@@ -434,7 +434,7 @@ test('one title bar', async (t) => {
   await t.test(
     'what moves the window: the bar, the name, the counts, the notices; no control, and nothing that lies over the bar',
     async (t) => {
-      const w = await world(t, chromium, 'window-controls-overlay', MOST);
+      const w = await world(t, chromium, 'window-controls-overlay', MOST, 1);
       const { page } = w;
       await fill(page, true);
       /** What Edge makes of the regions: each laid-out one in the page's order, a later one over
@@ -464,6 +464,7 @@ test('one title bar', async (t) => {
       const clicks = [
         '#notify-on',
         '#update-button',
+        '#panels-button',
         '#switch-button',
         '#settings-button',
         ...MOST.map((_, i) => `:nth-match(.status-button, ${i + 1})`),
@@ -478,6 +479,12 @@ test('one title bar', async (t) => {
       assert.equal(await moves(panel.x + panel.width / 2, panel.y + 0.5), false, 'the panel');
       await page.locator('.status-button').first().click();
       await page.locator('.status-panel').waitFor({ state: 'hidden', timeout: PAGE_WAIT_MS });
+
+      await page.click('#panels-button');
+      const list = await page.locator('.panels-list').boundingBox();
+      assert.ok(list !== null && list.y < AREA_HEIGHT, 'the list reaches into the bar');
+      assert.equal(await moves(list.x + list.width / 2, list.y + 0.5), false, 'the list of panels');
+      await page.click('#panels-button');
 
       // With each layer over the whole window open, nothing of the bar moves it.
       const [x, y] = await middle('.titlebar .spacer');

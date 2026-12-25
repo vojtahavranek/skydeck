@@ -58,7 +58,11 @@ describe('panels on a server', () => {
     assert.equal(existsSync(join(folder, 'pids')), false);
 
     const opened = await open(page, 'echo', 2);
-    assert.deepEqual(opened.panel, { html: '<p>a panel</p>' }, JSON.stringify(opened));
+    assert.deepEqual(
+      opened.panel,
+      { html: '<p>a panel</p>', title: secret },
+      JSON.stringify(opened),
+    );
     const program = await programPids(t, folder);
     assert.equal(program.alive(), 2);
     const none = '{"got":{"type":"session","session":null}}';

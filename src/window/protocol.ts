@@ -913,8 +913,8 @@ export interface ResultMessage {
   buttons?: ButtonView[];
   /** `panels` only, with `ok`: the panels, by name. */
   panels?: PanelView[];
-  /** `panel-open` only, with `ok`: the panel's page. */
-  panel?: { html: string };
+  /** `panel-open` only, with `ok`: the panel's page and its title, both just read. */
+  panel?: { html: string; title: string };
   /** `panel-open` only, with its refusal: the panel is not turned on. */
   panelOff?: true;
 }

@@ -2738,7 +2738,7 @@ describe('the panels (S2 7.12)', () => {
   };
   type Opened = Awaited<ReturnType<NonNullable<ActionDeps['panels']>['open']>>;
 
-  function withPanels(d: TestDeck, opened: Opened = { ok: true, html: '\u001b<p>' }) {
+  function withPanels(d: TestDeck, opened: Opened = { ok: true, html: '\u001b<p>', title: 'P' }) {
     const events: string[] = [];
     const say = (event: string) => {
       events.push(event);
@@ -2782,7 +2782,7 @@ describe('the panels (S2 7.12)', () => {
     assert.deepEqual(await h.act({ t: 'act', id: 3, kind: 'panel-off', name: 'p' }), ok(3));
     assert.deepEqual(await h.act({ t: 'act', id: 4, kind: 'panel-open', name: 'p', run: 5 }), {
       ...ok(4),
-      panel: { html: '\u001b<p>' },
+      panel: { html: '\u001b<p>', title: 'P' },
     });
     assert.deepEqual(await h.act({ t: 'act', id: 5, kind: 'panel-close', run: 5 }), ok(5));
     // `check`: the startup files are looked at before the program starts (S2 5.2).

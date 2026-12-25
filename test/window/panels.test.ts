@@ -122,7 +122,7 @@ function world(
     async opened(name = 'p', page = 'a') {
       w.put(name, { title: 'P', program: ['node', 'data.mjs'] });
       w.on(name);
-      assert.deepEqual(await panels.open(page, name, 1), { ok: true, html: PAGE });
+      assert.deepEqual(await panels.open(page, name, 1), { ok: true, html: PAGE, title: 'P' });
       return w.program(pipes.programs.length - 1);
     },
     program(at = 0) {
@@ -221,6 +221,10 @@ describe('the list of panels', () => {
       { name: 'p', title: 'P' },
       { name: 'zz', title: 'Z' },
     ]);
+    w.put('Tests', { title: 'cannot be turned on' });
+    w.panels.scan();
+    assert.equal(w.panels.count(), 3);
+    assert.equal(w.panels.listed().length, 2, 'only those that can be opened are offered');
     for (let n = 0; n < MAX_PANELS; n++) mkdirSync(join(w.dir, `b${n}`));
     rmSync(join(w.dir, 'p'), { recursive: true });
     w.panels.scan();
@@ -267,7 +271,7 @@ describe('opening a panel', () => {
     const w = world(t);
     w.put('p', { title: 'P' });
     w.on('p');
-    assert.deepEqual(await w.panels.open('a', 'p', 4), { ok: true, html: PAGE });
+    assert.deepEqual(await w.panels.open('a', 'p', 4), { ok: true, html: PAGE, title: 'P' });
     assert.deepEqual(w.pipes.programs, []);
     assert.deepEqual(w.news(), [{ run: 4, session: null }]);
     w.panels.input('a', 4, '1');

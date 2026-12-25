@@ -164,11 +164,24 @@ test('panels in the window', async (t) => {
     const first = await programPids(t, l.folder('p'));
     say(2);
     writeFileSync(join(l.folder('p'), 'panel.html'), `${SHOW}<p id="new">new</p>`);
+    writeFileSync(
+      join(l.folder('p'), 'panel.json'),
+      JSON.stringify({ title: 'New title', program: ['./run.sh'] }),
+    );
+    assert.equal(await page.textContent('.panel-title'), 'p');
 
     await reopened(page, () => page.click('.panel-head >> text=Reload'));
 
     await inPanel(page).locator('#data', { hasText: '{"n":2}' }).waitFor();
     await inPanel(page).locator('#new').waitFor();
+    const titles = await page.evaluate(() => [
+      document.querySelector('.panel-title')?.textContent,
+      document.querySelector('.panel-title')?.getAttribute('title'),
+      document.querySelector('#panel')?.getAttribute('aria-label'),
+      document.querySelector('.panel-frame')?.getAttribute('title'),
+    ]);
+    assert.deepEqual(titles, Array(4).fill('New title'));
+    assert.equal(await page.getAttribute('.panel-frame', 'tabindex'), '-1');
     assert.equal(await inPanel(page).locator('#data', { hasText: '{"n":1}' }).count(), 0);
     const second = await programPids(t, l.folder('p'), 2);
     await until(() => first.alive() === 0, 'the first run ended');
@@ -230,6 +243,65 @@ test('panels in the window', async (t) => {
     await row.waitFor({ timeout: PAGE_WAIT_MS });
     assert.match((await row.innerText()).replace(/\s+/g, ' '), /^p p off: it changed Runs .*sleep/);
     assert.equal(await page.isVisible('#panel'), false);
+  });
+
+  await t.test(
+    'a program that changed under the click is not turned on; the list says so',
+    async (t) => {
+      const l = await withPanels(t, chromium, { p: { program: sh('exec sleep 61') } }, ['p']);
+      const { page, d } = l;
+      await page.click('#panels-button');
+      const row = page.locator('.panels-row[data-name="p"]');
+      await until(async () => /sleep 61/.test(await row.innerText()), 'the program is shown');
+      writePanel(d.deck.places.panelsDir, 'p', { program: sh('exec sleep 62') });
+
+      await row.locator('.panels-on').click();
+
+      await until(async () => /sleep 62/.test(await row.innerText()), 'the new program is shown');
+      assert.equal(
+        await page.textContent('.panels-list > .panels-problem'),
+        'this panel changed since it was shown; look again',
+      );
+      assert.equal(await page.isVisible('#panel'), false);
+      await row.locator('.panels-on').click();
+      await page.waitForSelector('.panel-frame', { timeout: PAGE_WAIT_MS });
+    },
+  );
+
+  await t.test('no drag of the page’s own ends at the frame', async (t) => {
+    const w = await scripted(t, chromium, [panelView('a')]);
+    const { page } = w;
+    w.list({
+      ...scriptedList(
+        [
+          { id: S1, terminal: TERM_A, slot: 1 },
+          { id: S2, terminal: null, slot: null },
+        ],
+        [{ id: TERM_A, slot: 1, sessionId: S1 }],
+        null,
+        [{ id: 'cccccccccccc', of: TERM_A }],
+      ),
+      panels: 1,
+    });
+    await openFromList(page, 'a');
+    await page.mouse.click(700, 500);
+    await page.keyboard.press('Control+Shift+S');
+    await page.waitForSelector('#shell-bar:not([hidden])', { timeout: PAGE_WAIT_MS });
+    const events = (): Promise<string> =>
+      page.locator('.panel-frame').evaluate((one) => getComputedStyle(one).pointerEvents);
+    for (const from of ['#list-handle', '#shell-bar', `#list [data-id="${S1}"]`]) {
+      assert.equal(await events(), 'auto', from);
+      const box = await page.locator(from).boundingBox();
+      assert.ok(box !== null, from);
+      const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 10, y + 10, { steps: 3 });
+      assert.equal(await events(), 'none', from);
+      await page.mouse.move(x, y);
+      await page.mouse.up();
+    }
+    assert.equal(await events(), 'auto');
   });
 
   await t.test('the width: dragged over the frame, kept, and given back', async (t) => {
@@ -437,6 +509,21 @@ test('panels in the window', async (t) => {
       });
       assert.deepEqual(w.asked, ['panel-open a', 'panel-open a']);
       assert.equal(await w.page.isVisible('.panel-note'), false);
+
+      // Reload without a connection, and a connection lost before the answer: both are said.
+      w.pages['a'] = null;
+      const waits = async (): Promise<void> => {
+        await untilNote(w.page, /^not connected$/);
+        assert.equal(await w.page.locator('text=Start again').count(), 0);
+        await until(() => w.page.isHidden('.panel-note'), 'the next connection');
+      };
+      w.drop();
+      await untilNote(w.page, /^not connected$/);
+      await w.page.click('.panel-head >> text=Reload');
+      assert.equal(await w.page.textContent('.panel-note'), 'not connected');
+      await waits();
+      w.drop();
+      await waits();
     },
   );
 

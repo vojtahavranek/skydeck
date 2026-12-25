@@ -255,6 +255,7 @@ export function createPanels(dom, deps) {
     frame.src = '/panel-frame';
     opening.frame = frame;
     body.replaceChildren(frame);
+    return frame;
   };
 
   addEventListener('message', (event) => {
@@ -336,9 +337,24 @@ export function createPanels(dom, deps) {
   let holder = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let wordTimer = null;
+  /** The frame has it, or `dom.panel` holds it for the next one (`holdKeyboard`). */
   const hasKeyboard = () => {
-    const frame = open?.frame ?? null;
-    return frame !== null && doc.activeElement === frame;
+    const at = doc.activeElement;
+    return at !== null && (at === open?.frame || at === dom.panel);
+  };
+  /** Keeps the keyboard in the panel while its frame is replaced. */
+  const holdKeyboard = () => {
+    dom.panel.tabIndex = -1;
+    dom.panel.focus();
+  };
+  /** Ends that: to the new frame, or for null to the zone's holder. A dialog that took the keyboard
+   *  meanwhile keeps it. @param {HTMLIFrameElement | null} frame */
+  const passKeyboard = (frame) => {
+    if (doc.activeElement === dom.panel) {
+      if (frame === null) deps.giveKeyboard();
+      else frame.focus();
+    }
+    dom.panel.removeAttribute('tabindex');
   };
   /**
    * The rule of who has the keyboard (`keyboardRule`). It gives the keyboard back only from the word
@@ -430,8 +446,9 @@ export function createPanels(dom, deps) {
 
   // --- opening and closing ----------------------------------------------------------------------
 
-  const clear = () => {
-    const hadKeyboard = hasKeyboard();
+  /** `keep`: another frame follows at once, and the keyboard stays in the panel. */
+  const clear = (keep = false) => {
+    const hadKeyboard = !keep && hasKeyboard();
     open = null;
     clearOffer();
     offeredAt = -Infinity;
@@ -441,6 +458,7 @@ export function createPanels(dom, deps) {
       look();
       deps.giveKeyboard();
     }
+    if (!keep) dom.panel.removeAttribute('tabindex');
   };
 
   const closeOpen = () => {
@@ -455,13 +473,22 @@ export function createPanels(dom, deps) {
     drawList();
   };
 
+  /** @param {string} text */
+  const setTitle = (text) => {
+    title.textContent = text;
+    title.title = text;
+    dom.panel.setAttribute('aria-label', text);
+  };
+
   /**
    * Opens the panel, in the place of the one that is open: the server ends that one's program.
    * @param {string} name
-   * @param {string} shownTitle
+   * @param {string} shownTitle  until the answer brings the one just read
+   * @param {boolean} [keepKeyboard]  the open one has the keyboard, and the new frame gets it
    */
-  const openPanel = (name, shownTitle) => {
-    clear();
+  const openPanel = (name, shownTitle, keepKeyboard = false) => {
+    if (keepKeyboard) holdKeyboard(); // before the frame goes
+    clear(keepKeyboard);
     /** @type {Opening} */
     const opening = {
       name,
@@ -477,20 +504,20 @@ export function createPanels(dom, deps) {
       maySend: sendLimit(),
     };
     open = opening;
-    title.textContent = shownTitle;
-    title.title = shownTitle;
-    dom.panel.setAttribute('aria-label', shownTitle);
+    setTitle(shownTitle);
     dom.panel.hidden = false;
     dom.bar.hidden = false;
     dom.main.dataset['panel'] = '';
     kept.set(OPEN_KEY, name);
     kept.set(LAST_KEY, name);
+    if (!connected) say(NOT_CONNECTED);
     drawList();
     void deps.act({ kind: 'panel-open', name, run: opening.run }).then((result) => {
       if (open !== opening || !connected) return; // a lost connection: the next welcome opens it
       if (result.ok && result.panel !== undefined) {
         opening.html = result.panel.html;
-        showFrame(opening);
+        setTitle(result.panel.title);
+        passKeyboard(showFrame(opening));
         return;
       }
       if (result.panelOff === true) {
@@ -499,11 +526,12 @@ export function createPanels(dom, deps) {
         return;
       }
       settle();
+      passKeyboard(null);
       sayEnded(result.error ?? 'the panel could not be opened', []);
     });
   };
-  const reopen = () => {
-    if (open !== null) openPanel(open.name, title.textContent ?? '');
+  const reopen = (keepKeyboard = false) => {
+    if (open !== null) openPanel(open.name, title.textContent ?? '', keepKeyboard);
   };
 
   // --- the list under the button ----------------------------------------------------------------
@@ -732,7 +760,8 @@ export function createPanels(dom, deps) {
     /** The connection is open: the server knows nothing of an opening of the last one. */
     connected() {
       connected = true;
-      reopen();
+      // No act of the user: a keyboard that is in the panel by right stays there.
+      reopen(holding === 'kept' && hasKeyboard());
     },
     lost() {
       connected = false;

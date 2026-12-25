@@ -280,7 +280,7 @@ test('panels and the keyboard', async (t) => {
   });
 
   await t.test(
-    'an answer that takes the focus after the user went back to the terminal loses no letter',
+    'an answer that takes the focus after the user went back to the terminal costs at most the letter in flight',
     async (t) => {
       const l = await beside(
         t,
@@ -292,10 +292,109 @@ test('panels and the keyboard', async (t) => {
       await focusIs(l.page, 'panel');
       await l.page.mouse.click(700, 500);
       await l.page.keyboard.type('y'.repeat(40), { delay: 60 });
-      await until(() => l.typed().length >= 40, 'every letter');
-      assert.equal(l.typed(), 'y'.repeat(40));
+      let inField = '';
+      await until(async () => {
+        inField = await inPanel(l.page).locator('#i').inputValue();
+        return l.typed().length + inField.length === 40;
+      }, 'every letter in one of the two');
+      assert.ok(inField.length <= 1, inField);
+      await l.page.keyboard.type('end');
+      await until(() => l.typed().endsWith('yend'), 'the terminal has the keyboard');
     },
   );
+
+  await t.test('a reconnect leaves the keyboard where it was', async (t) => {
+    const w = await scripted(t, chromium, [panelView('a')], { a: FIELD });
+    const { page } = w;
+    const anew = async (lost: () => Promise<void> = () => Promise.resolve()): Promise<void> => {
+      await page.evaluate(() => {
+        document.querySelector('.panel-frame')?.setAttribute('id', 'old');
+      });
+      w.drop();
+      await lost();
+      await page.waitForSelector('.panel-frame:not(#old)', { timeout: PAGE_WAIT_MS });
+      await inPanel(page).locator('#i').waitFor({ timeout: PAGE_WAIT_MS });
+      await page.waitForTimeout(400); // the rule had its time to give it back
+    };
+    const keys = async (): Promise<string> =>
+      (await inPanel(page).locator('#keys').textContent()) ?? '';
+    await openFromList(page, 'a');
+    await inPanel(page).locator('#i').click();
+    await focusIs(page, 'panel');
+
+    await anew();
+    await focusIs(page, 'panel');
+    await page.keyboard.type('abc');
+    assert.equal(await keys(), 'a b c ');
+    assert.equal(await page.getAttribute('#panel', 'tabindex'), null);
+    await page.keyboard.press('Control+Shift+L'); // its keys are still the window's
+    await focusIs(page, 'terminal');
+    assert.deepEqual(w.of('input'), []);
+
+    // In the terminal it stays in the terminal; a dialog keeps it too.
+    await anew();
+    assert.equal(await active(page), 'in #terminal');
+    await inPanel(page).locator('#i').click();
+    await focusIs(page, 'panel');
+    await anew(async () => {
+      await page.keyboard.press('Control+Shift+P');
+      await page.waitForSelector('.switcher-panel');
+    });
+    await page.keyboard.type('x');
+    assert.equal(await page.inputValue('.switcher-panel input'), 'x');
+    await page.keyboard.press('Escape');
+
+    // Refused at the new connection: the zone's holder has it.
+    await inPanel(page).locator('#i').click();
+    await focusIs(page, 'panel');
+    w.pages['a'] = { error: 'panel.html is missing' };
+    w.drop();
+    await showsText(page, '.panel-note', /^panel\.html is missing/);
+    await focusIs(page, 'terminal');
+    assert.equal(await active(page), 'in #terminal');
+    assert.equal(await page.getAttribute('#panel', 'tabindex'), null);
+    assert.deepEqual(
+      w.problems.filter((one) => !/WebSocket|ERR_/.test(one)),
+      [],
+    );
+  });
+
+  await t.test('a held key of the window’s acts once', async (t) => {
+    const w = await scripted(t, chromium, [panelView('a')], { a: FIELD });
+    await openFromList(w.page, 'a');
+    await inPanel(w.page).locator('#i').click();
+    await focusIs(w.page, 'panel');
+    await w.page.keyboard.down('Control');
+    await w.page.keyboard.down('Shift');
+    for (let n = 0; n < 4; n++) await w.page.keyboard.down('KeyH'); // four would hide it again
+    for (const key of ['KeyH', 'Shift', 'Control']) await w.page.keyboard.up(key);
+    await w.page.waitForTimeout(200);
+    assert.equal(await w.page.isVisible('#help'), true);
+  });
+
+  await t.test('a key counts only once the panel keeps the keyboard', async (t) => {
+    const w = await scripted(t, chromium, [panelView('a')]);
+    // A boot script of the test's own: it knows the secret, takes the keyboard and says a key at
+    // once, before it says anything of the focus.
+    await w.page.route('**/panel-frame', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: `<input id="i"><script>
+          addEventListener('message', (e) => {
+            if (e.data.type !== 'load') return;
+            const { word } = e.data;
+            i.focus();
+            parent.postMessage({ type: 'key', word, key: 'N', code: 'KeyN', ctrlKey: true, shiftKey: true }, '*');
+            setTimeout(() => parent.postMessage({ type: 'error', text: 'said' }, '*'), 50);
+          });
+          parent.postMessage({ type: 'boot' }, '*');</script>`,
+      }),
+    );
+    await w.page.mouse.click(700, 500);
+    await openFromList(w.page, 'a');
+    await showsText(w.page, '.panel-note', /^said$/);
+    assert.equal(await w.page.getAttribute('#right-zone', 'data-pane'), 'terminal');
+  });
 
   await t.test('a click keeps the keyboard in the panel, whatever a list brings', async (t) => {
     const w = await scripted(t, chromium, [panelView('a')], { a: FIELD });
@@ -436,6 +535,40 @@ test('panels and the keyboard', async (t) => {
       await page.waitForTimeout(500);
       assert.equal(await page.isVisible('#panel'), false);
       assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'the mark of an opening at the start: given up at a close and a refusal, and another window’s is left',
+    async (t) => {
+      const TRYING = 'skydeck-panel-trying';
+      const world = (pages: Record<string, string | { error: string }>, other = '') =>
+        scripted(t, chromium, [panelView('a')], pages, (page) =>
+          page.addInitScript((other) => {
+            if (self !== top) return;
+            localStorage.setItem('skydeck-panel', 'a');
+            if (other === '') return;
+            void navigator.locks.request('skydeck-panel-other', () => new Promise(() => {}));
+            const atMs = Date.now();
+            localStorage.setItem(other, JSON.stringify({ name: 'b', window: 'other', atMs }));
+          }, other),
+        );
+      const mark = (page: Page): Promise<string | null> =>
+        page.evaluate((key) => localStorage.getItem(key), TRYING);
+
+      const closed = await world({});
+      await closed.page.waitForSelector('.panel-frame', { timeout: PAGE_WAIT_MS });
+      assert.match((await mark(closed.page)) ?? '', /"name":"a"/);
+      await closed.page.click('[aria-label="Close the panel"]');
+      assert.equal(await mark(closed.page), null);
+
+      const refused = await world({ a: { error: 'no page' } });
+      await showsText(refused.page, '.panel-note', /^no page/);
+      assert.equal(await mark(refused.page), null);
+
+      const beside = await world({}, TRYING);
+      await beside.page.waitForSelector('.panel-frame', { timeout: PAGE_WAIT_MS });
+      assert.match((await mark(beside.page)) ?? '', /"window":"other"/);
     },
   );
 

@@ -2413,7 +2413,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `panels` | — | 7.12: the panels, answered `ok` with `panels`, by name: each its `name`, `title`, `state` (`new`, `off`, `on`, or `changed`: turned on once, as something else), `rev` (10.2), `program` (its words, a control character written out as `\u{1b}`, or null), `folder` (`~/…`), `from` (`owner/repo at 1a2b3c4`, or null for a folder skydeck did not fetch) and `problem` (why it cannot be turned on, or null). |
 | `panel-on` | `name`, `rev` | 7.12: turns the panel on as it was shown; refused with `this panel changed since it was shown; look again` when `rev` is not today's. |
 | `panel-off` | `name` | 7.12: turns it off and ends it in every page. |
-| `panel-open` | `name`, `run` (a number of the page's own for this opening) | 7.12: ends the page's open panel, starts this one's program and answers `ok` with `panel.html`, its page. A panel that is not on is refused with `panelOff` true beside the words. A program that cannot start is told as one that ended. |
+| `panel-open` | `name`, `run` (a number of the page's own for this opening) | 7.12: ends the page's open panel, starts this one's program and answers `ok` with `panel`: `html`, its page, and `title`, both just read. A panel that is not on is refused with `panelOff` true beside the words. A program that cannot start is told as one that ended. |
 | `panel-close` | `run` | 7.12: ends that opening; `ok` also when it is gone. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
@@ -4965,8 +4965,8 @@ form has a second command, `> settings` (12.13), and from follow-up F41 a third,
 each offered when what follows the `>`, trimmed and lower-cased, is a start of its name of at least
 one letter — the server's answer, never the page's (`settingsCommand`, `tourCommand`,
 `src/window/view/search/switcher.ts`) —, and each starts nothing, so a click on its line acts as
-Enter does. The panels add one command each, `> panel <name>` (7.12), by the same rule (`>p` offers them
-all, `> panel te` those that start so, at most 20; `panelCommands`), its line `Panel: Tests (tests)`:
+Enter does. The panels add one command each, `> panel <name>` (7.12), by the same rule (`>p` offers all
+that have no problem, `> panel te` those that start so, at most 20; `panelCommands`), its line `Panel: Tests (tests)`:
 Enter or a click does what a click on the panel in the list under `Panels` does (12.1), and opens that
 list at a panel that is not on, so it runs only what the user turned on.
 
@@ -5238,7 +5238,8 @@ pressed outside it. The bare modifier keys do reach the panel.
 *Who has the keyboard.* While a panel has it the key bar says `Focus: panel` and the coloured edge
 is the panel's. It is reached by a click in it, and left by Ctrl+Shift+L, a click elsewhere or its
 close, which gives it to the zone's holder. Opening a panel gives it no keyboard. A terminal that
-only a list brings does not take the keyboard from a panel; the user's own resume does. The switcher
+only a list brings does not take the keyboard from a panel; the user's own resume does. A panel
+opened anew at a new connection keeps a keyboard it had; a refused one gives it to the zone's holder. The switcher
 gives it back to the panel (the page is inert under it, so the panel's own field is no longer its
 active element).
 
@@ -6794,7 +6795,11 @@ there opens it (12.6). No word of the frame about what the user did is believed 
 panel shares the frame. A frame that says `boot` a second time, because the panel says so or loaded
 its document again, is given nothing.
 
-**What a hostile panel can still do to the keyboard** (12.9). When it takes the keyboard, a letter or
+**What a panel's `focus()` costs** (12.9). The page hears of it only afterwards, so a letter typed in
+the instant a panel takes the focus can land in the panel, also with an honest one, such as a panel
+that focuses its field when an answer comes.
+
+**What a hostile panel can still do to the keyboard.** When it takes the keyboard, a letter or
 two typed until it is given back can go to it; and it can claim the press of a real click in it for
 half a second. The secret keeps it from more: it cannot say the boot script's words, so it cannot
 press a key of the window's.
