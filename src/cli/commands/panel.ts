@@ -1,8 +1,8 @@
 // `skydeck panel add <owner/repo[/folder]> [--name <name>] | panel update <name> | panel remove <name>`
 // (design 7.5): panels of the window from GitHub. A panel is turned on in the window only.
-import { UsageError } from '../../platform/errors.ts';
+import { SkydeckError, UsageError } from '../../platform/errors.ts';
 import { addPanel, removePanel, sourceOf, updatePanel } from '../../panels/add.ts';
-import type { Fetched, PanelsPlace } from '../../panels/add.ts';
+import type { Fetched, Listed, PanelsPlace } from '../../panels/add.ts';
 import { PANEL_NAME } from '../../panels/folder.ts';
 import { originText } from '../../panels/record.ts';
 import { sanitize } from '../../text/sanitize.ts';
@@ -21,7 +21,8 @@ const SPEC: ArgSpec = {
 Panels are small pages beside the terminal in the window; docs/panels.md says how to make one.
 
   panel add <owner/repo>          fetch a panel from GitHub with git, turned off; --name gives it
-                                  another name than the repository's
+                                  another name than the repository's; of a repository with
+                                  panels in folders, only list them
   panel add <owner/repo/folder>   fetch only the panel in that folder of the repository, under the
                                   folder's name
   panel update <name>             fetch it again; when it changed it is off until you turn it on
@@ -46,6 +47,18 @@ function runsText({ panel }: Fetched): string {
     : `it will run: ${sanitize(shellJoin(panel.program.map(visible)))}`;
 }
 
+function listText(repo: string, { panels, more }: Listed): string {
+  const lines = panels.map(({ name, title, problem }) => {
+    const what =
+      problem === null
+        ? `${title}: skydeck panel add ${repo}/${name}`
+        : `cannot be used as a panel: ${problem}`;
+    return `  ${sanitize(name)}  ${sanitize(what)}\n`;
+  });
+  const rest = more === 0 ? '' : `  and ${more} more\n`;
+  return `${repo} holds panels in folders; add the one you want:\n${lines.join('')}${rest}`;
+}
+
 function add(ctx: Context, reference: string, given: string | undefined): Promise<number> {
   const source = sourceOf(reference);
   if (source === null) {
@@ -61,6 +74,10 @@ function add(ctx: Context, reference: string, given: string | undefined): Promis
   }
   return withPanels(ctx, async (place) => {
     const added = await addPanel(place, source, name);
+    if (added.kind === 'listed') {
+      ctx.io.stdout(listText(source.repo, added));
+      throw new SkydeckError(`${source.repo} is not one panel; nothing was added`);
+    }
     ctx.io.stdout(
       `added "${sanitize(added.panel.title)}" as ${name} (${originText(added.from)}), turned off\n` +
         `${runsText(added)}\n${TURN_ON}\n`,

@@ -771,7 +771,10 @@ must be a folder for git (`git ls-tree`: no file, link or submodule) and, by `ls
 link would lead out of the clone, into any folder of the user's. `update` of such a panel compares
 the folder's git tree, not the commit: while only something else in the repository changed, nothing
 is written and the panel stays on. A folder that is gone, or is no panel now, is refused, and the
-panel stays as it is.
+panel stays as it is. `add <owner>/<repo>` of a repository without a `panel.json` at its top, but
+with one in folders there, installs nothing: it prints those folders by name, at most 50, each with
+its title and the command that adds it, or with what is wrong with it, and exits 1. Folders whose
+name starts with `.` and links are left out.
 
 `remove` takes any panel away, also one made by hand. What an
 update replaces and what is removed is moved to `panels/.previous/<name>`, where the one before it is

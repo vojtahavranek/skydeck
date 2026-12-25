@@ -350,6 +350,66 @@ describe('a folder of a repository', () => {
     assert.equal(w.shown('tests').state, 'on');
   });
 
+  test('add of the repository alone lists its panels and installs nothing', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/panels', {
+      ...MANY,
+      'broken/panel.json': '{',
+      'Bad\u001b[31mName/panel.json': manifest('Bad'),
+      'Bad\u001b[31mName/panel.html': 'x',
+      'red/panel.json': manifest('A\u001b[31mred'),
+      'red/panel.html': 'x',
+      'docs/a.md': 'no panel',
+      '.github/panel.json': manifest('Hidden'),
+      '.github/panel.html': 'x',
+    });
+    symlinkSync(writePanel(w.s.home, 'outside', {}), join(repo.other, 'link'));
+    repo.push('a link', {});
+
+    const r = await w.skydeck('add', 'someone/panels');
+
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stdout,
+      'someone/panels holds panels in folders; add the one you want:\n' +
+        "  BadName  cannot be used as a panel: the folder's name may hold small letters, digits and - only, at most 40, and not start with -\n" +
+        '  broken  cannot be used as a panel: panel.json is not JSON\n' +
+        '  notes  Notes: skydeck panel add someone/panels/notes\n' +
+        '  red  Ared: skydeck panel add someone/panels/red\n' +
+        '  tests  Tests: skydeck panel add someone/panels/tests\n',
+    );
+    assert.equal(r.stderr, 'skydeck: someone/panels is not one panel; nothing was added\n');
+    assert.deepEqual(entries(w), []);
+    withStore(w.places, (store) => assert.equal(readRecord(store).size, 0));
+  });
+
+  test('the list ends after as many as skydeck shows, and says how many more there are', async (t) => {
+    const w = world(t);
+    const names = Array.from({ length: MAX_PANELS + 2 }, (_, i) => `p${100 + i}`);
+    const files = names.flatMap((name) => [
+      [`${name}/panel.json`, manifest(name)],
+      [`${name}/panel.html`, 'x'],
+    ]);
+    onGitHub(w.s, 'someone/panels', Object.fromEntries(files));
+    const lines = (await w.skydeck('add', 'someone/panels')).stdout.split('\n');
+    assert.equal(lines.length, 1 + MAX_PANELS + 2);
+    assert.match(lines[MAX_PANELS] ?? '', /^ {2}p149 /);
+    assert.deepEqual(lines.slice(-2), ['  and 2 more', '']);
+  });
+
+  test('a panel at the top is the panel, whatever its folders hold, also when it is broken', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/both', { ...MANY, ...FILES });
+    assert.equal((await w.skydeck('add', 'someone/both')).code, 0);
+    assert.deepEqual(w.shown('both'), { state: 'off', from: 'someone/both' });
+    assert.ok(existsSync(join(w.panels, 'both', 'notes', 'panel.html')));
+
+    repo.push('broken', { 'panel.html': null });
+    const r = await w.skydeck('add', 'someone/both', '--name', 'again');
+    assert.equal(r.stdout, '');
+    assert.match(r.stderr, /someone\/both cannot be used as a panel: panel\.html is missing/);
+  });
+
   test('update: a change elsewhere leaves the panel on, one in its folder turns it off', async (t) => {
     const w = world(t);
     const repo = onGitHub(w.s, 'someone/panels', MANY);
@@ -412,7 +472,12 @@ describe('a folder of a repository', () => {
 
   test('what is no folder with a panel is refused, and nothing is left', async (t) => {
     const w = world(t);
-    const repo = onGitHub(w.s, 'someone/panels', { ...MANY, file: 'x', 'docs/a.md': 'x' });
+    const repo = onGitHub(w.s, 'someone/panels', {
+      ...MANY,
+      file: 'x',
+      'docs/deeper/panel.json': manifest('Deeper'),
+      'docs/deeper/panel.html': 'x',
+    });
     // A panel of the user's, where a link of the repository leads.
     const outside = writePanel(w.s.home, 'outside', {});
     symlinkSync(outside, join(repo.other, 'link'));

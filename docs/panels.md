@@ -177,13 +177,13 @@ while True:
 ## Share one, or fetch one
 
 Put the panel's files at the top of a GitHub repository. Then anybody can run
-`skydeck panel add owner/repo`. Or put many panels into one repository, each in a folder at its top
-that is named as a panel is and holds all it needs: `skydeck panel add owner/repo/folder` fetches only
-that one. A panel gets the repository's or the folder's name (`--name` gives it another). The command
-prints the program it will run, and the panel is off until you turn it on.
-`skydeck panel update <name>` fetches it again; after a change in its files it is off until you turn it
-on again. `skydeck panel remove <name>` takes any panel away. What an update replaced or you removed
-is kept in `panels/.previous/` until the next one of that name.
+`skydeck panel add owner/repo`. Or put many panels into one repository, each in a folder at its top,
+named as a panel is, that holds all it needs: `skydeck panel add owner/repo/folder` fetches only
+that one; without the folder they are listed. A panel gets the repository's or the folder's name
+(`--name` gives it another). The command prints the program it will run, and the panel is off until
+you turn it on. `skydeck panel update <name>` fetches it again; after a change in its files it is off
+until you turn it on again. `skydeck panel remove <name>` takes any panel away. What an update
+replaced or you removed is kept in `panels/.previous/` until the next one of that name.
 
 ## What the fence is good for, and what it is not
 

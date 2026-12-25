@@ -15,7 +15,7 @@ import { describeError } from '../sessions/problems.ts';
 import type { Store } from '../store/store.ts';
 import { commitOf, gitEnv, gitOn } from '../update/git.ts';
 import type { Git } from '../update/git.ts';
-import { MAX_PANELS, PANEL_NAME, readPanel, readPanels } from './folder.ts';
+import { MANIFEST, MAX_PANELS, PANEL_NAME, readPanel, readPanels } from './folder.ts';
 import type { Panel } from './folder.ts';
 import { OBJECT_ID, forget, originOf, readRecord, setOrigin } from './record.ts';
 import type { Origin, OriginFolder } from './record.ts';
@@ -57,8 +57,24 @@ export interface Fetched {
   from: Origin;
 }
 
-/** Fetches `source` as the panel `name`, turned off. Both have been checked. */
-export async function addPanel(place: PanelsPlace, source: Source, name: string): Promise<Fetched> {
+/** The panels in the folders at the top of a repository that is none itself. */
+export interface Listed {
+  kind: 'listed';
+  /** By name, at most MAX_PANELS; also those that could not be added, with their `problem`. */
+  panels: Panel[];
+  /** How many more there are. */
+  more: number;
+}
+
+/**
+ * Fetches `source` as the panel `name`, turned off. Both have been checked. A repository that only
+ * holds panels in folders is not guessed about: they are listed, and nothing is added.
+ */
+export async function addPanel(
+  place: PanelsPlace,
+  source: Source,
+  name: string,
+): Promise<({ kind: 'added' } & Fetched) | Listed> {
   const { files, uid } = place.platform;
   const path = join(place.dir, name);
   const refuseTaken = (): void => {
@@ -73,11 +89,32 @@ export async function addPanel(place: PanelsPlace, source: Source, name: string)
   }
   const unchanged = 'nothing was added';
   return withClone(place, source, unchanged, (clone) => {
+    const listed = source.folder === null ? panelsIn(place, clone.path) : null;
+    if (listed !== null) return listed;
     refuseUnusable(place, source, clone, name, unchanged);
     refuseTaken(); // it may have come while git ran
     attempt(`cannot put the panel at ${path}`, () => files.rename(clone.path, path));
-    return keepOrigin(place, name, clone.at);
+    return { kind: 'added', ...keepOrigin(place, name, clone.at) };
   });
+}
+
+/**
+ * The top-level folders of the clone `root` that hold a `panel.json`; null when it holds one itself
+ * or none does. A link is no folder here: it could lead out of the clone.
+ */
+function panelsIn({ platform: { files, uid } }: PanelsPlace, root: string): Listed | null {
+  if (files.lstat(join(root, MANIFEST)) !== null) return null;
+  const names = files.list(root).filter((name) => {
+    const path = join(root, name);
+    if (name.startsWith('.') || files.lstat(path)?.kind !== 'dir') return false;
+    return files.lstat(join(path, MANIFEST)) !== null;
+  });
+  if (names.length === 0) return null;
+  const panels = names
+    .slice(0, MAX_PANELS)
+    .map((name) => readPanel(files, join(root, name), name, uid))
+    .filter((panel) => panel !== null);
+  return { kind: 'listed', panels, more: names.length - panels.length };
 }
 
 export type Updated =
