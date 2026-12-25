@@ -48,6 +48,7 @@ import { stopServer } from '../../../src/window/lifecycle.ts';
 import { pidLineState } from '../../../src/window/pidline.ts';
 import { listKeeperLines, readServerJson } from '../../../src/window/runtime.ts';
 import type { ServerJson } from '../../../src/window/runtime.ts';
+import { launchAddress } from '../../fixtures/fake-edge/address.ts';
 import { outcomeOf, present } from '../../fixtures/fake-edge/page.ts';
 import type { Presented } from '../../fixtures/fake-edge/page.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
@@ -514,9 +515,9 @@ function windowHarness(
 
 /** The address the fake Edge was given, split: port and launch token. */
 function appOf(run: EdgeRun): { port: number; token: string } {
-  const app = run.argv.find((arg) => arg.startsWith('--app='));
-  assert.ok(app !== undefined, `an --app argument: ${JSON.stringify(run.argv)}`);
-  const match = /^--app=http:\/\/127\.0\.0\.1:([0-9]+)\/#t=([A-Za-z0-9_-]{43})$/.exec(app);
+  const app = launchAddress(run.argv);
+  assert.ok(app !== null, `a launch address: ${JSON.stringify(run.argv)}`);
+  const match = /^http:\/\/127\.0\.0\.1:([0-9]+)\/#t=([A-Za-z0-9_-]{43})$/.exec(app);
   assert.ok(match !== null, app);
   return { port: Number(match[1]), token: match[2] ?? '' };
 }
@@ -900,6 +901,106 @@ describe('skydeck window: no server running (S2 5.1, 5.2, 5.3)', () => {
     assert.deepEqual(h.started, []);
     assert.deepEqual(h.requests, []);
     assert.equal(h.server(), null);
+  });
+});
+
+describe('skydeck window with window.appId (S2 5.3): the installed app at the same address', () => {
+  const APP_ID = 'abcdefghijklmnopabcdefghijklmnop';
+
+  /** What Edge gets for the app: the id and the address, no `--app`, the other three as always. */
+  const assertAppRun = (h: Harness, at: number): string => {
+    const run = h.edgeRuns()[at];
+    assert.ok(run !== undefined);
+    const { port, token } = appOf(run);
+    assert.equal(port, h.server()?.port);
+    assert.deepEqual(run.argv, [
+      `--app-id=${APP_ID}`,
+      `--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:${port}/#t=${token}`,
+      `--user-data-dir=${PROFILE}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+    ]);
+    return token;
+  };
+
+  test('the start: the page uses the token, the line, exit 0, the token dropped and printed nowhere; a second run while it is open starts nothing', async (t) => {
+    const h = windowHarness(t, { appId: APP_ID });
+
+    const r = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, SUCCESS);
+    assert.equal(r.stderr, '');
+    assert.equal(h.edgeRuns().length, 1);
+    const token = assertAppRun(h, 0);
+    assert.deepEqual(
+      h.presentations().map((p) => p.outcome),
+      ['welcome'],
+    );
+    assert.equal(await h.client().tokenState(mintedId(h)), 'used');
+    assert.equal(h.asked('POST', '/token/drop').length, 1, 'the token is given up');
+    for (const text of [r.stdout, r.stderr, h.d.serverLog().join('\n')]) {
+      assert.ok(!text.includes(token), 'the launch token is in no output and no log');
+    }
+
+    const again = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
+
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(again.stdout, ALREADY_OPEN);
+    assert.deepEqual(tokensAsked(again), [], 'no token minted');
+    assert.equal(h.edgeRuns().length, 1, 'Edge not started again');
+  });
+
+  test('--restart: the open app comes back by itself, Edge not started; when it does not, the app is started again with a new token', async (t) => {
+    const h = windowHarness(t, { appId: APP_ID });
+    const first = await h.run([], { env: { FAKE_EDGE_PAGE: 'once' } });
+    assert.equal(first.code, 0, first.stderr);
+    const old = h.server();
+    assert.ok(old !== null);
+    const back = reconnectingPage(t, h, old.pid);
+    await noPageRecorded(h);
+
+    const r = await h.run(['--restart'], {
+      env: { FAKE_EDGE_PAGE: 'once' },
+      times: { reconnectMs: 15_000 },
+    });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, ALREADY_OPEN);
+    const presented = await back;
+    assert.equal(presented.outcome, 'welcome');
+    assert.equal(h.edgeRuns().length, 1, 'Edge not started again');
+
+    await noPageRecorded(h);
+    const gone = await h.run(['--restart'], {
+      env: { FAKE_EDGE_PAGE: 'once' },
+      times: { reconnectMs: 1000 },
+    });
+
+    assert.equal(gone.code, 0, gone.stderr);
+    assert.match(gone.stdout, SUCCESS);
+    assert.equal(h.edgeRuns().length, 2);
+    const runs = h.edgeRuns();
+    assert.ok(runs[0] !== undefined);
+    assert.notEqual(assertAppRun(h, 1), appOf(runs[0]).token, 'a token of its own');
+  });
+
+  test('no window connects: the line names window.appId, and without an id it is as it always was', async (t) => {
+    const line = (more: string): string =>
+      `skydeck: Edge was started, but no window connected within 0.3 seconds${more}; open the window in any browser with skydeck window --print-url\n`;
+    const h = windowHarness(t, { appId: APP_ID });
+    const r = await h.run([], { times: { pageMs: 300 } });
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stderr,
+      line(
+        ' (window.appId is set; if that app is not in the profile any more, null opens the plain window)',
+      ),
+    );
+
+    const plain = await windowHarness(t).run([], { times: { pageMs: 300 } });
+    assert.equal(plain.code, 1);
+    assert.equal(plain.stderr, line(''));
   });
 });
 

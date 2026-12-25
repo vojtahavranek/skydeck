@@ -236,6 +236,7 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
+| `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
@@ -748,6 +749,19 @@ directory, so no "UNC path" warning), and the arguments:
 --no-first-run
 --no-default-browser-check
 ```
+
+With configuration `window.appId` (an Edge app id, 32 letters a–p; default `null`) the first
+argument is two: `--app-id=<id>` and `--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:<port>/#t=<launch token>`.
+Edge then opens skydeck installed as an app in the window's profile, at the same address with the
+same token (seen with Edge started by hand with these arguments; a start by `skydeck window`, whose
+Edge is elevated, is W3's check), and only such an app gets the window controls overlay that lets the page's title bar
+take Edge's place (12.12); an `--app` window never does. The id is Edge's own and is not derived
+from the address, so it is configured, not computed; what Edge does with an id that is not
+installed in the profile was not tried (`skydeck window` then waits for a page as always, and with
+an id set its line about no window connecting names `window.appId`). An Edge
+on the same profile started with other rights (the window's Edge is started elevated, one from the
+Start menu or Win+R is not) makes Edge ask whether to restart the running one; Yes restarts it,
+and the sessions keep running, as they do whenever the window closes.
 
 `msedge.exe` hands off to an Edge that already runs on the same profile folder and exits at once
 (section 21), so its exit says nothing about the window; whether a page connected is what
@@ -5619,8 +5633,33 @@ default: a picture, and PNG files of 16, 32, 48, 192 and 512 pixels (the 192 and
 maskable icons) and a `favicon.ico` made from it and committed beside it in `web/icons/` (no build
 step: the files are made once from the picture and committed). `index.html` names the favicon
 (`<link rel="icon">`) and the manifest (`<link rel="manifest">`), whose `name` and `short_name` are
-`skydeck`, `display` `standalone`, and `icons` the PNGs. Whether Edge's app window and its taskbar
+`skydeck`, `display` `standalone`, `display_override` `["window-controls-overlay"]` (the page's
+title bar takes the place of Edge's where Edge allows it, "One title bar" below), and
+`icons` the PNGs. Whether Edge's app window and its taskbar
 button show it, and whether it is sharp there, is check W3. Low priority: stage E (19).
+
+**One title bar** (issue #255). In the installed app (5.3) the page is in the display mode
+`window-controls-overlay`, not `standalone`; both are the app and not a browser's tab
+(`<html data-display="app">`), so the key bar and the tour name the app's keys. The rules are in
+`web/style.css`, in that mode's `@media` blocks only: the plain window has none of them.
+
+- The bar takes the area Edge gives (`env(titlebar-area-x | width | height)`), beside the window's
+  buttons.
+- The bar moves the window (`app-region: drag`) by all of it but its buttons and the status
+  buttons' panel. Chromium's drag regions win over what is drawn on top of them, so every layer over
+  the page that takes a click (dialogs, the switcher, the key help, the tour, the toast, and their
+  scrims) is `no-drag`: while a scrim covers the window, the bar does not move it.
+- Every control stays inside the area, in a window of 560 px or more with up to 230 px taken by
+  Edge's buttons and with the most status buttons the configuration allows, and at least 40 px stay
+  empty to drag by. What gives way, in this order: the counts and the notices, to an ellipsis; the
+  keys in `Switch…`; the name; the labels, each control down to a part that can be told. The gear
+  stays whole. It is done by CSS alone, nothing is measured. In a window of 780 px or less the
+  parts also stand closer.
+- A text cut short is whole in its tooltip (`web/whole-texts.js`) and in the control's name. The
+  counts and the notices lie where the bar moves the window, and Windows may show no tooltip there.
+
+No test sees Edge: the page tests put an assumed area in the place of the `env()` values. How Edge
+shows it is check W3.
 
 As built (stage E, plan E14; the picture changed by follow-ups F10, F12 and F14, 2026-11-17 and
 18; since 2026-11-23 one picture on a transparent background, drawn for every size the taskbar and
@@ -5707,7 +5746,7 @@ pixels):
   one resized there; W3 asks whether the icon is sharp in the taskbar at the display's scaling. Edge
   may keep the old icon until the window is opened anew.
 - **The manifest and the page** are as before: `web/manifest.webmanifest` holds `name`,
-  `short_name`, `display` and the seven PNGs, each `src` under the versioned path; it is served at
+  `short_name`, `display`, `display_override` and the seven PNGs, each `src` under the versioned path; it is served at
   `/manifest.webmanifest` with the build put in, and the ICO at `/favicon.ico` (8.2.1). `index.html`
   names the favicon by its versioned path (`/assets/<build>/web/icons/favicon.ico`, with the
   thirteen sizes, `sizes="16x16 20x20 24x24 28x28 30x30 32x32 36x36 40x40 42x42 48x48 54x54 60x60
@@ -5794,7 +5833,7 @@ screen's describe Advanced, which keeps F36's screen whole.
   (`settings`, 8.2.3), a text being typed keeping its text. Until an opening's answer comes, the
   rows show the values the last opening drew, and can be used; a text typed meanwhile is kept when
   the answer is drawn.
-- **Advanced.** The screen ends with a closed section, a button `Advanced (15 more settings)` (the
+- **Advanced.** The screen ends with a closed section, a button `Advanced (16 more settings)` (the
   count of the server's table's keys the short screen does not show), closed again at each opening
   of the screen and opened and closed by a click, Enter or Space. Opened, it holds F36's screen of
   those settings, as the bullets below say.
@@ -5836,10 +5875,10 @@ screen's describe Advanced, which keeps F36's screen whole.
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
   `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
-  holds 15).
+  holds 16).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `buttons`,
-  `window.port`, `window.edge`, `window.profileDir`.
+  `window.port`, `window.edge`, `window.profileDir`, `window.appId`.
 - **When a change applies.** At once — the running server reads it at each use, and the change is
   put into its configuration: `groupPattern` and `ticketUrl` (the rows are loaded again at once: the
   next list, the next link, the next ticket set, the next read of a status), `prRefreshMinutes` and
@@ -6564,6 +6603,7 @@ New keys, all optional:
 | `window.port` | `47613` | The server's port on `127.0.0.1` (5.2). A whole number from 1 to 65535: 0 ("the system picks") is not a setting; tests give it to the server directly (17). |
 | `window.edge` | `"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"` | The Edge program (5.3; and links with `window.links` `"edge"`, 9.6). An absolute path. |
 | `window.profileDir` | `null` | The Windows folder of the window's Edge profile (5.4). `null`: derived. An absolute Windows path (`<letter>:\…`). |
+| `window.appId` | `null` | The id of skydeck installed as an Edge app in the window's profile (5.3): 32 letters from a to p. `null`: the `--app` window. |
 | `window.keepAlive` | `"wsl"` | `"wsl"` or `"off"` (6.1). |
 | `window.links` | `"default"` | Ruled by the lead. Where the links the window opens go (9.6): `"default"`, the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler <url>`), or `"edge"`, `window.edge` in the user's own Edge profile. Anything else is refused as every key of the file is: `<file>: "window.links" must be "default" or "edge"`. |
 | `window.updateCheck` | `"hourly"` | Follow-up F38. `"15min"`, `"hourly"`, `"daily"`: the window's server looks for a newer skydeck when it starts, then 15 minutes, an hour or a day after its last check, and an hour after one that failed (15 minutes with `"15min"`) (16.5, "The window's check": a `git fetch` of skydeck's own checkout; nothing is applied without a click); `"off"`: only Check now in the settings screen looks (12.13). A file without the key checks every hour; one that says `"daily"` or `"off"` keeps it (the owner's decision of 2026-11-24). Read at each tick, so a change in the settings screen applies at once. Anything else is refused as every key of the file is: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
@@ -7591,7 +7631,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 |---|---|---|---|
 | W1 | `skydeck window` opens an Edge app window that loads the page and connects. (That Edge reaches a server on `127.0.0.1` in WSL was verified on a Windows PC on 2026-11-13; this checks the command itself: the profile folder, the start, the wait for the page.) Write down how long Edge took from the command to the page's connection, cold and warm: the token and the command's wait last 30 seconds (5.1). | A | 5, 8.2.2 |
 | W2 | The chords of 12.9 that the key test of 2026-11-13 did not press reach the page and the browser does nothing: Ctrl+Shift+P, J, L, F, C, H and 1–9; and Alt+F4 still closes the window once the page is built (12.9). Whether Edge reloads on Shift+F5 and on the BrowserRefresh key (alone, with Shift, with Ctrl) when the page does not cancel them, and whether a cancelled BrowserRefresh still reloads (through `WM_APPCOMMAND`) (12.9, 15.3). In a normal tab (`--print-url`), which chords the browser keeps. | A | 12.9 |
-| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. Whether Edge's menu offers to install the page as an app (it has a manifest, 12.12): written down, never done. | A, B, E | 5.1, 12.1, 12.12 |
+| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. With skydeck installed as an app in the window's profile and `window.appId` set (5.3), `skydeck window` opens the app with one title bar: the page's, beside the window's buttons, its empty part moving the window, every control usable, also in a narrow window and under a dialog (12.12). | A, B, E | 5.1, 12.1, 12.12 |
 | W4 | **Real claude** in a window terminal: status line, subagent display, spinner, redraw on resize. Then `skydeck window --restart`: the screen is exactly what it was. | A | 7.2, 7.3 |
 | W5 | **Real claude**, the screen side answering alone: does Claude Code use synchronized output; does the OSC 11 answer make its automatic theme right; with an XTVERSION answer `xterm.js(6.0.0)` (a one-line change), any visible effect? | A | 9.3 |
 | W6 | **Real claude**: Shift+Enter inserts a newline; Ctrl+V pastes text; Ctrl+Shift+V pastes a Windows screenshot; Ctrl+Shift+C copies a selection, and a program's OSC 52 write reaches the Windows clipboard. | A | 9.1, 9.5 |
@@ -7628,10 +7668,10 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W37 | A ticket on a throwaway session (follow-up F18): set by a whole link (`https://example.com/browse/TRY-1`, a host that opens nothing private), the header's third line starts with its chip `TRY-1 ↗`, its tooltip the address, a click opens it where links open (W12); set by a key only while `ticketUrl` is configured (else that step is skipped); removed with an empty text, the chip gone and `+ ticket` back; `skydeck show` prints `ticket:` while one is set. Every step checks the header's short id or the dialog's heading first; at the end the session has no ticket. | F18 | 12.5, 10.2 |
 | W38 | A ticket's status on the throwaway session (follow-up F19), asking no real tracker: a stand-in program the owner writes in a throwaway folder (`~/skydeck-try/status`, its three lines given) answers for a `ticketStatus` rule whose `match` is `https://example.com/try/`; the ticket `https://example.com/try/TRY-1` on the throwaway session shows `TRY-1 · In Progress ↗` in blue in the header and `In Progress` in the row's small chip; the answer changed to each category and ↻ pressed in the ticket dialog: `blocked` red, `review` amber, `doing` blue, `done` green, `todo` and `closed` grey; a failure (the program made not executable) keeps the old status and its tooltip says `status not read: …`; `skydeck show` prints `ticket:` with ` · <status>`. Every step checks the header's short id or the dialog's heading first; at the end the ticket is removed, `config.json` is as it was (restored from a copy), and the stand-in is deleted. | F19 | 12.5, 12.2, 12.3, 10.2 |
 | W39 | **Real claude**, a throwaway session started after the update: `d` on it while it waits shows the dialog with the keyboard on `Mark done, keep it running`, Esc changes nothing; `d`, ←, Enter ends it (`Ending the session…`, then `Ended and marked done: hidden from the list.`), the row leaves Open; with `a` it is done and not ended unexpectedly, `skydeck show` shows no such mark (so restore does not offer it); undone and resumed, its conversation is there; `d` while it works shows the warning with the keyboard on `Mark done, keep it running`, and Enter keeps it running, marked done. | F30 | 12.10, 7.7 |
-| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (15 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
+| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (16 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
 | W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑ and Shift+↓ move the selected one on a US and a Czech layout (issue #228: Shift+K and Shift+J move nothing), the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
 | W43 | The update notice. First half (nothing is applied): `Check now` in the settings screen's group Updates (the gear) gives the block's line with its age and the title bar's `Update available` exactly when new commits are there; its dialog shows what is new (the notes, the folded other changes, the bottom lines; W53), with `Update now` and `Close`; `doctor`'s `update:` line; the group's choice `Check for updates` off and back; with a remote that needs a passphrase (only where the owner has one) nothing asks; with a private https remote and the Windows credential manager (only where the owner has one) no Windows dialog opens. The remote's address is put back. Second half, on the owner's own installation and only when the dialog lists commits: `Update now`, the running form, the reload, `updated to <version>`, every session still there, no second window, `skydeck doctor` as before. | F38 | 6.3, 12.1, 12.13, 16.3, 16.5 |
-| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (15 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
+| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (16 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
 | W45 | The tour of the window in the owner's Edge (follow-up F41): it starts by itself at the first opening after the update, over the real list; each step's region stands out and its words read well; Enter, → and ← walk it, a click on the page does nothing, Ctrl+Shift+L says `close the tour first (Esc)`; `Done` gives the keyboard back and a reload shows it no more; the key help's `Take the tour` and the switcher's `> tour` start it again and Esc ends it; an InPrivate window with `--print-url`'s address shows it by itself once, in a tab's words. | F41 | 12.9, 12.14 |
 | W46 | **Real claude**, copy on select (issue #184): a drag over text in the terminal, then Ctrl+V into Notepad, gives that text; a double click a word; `Copy on select` off in Settings, a new selection leaves the clipboard with the text copied before; on again, the next selection is copied, without a reload. | #184 | 9.5, 12.13 |
 | W47 | **Real claude**, follow-up F40: carry over after `/clear` in a window terminal — the bar without a click, a click on it leaves the keyboard in the prompt, `Carry over`, `×`, two clears, `c` from the list with the list changing under it, a session cleared outside the window, and an old cleared session that shows no bar (manual-checks.md, "Carry over after /clear"). | F40 | 12.6, 12.9, design 7.1 |

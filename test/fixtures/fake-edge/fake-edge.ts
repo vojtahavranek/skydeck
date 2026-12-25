@@ -1,6 +1,6 @@
 // A stand-in for msedge.exe (S2 5.3), what `window.edge` names in the tests of `skydeck window`
 // (plan task 25): it records how it was started and, when the test asks, plays the page Edge would
-// open — it takes the launch token from the `--app` address and does the handshake of S2 8.2.2 in
+// open — it takes the launch token from the launch address (./address.ts) and does the handshake of S2 8.2.2 in
 // mode `launch`, once or twice. Only inside a test sandbox (checked by ./msedge and again here).
 //
 // Its environment (the command's, which startWindowsProgram passes on) steers it:
@@ -17,6 +17,7 @@
 // tests also kill it through the handle of the process their platform started.
 import { appendFileSync, existsSync } from 'node:fs';
 
+import { launchAddress } from './address.ts';
 import { outcomeOf, present } from './page.ts';
 
 const env = process.env;
@@ -46,8 +47,8 @@ const DEFAULT_PORT = 47613;
 
 const page = env.FAKE_EDGE_PAGE ?? 'none';
 if (page === 'once' || page === 'twice') {
-  const app = argv.find((arg) => arg.startsWith('--app='));
-  const url = app === undefined ? null : new URL(app.slice('--app='.length));
+  const address = launchAddress(argv);
+  const url = address === null ? null : new URL(address);
   const token = url?.hash.startsWith('#t=') === true ? url.hash.slice('#t='.length) : null;
   if (url === null || token === null) {
     record({ presented: 1, outcome: 'no launch token in the address' });

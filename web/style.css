@@ -620,3 +620,113 @@ kbd {
   font-size: var(--term-font-size);
   line-height: normal;
 }
+
+/* One title bar (manifest `display_override`; S2 12.12): where Edge gives the page the place of its
+   own title bar, the page's takes it, beside the window's buttons. Elsewhere none of this applies.
+   - What moves the window: the bar and all in it but its controls and the status buttons' panel.
+     Edge's drag regions win over what is drawn on top of them, so everything that lies over the
+     page (each `position: fixed` of the style sheets that takes a click) is no-drag too.
+   - The room: the bar is the window less Edge's own buttons, and every control stays inside it. In
+     a bar too narrow for all, the counts and the notices give way first (to an ellipsis), then
+     the keys in `Switch…`, the name, and last the labels, each control down to a part of it that
+     can be told and clicked. That order is one of growth: the parts that give way early start at
+     their least width and grow to their whole one, the later ones by so much larger a factor that
+     they are whole before the earlier ones get anything; the labels alone start whole and shrink.
+     The empty part grows last, from 40 px, so that there is always something to drag by. */
+@media (display-mode: window-controls-overlay) {
+  .titlebar {
+    align-self: flex-start;
+    margin-left: env(titlebar-area-x, 0);
+    width: env(titlebar-area-width, 100%);
+    height: env(titlebar-area-height, 34px);
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .titlebar button,
+  .status-panel,
+  .help,
+  .toast,
+  .edit-scrim,
+  .edit-dialog,
+  .switcher-scrim,
+  .switcher-panel,
+  .tour-scrim,
+  .tour-panel {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+
+  .titlebar .spacer {
+    flex: 1 0 40px;
+  }
+  .titlebar :is(.logo, .counts, .title-notice, .notify-on, .update-button, .switch-button) {
+    max-width: max-content;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .titlebar :is(.counts, .title-notice) {
+    flex: 1e5 0 10px;
+  }
+  .titlebar .title-notice.warning {
+    flex-basis: 26px;
+  }
+  .titlebar .logo {
+    flex: 1e15 0 0;
+  }
+  .titlebar .settings-button {
+    flex: none;
+  }
+  .titlebar :is(.notify-on, .update-button) {
+    display: block; /* an ellipsis needs a block */
+    flex: 0 1 auto;
+    min-width: 32px;
+  }
+  .titlebar .status-button {
+    flex: 0 1 auto;
+    max-width: 200px;
+    min-width: 42px;
+  }
+  /* `Switch…` starts as its words alone; its keys wrap to a second line, which is cut off, until
+     there is room for them. */
+  .titlebar .switch-button:not(.status-button) {
+    flex: 1e10 1 min-content;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    row-gap: 20px;
+    min-width: 30px;
+    height: calc(1.35em + 6px);
+  }
+  .titlebar .switch-button kbd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+/* The same in a narrow window, where the least widths above (up to 523 px, and up to 230 px for
+   Edge's buttons) do not fit: less room between and inside the parts, down to 327 px. */
+@media (display-mode: window-controls-overlay) and (max-width: 780px) {
+  .titlebar {
+    gap: 2px;
+    padding: 0 6px;
+  }
+  .titlebar .counts {
+    margin-left: 0;
+  }
+  .titlebar .title-notice.warning {
+    flex-basis: 14px;
+    padding: 2px;
+  }
+  .titlebar :is(.notify-on, .update-button, .switch-button, .settings-button) {
+    padding: 2px 4px;
+  }
+  .titlebar :is(.notify-on, .update-button) {
+    min-width: 22px;
+  }
+  .titlebar .status-button {
+    gap: 3px;
+    min-width: 31px;
+  }
+  .titlebar .switch-button:not(.status-button) {
+    min-width: 24px;
+  }
+}
