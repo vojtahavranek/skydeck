@@ -951,6 +951,7 @@ the session in the first W. Within a few seconds its row in the window is not ru
 resume card; Enter resumes it into the window, with its conversation.
 
 **The same in tmux** (tmux 3.2 or newer: `tmux -V`), with the throwaway session only:
+(In one try with tmux 3.4, steps 1, 2, 4 to 6, 8 and 9 went as written; step 7 was not tried.)
 
 1. In W: `cd ~/skydeck-try && tmux new-session -s watch-try`, then `claude` in it, and one prompt.
    Press Ctrl+B, C for a second tmux window, and Ctrl+B, 0 to go back to the first. Expect: the
