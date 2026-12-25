@@ -26,14 +26,12 @@ A panel is a folder in `~/.config/skydeck/panels/` (with `XDG_CONFIG_HOME` set, 
 `$XDG_CONFIG_HOME/skydeck/panels/`). The folder's name is the panel's name: small letters, digits and
 `-`, at most 40, not starting with `-`. It holds:
 
-- **`panel.html`**, required: the page, one UTF-8 file of at most 2 MB, with its styles and scripts
-  inside.
+- **`panel.html`**, required: the page, one UTF-8 file of at most 2 MB, styles and scripts inside.
 - **`panel.json`**, required, at most 16 KB: `title`, 1 to 60 characters, and `program`, a list of the
   program and its arguments, 1 to 32 words. Leave `program` out when the page needs no data.
 - Anything else the panel needs, usually the program itself.
 
-The first two must be plain files, no links; the folder must not be writable by every user. At most
-50 panels are shown.
+The first two must be plain files, no links; the folder not writable by all. At most 50 panels show.
 
 ## The page
 
@@ -86,8 +84,7 @@ every line, or it stays in a buffer (`flush=True` in Python). What is not JSON, 
 out, and the panel says so once.
 
 - **End when standard input closes**: if skydeck's server crashes, this is the only sign.
-- skydeck ends it at once, without a warning, together with what it started. So write a file under
-  another name and rename it.
+- skydeck ends it and what it started with no warning: write a file under another name, then rename it.
 - When it ends by itself, the panel shows how, and the last lines of its standard error.
 - Its `PATH` is that of skydeck's server; `skydeck window --restart` in a new terminal renews it.
 - Keep its data outside the panel's folder: an update replaces the folder.
@@ -180,11 +177,13 @@ while True:
 ## Share one, or fetch one
 
 Put the panel's files at the top of a GitHub repository. Then anybody can run
-`skydeck panel add owner/repo`. It fetches the panel under the repository's name (`--name` gives it
-another) and prints the program it will run. The panel is off until you turn it on.
-`skydeck panel update <name>` fetches it again; after a change it is off until you turn it on again.
-`skydeck panel remove <name>` takes any panel away. What an update replaced or you removed is kept in
-`panels/.previous/` until the next one of that name.
+`skydeck panel add owner/repo`. Or put many panels into one repository, each in a folder at its top,
+named as a panel is, that holds all it needs: `skydeck panel add owner/repo/folder` fetches only
+that one; without the folder they are listed. A panel gets the repository's or the folder's name
+(`--name` gives it another). The command prints the program it will run, and the panel is off until
+you turn it on. `skydeck panel update <name>` fetches it again; after a change in its files it is off
+until you turn it on again. `skydeck panel remove <name>` takes any panel away. What an update
+replaced or you removed is kept in `panels/.previous/` until the next one of that name.
 
 ## What the fence is good for, and what it is not
 

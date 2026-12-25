@@ -21,7 +21,7 @@ export const MAX_PROGRAM_WORDS = 32;
 export const MAX_WORD_LENGTH = 1024;
 
 const PAGE = 'panel.html';
-const MANIFEST = 'panel.json';
+export const MANIFEST = 'panel.json';
 
 export interface Panel {
   /** The folder's name: foreign text while `problem` is not null. */

@@ -14,11 +14,19 @@ import type { Store } from '../store/store.ts';
 import { PANEL_NAME } from './folder.ts';
 import type { Panel } from './folder.ts';
 
+export interface OriginFolder {
+  name: string;
+  /** The full id of its git tree: another one means that something in the folder changed. */
+  tree: string;
+}
+
 export interface Origin {
   /** `<owner>/<repository>` on GitHub. */
   repo: string;
-  /** The commit's full id. */
+  /** The full id of the commit it was fetched at. */
   commit: string;
+  /** The repository's top-level folder that is the panel; absent when the whole repository is. */
+  folder?: OriginFolder;
   /** When it was fetched. */
   atNs: Ns;
   /** The inode of the folder it was put into. */
@@ -40,11 +48,24 @@ type Folder = Pick<Panel, 'name' | 'program' | 'ino' | 'problem'>;
 
 const REV = /^[0-9a-f]{16}$/;
 const REPO = /^[\w.-]+\/[\w.-]+$/;
-const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+/** A commit's or a tree's full id. */
+export const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const NUMBER = /^\d{1,20}$/;
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** undefined for one that is malformed. */
+function parseFolder(value: unknown): OriginFolder | undefined {
+  if (!isObject(value)) return undefined;
+  const { name, tree } = value;
+  const right =
+    typeof name === 'string' &&
+    PANEL_NAME.test(name) &&
+    typeof tree === 'string' &&
+    OBJECT_ID.test(tree);
+  return right ? { name, tree } : undefined;
+}
 
 /** null for no origin, undefined for one that is malformed. */
 function parseOrigin(value: unknown): Origin | null | undefined {
@@ -55,12 +76,16 @@ function parseOrigin(value: unknown): Origin | null | undefined {
     typeof repo === 'string' &&
     REPO.test(repo) &&
     typeof commit === 'string' &&
-    COMMIT.test(commit) &&
+    OBJECT_ID.test(commit) &&
     typeof atNs === 'string' &&
     NUMBER.test(atNs) &&
     typeof ino === 'string' &&
     NUMBER.test(ino);
-  return right ? { repo, commit, atNs: BigInt(atNs), ino: BigInt(ino) } : undefined;
+  if (!right) return undefined;
+  const from = { repo, commit, atNs: BigInt(atNs), ino: BigInt(ino) };
+  if (value['folder'] === undefined) return from;
+  const folder = parseFolder(value['folder']);
+  return folder === undefined ? undefined : { ...from, folder };
 }
 
 /** What the store holds; an entry that is malformed is none, so its panel counts as new. */
@@ -114,10 +139,17 @@ export function originOf(panel: Pick<Folder, 'ino'>, entry: PanelEntry | undefin
   return from !== null && from.ino === panel.ino ? from : null;
 }
 
+/** The origin as the user reads it: `owner/repo at 1a2b3c4`, or `owner/repo/folder at 1a2b3c4`. */
+export function originText({ repo, folder, commit }: Origin): string {
+  return `${folder === undefined ? repo : `${repo}/${folder.name}`} at ${commit.slice(0, 7)}`;
+}
+
 /** What the user agrees to when they turn the panel on: 16 hex digits. */
 export function revOf(panel: Pick<Folder, 'program' | 'ino'>, from: Origin | null): string {
   const origin = from !== null && from.ino === panel.ino ? from : null;
   const what = [panel.program, origin?.repo ?? null, origin?.commit ?? null, String(panel.ino)];
+  // Added only where there is one: a panel turned on before there were folders stays on.
+  if (origin?.folder !== undefined) what.push(origin.folder.name, origin.folder.tree);
   return createHash('sha256').update(JSON.stringify(what)).digest('hex').slice(0, 16);
 }
 

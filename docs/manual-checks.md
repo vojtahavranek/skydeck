@@ -4396,11 +4396,16 @@ Start two throwaway sessions from the New form (Ctrl+Shift+N), one in each folde
 9. **GitHub.** In a terminal of your own: `skydeck panel add vojtahavranek/skydeck`. It is no panel,
    so expected: git fetches it, then `skydeck: vojtahavranek/skydeck cannot be used as a panel:
    panel.json is missing; nothing was added`, and `ls -A ~/.config/skydeck/panels` shows nothing new.
+   Then `skydeck panel add vojtahavranek/skydeck-panels`: it lists the panels of that repository,
+   `session-info` among them, and adds none. `skydeck panel add
+   vojtahavranek/skydeck-panels/session-info` adds that one alone, turned off, and `skydeck panel
+   update session-info` says it is up to date.
 10. **The end.** Open `Changes` again, see `pgrep -af data.py` print it, and close the window.
     Expected: within a few seconds it prints nothing. Then `skydeck panel remove changes`, `skydeck
-    panel remove try-fence`, `skydeck panel remove try-keys`: each says where the folder is now. Open
-    the window: no `Panels` button. `rm -r ~/.config/skydeck/panels` when no panel of yours is in it.
-    `/exit` both sessions and mark them done.
+    panel remove try-fence`, `skydeck panel remove try-keys`, `skydeck panel remove session-info`: each
+    says where the folder is now. Open the window: no `Panels` button. `rm -r
+    ~/.config/skydeck/panels` when no panel of yours is in it. `/exit` both sessions and mark them
+    done.
 
 Write down: Edge's version; for each step whether it went as expected, and the words where they
 differ; for step 6 the panel's text and the server's lines as they are; for step 7 how many letters

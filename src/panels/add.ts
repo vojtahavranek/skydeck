@@ -1,7 +1,8 @@
 /**
  * Panels from GitHub (design 7.5): `skydeck panel add`, `update` and `remove`. A repository is
- * cloned into a folder of its own beside the panels, looked at as the window looks at a panel, and
- * only then renamed into its place, turned off. Nothing of a panel is run here, and nothing the
+ * cloned into a folder of its own beside the panels; the panel, which is the whole repository or the
+ * one top-level folder of it that was named, is looked at as the window looks at a panel, and only
+ * then renamed into its place, turned off. Nothing of a panel is run here, and nothing the
  * user may have written is deleted at once: what an update replaces or a removal takes away stays
  * in `panels/.previous/<name>` until the next one of that name.
  */
@@ -13,10 +14,11 @@ import type { Files, Platform } from '../platform/types.ts';
 import { describeError } from '../sessions/problems.ts';
 import type { Store } from '../store/store.ts';
 import { commitOf, gitEnv, gitOn } from '../update/git.ts';
-import { MAX_PANELS, readPanel, readPanels } from './folder.ts';
+import type { Git } from '../update/git.ts';
+import { MANIFEST, MAX_PANELS, PANEL_NAME, readPanel, readPanels } from './folder.ts';
 import type { Panel } from './folder.ts';
-import { forget, originOf, readRecord, setOrigin } from './record.ts';
-import type { Origin } from './record.ts';
+import { OBJECT_ID, forget, originOf, readRecord, setOrigin } from './record.ts';
+import type { Origin, OriginFolder } from './record.ts';
 
 export interface PanelsPlace {
   platform: Platform;
@@ -26,24 +28,53 @@ export interface PanelsPlace {
 }
 
 /** An owner and a repository as GitHub allows them; what `.` and `..` would mean is refused below. */
-const REFERENCE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/([A-Za-z0-9._-]{1,100})$/;
+const REFERENCE = /^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9._-]{1,100}$/;
 const PREVIOUS = '.previous';
 /** A clone that has not been looked at yet. */
 const ADDING = /^\.adding-[0-9a-f]{12}$/;
 
-/** `text` as `<owner>/<repository>`: the repository's name; null when it is no such thing. */
-export function repositoryOf(text: string): string | null {
-  const name = REFERENCE.exec(text)?.[1];
-  return name === undefined || name === '.' || name === '..' ? null : name;
+/** Where on GitHub a panel is. */
+export interface Source {
+  /** `<owner>/<repository>`. */
+  repo: string;
+  /** A top-level folder of it, which has a panel's name; null for the whole repository. */
+  folder: string | null;
 }
+
+/** `text` as `<owner>/<repository>` or `<owner>/<repository>/<folder>`; null for all else. */
+export function sourceOf(text: string): Source | null {
+  const [owner = '', name = '', folder = null, ...more] = text.split('/');
+  const repo = `${owner}/${name}`;
+  if (more.length > 0 || !REFERENCE.test(repo) || name === '.' || name === '..') return null;
+  return folder === null || PANEL_NAME.test(folder) ? { repo, folder } : null;
+}
+
+const sourceText = ({ repo, folder }: Source): string =>
+  folder === null ? repo : `${repo}/${folder}`;
 
 export interface Fetched {
   panel: Panel;
   from: Origin;
 }
 
-/** Fetches `repo` as the panel `name`, turned off. Both have been checked. */
-export async function addPanel(place: PanelsPlace, repo: string, name: string): Promise<Fetched> {
+/** The panels in the folders at the top of a repository that is none itself. */
+export interface Listed {
+  kind: 'listed';
+  /** By name, at most MAX_PANELS; also those that could not be added, with their `problem`. */
+  panels: Panel[];
+  /** How many more there are. */
+  more: number;
+}
+
+/**
+ * Fetches `source` as the panel `name`, turned off. Both have been checked. A repository that only
+ * holds panels in folders is not guessed about: they are listed, and nothing is added.
+ */
+export async function addPanel(
+  place: PanelsPlace,
+  source: Source,
+  name: string,
+): Promise<({ kind: 'added' } & Fetched) | Listed> {
   const { files, uid } = place.platform;
   const path = join(place.dir, name);
   const refuseTaken = (): void => {
@@ -56,17 +87,43 @@ export async function addPanel(place: PanelsPlace, repo: string, name: string): 
   if (readPanels(files, place.dir, uid).length >= MAX_PANELS) {
     throw new SkydeckError(`there are ${MAX_PANELS} panels already, the most skydeck shows`);
   }
-  return withClone(place, repo, name, 'nothing was added', (temp, commit) => {
+  const unchanged = 'nothing was added';
+  return withClone(place, source, unchanged, (clone) => {
+    const listed = source.folder === null ? panelsIn(place, clone.path) : null;
+    if (listed !== null) return listed;
+    refuseUnusable(place, source, clone, name, unchanged);
     refuseTaken(); // it may have come while git ran
-    attempt(`cannot put the panel at ${path}`, () => files.rename(temp, path));
-    return keepOrigin(place, repo, name, commit);
+    attempt(`cannot put the panel at ${path}`, () => files.rename(clone.path, path));
+    return { kind: 'added', ...keepOrigin(place, name, clone.at) };
   });
+}
+
+/**
+ * The top-level folders of the clone `root` that hold a `panel.json`; null when it holds one itself
+ * or none does. A link is no folder here: it could lead out of the clone.
+ */
+function panelsIn({ platform: { files, uid } }: PanelsPlace, root: string): Listed | null {
+  if (files.lstat(join(root, MANIFEST)) !== null) return null;
+  const names = files.list(root).filter((name) => {
+    const path = join(root, name);
+    if (name.startsWith('.') || files.lstat(path)?.kind !== 'dir') return false;
+    return files.lstat(join(path, MANIFEST)) !== null;
+  });
+  if (names.length === 0) return null;
+  const panels = names
+    .slice(0, MAX_PANELS)
+    .map((name) => readPanel(files, join(root, name), name, uid))
+    .filter((panel) => panel !== null);
+  return { kind: 'listed', panels, more: names.length - panels.length };
 }
 
 export type Updated =
   { kind: 'same'; from: Origin } | ({ kind: 'updated'; previous: string } & Fetched);
 
-/** Fetches a panel that was added again. The same commit changes nothing, and it stays on. */
+/**
+ * Fetches a panel that was added again. The same commit, for a folder of a repository the same
+ * content of that folder, changes nothing, and it stays on.
+ */
 export async function updatePanel(place: PanelsPlace, name: string): Promise<Updated> {
   const { platform, store, dir } = place;
   const { files } = platform;
@@ -83,18 +140,23 @@ export async function updatePanel(place: PanelsPlace, name: string): Promise<Upd
       `${path} is a symbolic link; skydeck updates only a folder that is in ${dir} itself`,
     );
   }
-  return withClone<Updated>(place, from.repo, name, 'nothing was changed', (temp, commit) => {
-    if (commit === from.commit) return { kind: 'same', from };
+  const source = { repo: from.repo, folder: from.folder?.name ?? null };
+  const unchanged = 'nothing was changed';
+  return withClone<Updated>(place, source, unchanged, (clone) => {
+    refuseUnusable(place, source, clone, name, unchanged);
+    const { commit, folder } = clone.at;
+    const same = folder === undefined ? commit === from.commit : folder.tree === from.folder?.tree;
+    if (same) return { kind: 'same', from };
     const previous = setAside(place, name);
     try {
-      files.rename(temp, path);
+      files.rename(clone.path, path);
     } catch (error) {
       files.rename(previous, path);
       throw new SkydeckError(
         `cannot put the new version at ${path} (${describeError(error)}); nothing was changed`,
       );
     }
-    return { kind: 'updated', previous, ...keepOrigin(place, from.repo, name, commit) };
+    return { kind: 'updated', previous, ...keepOrigin(place, name, clone.at) };
   });
 }
 
@@ -142,32 +204,65 @@ function setAside({ platform: { files }, dir }: PanelsPlace, name: string): stri
 }
 
 /** Writes down where the panel just put in its place came from; that also turns it off. */
-function keepOrigin(
-  { platform, store, dir }: PanelsPlace,
-  repo: string,
-  name: string,
-  commit: string,
-): Fetched {
+function keepOrigin({ platform, store, dir }: PanelsPlace, name: string, at: Clone['at']): Fetched {
   const panel = readPanel(platform.files, join(dir, name), name, platform.uid);
   if (panel === null) throw new SkydeckError(`${join(dir, name)} is gone again`);
-  const from = { repo, commit, atNs: platform.clock.nowNs(), ino: panel.ino };
+  const from = { ...at, atNs: platform.clock.nowNs(), ino: panel.ino };
   setOrigin(store, name, from);
   return { panel, from };
 }
 
+/** A fetched repository, not looked at yet. */
+interface Clone {
+  /** What would be the panel: the clone's folder, or the named one in it. */
+  path: string;
+  at: Pick<Origin, 'repo' | 'commit' | 'folder'>;
+}
+
+/** Throws when the clone holds no panel that could be turned on. */
+function refuseUnusable(
+  { platform: { files, uid } }: PanelsPlace,
+  source: Source,
+  { path }: Clone,
+  name: string,
+  unchanged: string,
+): void {
+  const panel = readPanel(files, path, name, uid);
+  if (panel !== null && panel.problem === null) return;
+  throw unusable(source, panel?.problem ?? 'it holds no folder', unchanged);
+}
+
+const unusable = (source: Source, problem: string, unchanged: string): SkydeckError =>
+  new SkydeckError(`${sourceText(source)} cannot be used as a panel: ${problem}; ${unchanged}`);
+
+const TREE = /^040000 tree ([0-9a-f]+)\t/;
+
 /**
- * Clones `repo` into a new folder in `dir`, without its history, and hands it to `use` when it
- * holds a panel; the folder is gone afterwards, unless `use` moved it. git has the terminal, so
+ * The folder `name` at the top of the clone, or why it is none. By git's own entry, which tells a
+ * folder from a file, a link and another repository; and by `lstat` of what git wrote, since a
+ * link there would lead out of the clone, into any folder of the user's.
+ */
+async function folderOf(files: Files, git: Git, name: string): Promise<OriginFolder | string> {
+  const entry = await git.output(['ls-tree', '-z', 'HEAD', name]);
+  if (entry === '') return 'the repository has no such folder';
+  const tree = TREE.exec(entry)?.[1] ?? '';
+  const isFolder = OBJECT_ID.test(tree) && files.lstat(join(git.root, name))?.kind === 'dir';
+  return isFolder ? { name, tree } : 'it is not a plain folder of the repository';
+}
+
+/**
+ * Clones the repository of `source` into a new folder in `dir`, without its history, and hands it
+ * to `use`; the folder is gone afterwards, or what `use` left of it. git has the terminal, so
  * that it can ask for a login, and the user's own settings, but takes no hook template along.
  */
 async function withClone<T>(
   { platform, dir }: PanelsPlace,
-  repo: string,
-  name: string,
+  source: Source,
   unchanged: string,
-  use: (temp: string, commit: string) => T,
+  use: (clone: Clone) => T,
 ): Promise<T> {
-  const { files, runner, clock, env, uid } = platform;
+  const { files, runner, clock, env } = platform;
+  const { repo } = source;
   attempt(`cannot create the directory ${dir}`, () => files.mkdirp(dir, 0o700));
   removeOldClones(files, dir, clock.nowNs() - NS_PER_DAY);
   const temp = join(dir, `.adding-${Buffer.from(platform.randomBytes(6)).toString('hex')}`);
@@ -182,14 +277,15 @@ async function withClone<T>(
       const why = code === null ? 'it was ended, or is not on PATH' : `exit ${code}`;
       throw new SkydeckError(`git could not fetch ${repo} (${why}); ${unchanged}`);
     }
-    const commit = await commitOf(gitOn(platform, temp), 'HEAD');
-    files.removeTree(join(temp, '.git'));
-    const panel = readPanel(files, temp, name, uid);
-    if (panel === null || panel.problem !== null) {
-      const problem = panel?.problem ?? 'it holds no folder';
-      throw new SkydeckError(`${repo} cannot be used as a panel: ${problem}; ${unchanged}`);
+    const git = gitOn(platform, temp);
+    const at = { repo, commit: await commitOf(git, 'HEAD') };
+    if (source.folder !== null) {
+      const folder = await folderOf(files, git, source.folder);
+      if (typeof folder === 'string') throw unusable(source, folder, unchanged);
+      return use({ path: join(temp, folder.name), at: { ...at, folder } });
     }
-    return use(temp, commit);
+    files.removeTree(join(temp, '.git'));
+    return use({ path: temp, at });
   } finally {
     try {
       files.removeTree(temp);

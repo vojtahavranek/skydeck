@@ -188,8 +188,11 @@ describe('the list of panels', () => {
     w.panels.turnOff('p');
     assert.equal(w.view('p').state, 'off');
     const { ino } = statSync(join(w.dir, 'p'), { bigint: true });
-    setOrigin(w.store, 'p', { repo: 'o/r', commit: '1a2b3c4'.padEnd(40, '0'), atNs: T0, ino });
+    const from = { repo: 'o/r', commit: '1a2b3c4'.padEnd(40, '0'), atNs: T0, ino };
+    setOrigin(w.store, 'p', from);
     assert.equal(w.view('p').from, 'o/r at 1a2b3c4');
+    setOrigin(w.store, 'p', { ...from, folder: { name: 'tests', tree: 'b'.repeat(40) } });
+    assert.equal(w.view('p').from, 'o/r/tests at 1a2b3c4');
   });
 
   test('turning on is refused for what was not shown, what has a problem and what is not there', (t) => {
