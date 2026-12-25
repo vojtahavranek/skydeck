@@ -6,6 +6,7 @@
 // They never start, restart or signal a server: its environment becomes every session's (S2 5.2),
 // so only `skydeck window` starts one. Every line that comes from the server is sanitised again
 // before it is printed (the server may be of another build).
+import { HINT_NOT_READY, HINT_READY } from '../claude/lead-hints.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { isDatabaseFailure } from '../store/store.ts';
@@ -16,8 +17,9 @@ import type { ControlClient } from '../window/client.ts';
 import { findServer } from '../window/lifecycle.ts';
 import type { LaunchAnswer, NewRequest, PingAnswer, RestoreRequest } from '../window/protocol.ts';
 import { resolveRuntimeDir, runtimeFiles } from '../window/runtime.ts';
+import { MAY_START } from '../window/view/sections.ts';
 import type { Context } from './context.ts';
-import { launchWindow, windowTimes } from './window-open.ts';
+import { deadline, launchWindow, windowTimes } from './window-open.ts';
 import type { WindowTimes } from './window-open.ts';
 
 /** The server a command sends to. `here` (ruled, task 76): whether the command has `--here`, so
@@ -161,36 +163,126 @@ export function resumeInWindow(
   sessionId: string,
   flags: readonly string[] | null = null,
 ): Promise<number> {
-  return inWindow(ctx, deck, (server, times) => requestResume(server, sessionId, times, flags));
+  return inWindow(ctx, deck, true, (server, times) =>
+    requestResume(server, sessionId, times, flags),
+  );
 }
 
-/** `new --window` (S2 11.4): the request with the current directory, label, group and flags. */
+/**
+ * `new --window` (S2 11.4): the request with the current directory, label, group and flags; once it
+ * started, `started <id> <label>` on stdout. Inside Claude Code the caller is a session that is
+ * about to send the new one its task, so the command also waits to say whether it is ready
+ * (`readiness`); a user sees that in the window, and waits for nothing.
+ */
 export function newInWindow(ctx: Context, deck: Deck, request: NewRequest): Promise<number> {
-  return inWindow(ctx, deck, (server, times) => requestNew(server, request, times));
+  const inClaudeCode = deck.platform.env.CLAUDECODE !== undefined;
+  return inWindow(
+    ctx,
+    deck,
+    !inClaudeCode, // --here is refused there
+    (server, times) => requestNew(server, request, times),
+    async (server, times, sessionId) => {
+      const label = sanitize(request.label ?? '').trim();
+      ctx.io.stdout(`started ${sessionId}${label === '' ? '' : ` ${label}`}\n`);
+      return inClaudeCode ? readiness(ctx, deck, server, times, sessionId) : 0;
+    },
+  );
+}
+
+/** How often `readiness` looks again. */
+const READY_POLL_MS = 500;
+/** `readiness` when no look within its time could tell. */
+const READY_UNKNOWN = 'whether it is ready is not known';
+
+/**
+ * Whether the session just started is ready for its first message, within `times.readyMs`: `ready`
+ * once its terminal shows a session, `started, not ready: …` once the server says that it is past
+ * its time without a report (S2 7.5) or the time here is over, each followed by its hint; exit 0
+ * both times, since it did start. A terminal whose program is over is the one failure (exit 1):
+ * judged first, because it keeps the session it showed. A look that fails, meets a server that is
+ * starting (it may not have found its terminals yet) or finds no such terminal says nothing about
+ * the session: it is taken again, and when the last one was such a look, that is said on stderr.
+ */
+async function readiness(
+  ctx: Context,
+  deck: Deck,
+  server: WindowServer,
+  times: WindowTimes,
+  sessionId: string,
+): Promise<number> {
+  const { platform } = deck;
+  const notReady = (): number => {
+    ctx.io.stdout(
+      `started, not ready: it may be asking its user something, for example to trust the folder\n${HINT_NOT_READY}\n`,
+    );
+    return 0;
+  };
+  const wait = deadline(platform, times.readyMs);
+  try {
+    for (;;) {
+      /** Why this look tells nothing; null when it found the terminal. */
+      let blind: string | null = null;
+      try {
+        const status = await server.client.status();
+        const terminal = status.terminals.find((one) => one.opened?.sessionId === sessionId);
+        if (status.starting === true) {
+          blind = "the window's server is starting";
+        } else if (terminal === undefined) {
+          blind = "the window's server does not list its terminal";
+        } else if (!(MAY_START as ReadonlySet<string>).has(terminal.state)) {
+          ctx.io.stderr('skydeck: it ended before it was ready; the window shows why\n');
+          return 1;
+        } else if (terminal.sessionId !== null) {
+          ctx.io.stdout(`ready\n${HINT_READY}\n`);
+          return 0;
+        } else if (terminal.opened?.notReported === true) {
+          return notReady();
+        }
+      } catch (error) {
+        if (!(error instanceof SkydeckError)) throw error;
+        blind = error.message;
+      }
+      if (wait.over()) {
+        if (blind === null) return notReady();
+        ctx.io.stderr(`skydeck: ${READY_UNKNOWN}: ${blind}\n`);
+        return 0;
+      }
+      await platform.clock.sleep(READY_POLL_MS);
+    }
+  } finally {
+    wait.cancel();
+  }
 }
 
 /**
  * resume / new with the window: the server, the request, every line of the answer on stderr
- * (sanitised), then plan C12's window — none after a code of 2 or 3 (a usage or reference
- * refusal: nothing was started); the answer's code, 1 for a code that is not 0–5.
+ * (sanitised), `started` for a session that started (its code replaces the answer's 0), then plan
+ * C12's window — none after a code of 2 or 3 (a usage or reference
+ * refusal: nothing was started); the answer's code, 1 for a code that is not 0–5. `here` as
+ * `windowServer`'s.
  */
 async function inWindow(
   ctx: Context,
   deck: Deck,
+  here: boolean,
   ask: (server: WindowServer, times: WindowTimes) => Promise<LaunchAnswer>,
+  started: (server: WindowServer, times: WindowTimes, sessionId: string) => Promise<number> = () =>
+    Promise.resolve(0),
 ): Promise<number> {
   const times = windowTimes(deck.platform.env);
-  const server = await windowServer(deck, times, true);
+  const server = await windowServer(deck, times, here);
   const answer = await ask(server, times);
   for (const line of answer.lines) {
     ctx.io.stderr(`${sanitize(line)}\n`);
   }
-  if (answer.code !== 2 && answer.code !== 3) {
+  const code =
+    answer.code === 0 && answer.sessionId !== null
+      ? await started(server, times, answer.sessionId)
+      : answer.code;
+  if (code !== 2 && code !== 3) {
     await windowFor(ctx, deck, server, times);
   }
-  return Number.isSafeInteger(answer.code) && answer.code >= 0 && answer.code <= 5
-    ? answer.code
-    : 1;
+  return Number.isSafeInteger(code) && code >= 0 && code <= 5 ? code : 1;
 }
 
 /**

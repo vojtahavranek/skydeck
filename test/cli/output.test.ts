@@ -9,7 +9,7 @@ import type { ListModel, ListRow, PrView } from '../../src/sessions/list.ts';
 import type { Holder } from '../../src/sessions/types.ts';
 import type { LinkRow } from '../../src/store/types.ts';
 import { BOOT_A, S1, S2, S3, T0 } from '../helpers/platform.ts';
-import { ds } from '../helpers/derived.ts';
+import { ds, holderWith } from '../helpers/derived.ts';
 import { listRow } from '../helpers/rows.ts';
 
 const MIN = NS_PER_MINUTE;
@@ -92,6 +92,8 @@ const SESSION_KEYS = [
   'group',
   'state',
   'stateDetail',
+  'asks',
+  'starting',
   'since',
   'lastActivity',
   'dir',
@@ -118,6 +120,8 @@ test('sessionJson of a row with every field set is the object of 2.10.5, keys in
     group: 'ABC-123',
     state: 'waiting',
     stateDetail: 'a permission',
+    asks: null, // the row's session has no holder with a live file
+    starting: null,
     since: '2026-11-12T08:55:00.000Z',
     lastActivity: '2026-11-12T08:58:00.000Z',
     dir: '/home/dev/projects/api',
@@ -150,6 +154,16 @@ test('sessionJson of a row with every field set is the object of 2.10.5, keys in
       },
     ],
   });
+});
+
+test('sessionJson: asks is true for an open question, null when no live file tells', () => {
+  const asks = (session: Parameters<typeof ds>[0]) =>
+    sessionJson(listRow({ id: S1, session: ds(session) })).asks;
+  assert.equal(
+    asks({ id: S1, state: 'waiting', holders: [holderWith('waiting', 'input needed')] }),
+    true,
+  );
+  assert.equal(asks({ id: S1, state: 'running', holders: [holder(5000, T0)] }), null);
 });
 
 test('a pull request object has its keys in the order of 2.10.5', () => {

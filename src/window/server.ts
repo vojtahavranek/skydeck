@@ -47,6 +47,7 @@ import type { KeeperHello } from './frames.ts';
 import type { ActionHandler, SlotHold, TerminalHub } from './hub.ts';
 import { createInteropFrom, probeSocket } from './interop.ts';
 import { createKeepAlive } from './keepalive.ts';
+import { createLead } from './lead.ts';
 import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import { rotateLog, serverLog } from './log.ts';
@@ -134,6 +135,9 @@ export interface ServerOptions {
   /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
    *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
   envHintEveryMs?: number;
+  /** A seam for tests: how long a session started with `new` may stay unreported before its row
+   *  needs the user (`NEW_QUIET_MS` when absent). `serve` never sets it. */
+  newQuietMs?: number;
 }
 
 export interface RunningServer {
@@ -922,6 +926,15 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         quietLog(`server.sock ${line}`);
       },
     });
+    // S2 11.4: a `POST /new` that a session of the window asked for, within its limits.
+    const lead = createLead({
+      deck,
+      hub: created,
+      launches: sockLaunches,
+      log: (line) => {
+        quietLog(`server.sock ${line}`);
+      },
+    });
     const restoreLaunches = createLaunches({ deck, hub: created, terminalFor, log: quietLog });
     // Plan C6–C9, C22 (task 73): one restore at a time, whoever asked; its report to every page.
     // A run's wait ingests the spool on the server's own connection at every look, which the
@@ -1151,6 +1164,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       envHint,
       carryOver,
+      ...(options.newQuietMs === undefined ? {} : { newQuietMs: options.newQuietMs }),
     });
     tick = startedTick;
 
@@ -1233,6 +1247,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 state: term.state,
                 sessionId: term.sessionId,
                 pid: term.program?.pid ?? null,
+                opened: {
+                  sessionId: term.expectedSessionId,
+                  kind: term.kind,
+                  label: term.label,
+                  dir: term.dir,
+                  openedNs: String(term.openedNs),
+                  notReported: term.notReported,
+                },
               })),
               keepAlive: keepAlive.state(),
               python,
@@ -1258,7 +1280,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
               resume: (sessionId, flags) =>
                 launchFor('resume', () => sockLaunches.resume(sessionId, firstSize(), flags)),
               newSession: (request) =>
-                launchFor('new', () => sockLaunches.newSession(request, firstSize())),
+                launchFor('new', () =>
+                  request.caller === undefined
+                    ? sockLaunches.newSession(request, firstSize())
+                    : lead.start(request, firstSize()),
+                ),
               restore: (request, write, closed) => {
                 const started = restorer.start(request, write, closed);
                 return started.ok ? started.done : Promise.resolve();

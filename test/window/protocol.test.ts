@@ -1132,6 +1132,32 @@ describe("parseControlRequest: stage C's routes (plan C3)", () => {
     }
   });
 
+  test('POST /new with a caller (S2 11.4) → new with it; a pid from 1 and a start from 0, whole numbers, nothing else', () => {
+    const caller = { pid: 1, procStart: 0 };
+    assert.deepEqual(post('/new', { ...NEW, caller }), {
+      ok: true,
+      value: { route: 'new', ...NEW, caller },
+    });
+    for (const bad of [
+      null,
+      7,
+      [],
+      {},
+      { pid: 1 },
+      { procStart: 1 },
+      { pid: 0, procStart: 1 },
+      { pid: -1, procStart: 1 },
+      { pid: 1.5, procStart: 1 },
+      { pid: '1', procStart: 1 },
+      { pid: 1, procStart: -1 },
+      { pid: 1, procStart: null },
+      { ...caller, sessionId: S1 },
+    ]) {
+      assert.match(refused(post('/new', { ...NEW, caller: bad })), /^body\b/, JSON.stringify(bad));
+    }
+    assert.equal(refused(post('/resume', { ...RESUME, caller })), 'body: unknown field');
+  });
+
   test('POST /new: label and group null are accepted (the option was not given), absent refused', () => {
     const plain = { ...NEW, label: null, group: null };
     assert.deepEqual(post('/new', plain), { ok: true, value: { route: 'new', ...plain } });

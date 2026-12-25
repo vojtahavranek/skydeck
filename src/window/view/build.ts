@@ -2,7 +2,7 @@
  * The window's view model (S2 12, stage A): the rows step 1 loads, the window's terminals and one
  * page's view state become that page's `list` message. Pure: it needs nothing but its input.
  *
- * Imports (S2 4.3, plan A8): types of `sessions`, step 1's `isListed`, the window's message and hub
+ * Imports (S2 4.3, plan A8): types of `sessions`, step 1's `isListed`, `startingRow`, the window's message and hub
  * types, and `text`. Stage B adds attention (`./attention.ts`, plan B 2.4): each row's, and the
  * page's `needYou`. Stage E adds search (`./search/`, plan E1): the filter's words and chips, the
  * stacks and the switcher's ranking; design 7.4's `matchesFilter` stays for `ls` and the
@@ -12,8 +12,8 @@ import type { ProcessKey } from '../../claude/live.ts';
 import type { Ns } from '../../platform/types.ts';
 import { isListed } from '../../sessions/list.ts';
 import type { ListRow } from '../../sessions/list.ts';
-import type { DerivedSession, Holder } from '../../sessions/types.ts';
-import { sanitize } from '../../text/sanitize.ts';
+import { startingRow } from '../../sessions/starting-row.ts';
+import type { Holder } from '../../sessions/types.ts';
 import type { TerminalInfo } from '../hub.ts';
 import type {
   AttentionPayload,
@@ -70,9 +70,6 @@ export interface ViewInput {
    *  nothing is kept and Open is computed (`compareOpen`). */
   openOrder?: readonly string[];
 }
-
-/** Design 7.4: the short id is the first 8 characters of the id. */
-const SHORT_ID_LENGTH = 8;
 
 type SectionName = SectionPayload['name'];
 const SECTIONS: readonly SectionName[] = ['open', 'parked', 'week', 'earlier'];
@@ -145,64 +142,6 @@ function terminalsBySession(terminals: readonly TerminalInfo[]): Map<string, Ter
   return bySession;
 }
 
-/**
- * A8 / A28: the row of a terminal opened for `new` whose session has no row yet: the new session's
- * id, titled with the label or "new session in <dir>", last active when the terminal was opened.
- * It is a list row like the others, so that the filter, the sections and the payload treat it
- * alike; it is listed for as long as its terminal is there.
- */
-function newSessionRow(terminal: TerminalInfo): ListRow {
-  const id = terminal.expectedSessionId;
-  const label = terminal.label === null ? '' : sanitize(terminal.label).trim();
-  const dir = sanitize(terminal.dir);
-  const session: DerivedSession = {
-    id,
-    state: 'not-running',
-    stateDetail: null,
-    sinceNs: terminal.openedNs,
-    lastActivityNs: terminal.openedNs,
-    firstSeenNs: terminal.openedNs,
-    holders: [],
-    marks: [],
-    continuedFrom: null,
-    dir: terminal.dir,
-    launch: null,
-    transcript: null,
-    lastHolding: null,
-    lastEventId: null,
-    bootId: null,
-    doneAtNs: null,
-    hidden: false,
-    parkedAtNs: null,
-    parked: false,
-  };
-  return {
-    id,
-    shortId: id.slice(0, SHORT_ID_LENGTH),
-    title: label === '' ? `new session in ${dir}` : label,
-    titleSource: label === '' ? 'fallback' : 'label',
-    label: label === '' ? null : label,
-    group: null,
-    groupSource: null,
-    state: 'not-running',
-    stateDetail: null,
-    sinceNs: terminal.openedNs,
-    lastActivityNs: terminal.openedNs,
-    dir,
-    marks: [],
-    hasNote: false,
-    note: null,
-    continuedFrom: null,
-    done: false,
-    parked: false,
-    prs: [],
-    chip: null,
-    ticket: null,
-    ticketStatus: null,
-    session,
-  };
-}
-
 /** The earliest process start among a session's holders; null when none is known. */
 function startedAt(row: ListRow): number | null {
   let earliest: number | null = null;
@@ -266,10 +205,30 @@ function candidatesOf(input: Pick<ViewInput, 'rows' | 'terminals'>): {
       sessionId === terminal.expectedSessionId &&
       !known.has(sessionId)
     ) {
-      candidates.push(newSessionRow(terminal));
+      candidates.push(
+        startingRow({
+          id: sessionId,
+          label: terminal.label,
+          dir: terminal.dir,
+          openedNs: terminal.openedNs,
+        }),
+      );
     }
   }
   return { bySession, candidates };
+}
+
+/**
+ * S2 12.4: a new session that has not reported in its time (7.5) needs its user as one that asks:
+ * a question before the session starts, such as whether to trust the folder, is one skydeck cannot
+ * read. The words say no more than that.
+ */
+function notReady(terminal: TerminalInfo): AttentionPayload {
+  return {
+    reason: 'asks',
+    detail: 'not ready: it may be asking you something',
+    sinceNs: String(terminal.openedNs),
+  };
 }
 
 /** A candidate's terminal, payload, whether it runs (running, or starting in a terminal of the
@@ -314,7 +273,10 @@ function claimOf(
   // F43 (S2 7.6, 12.1): a row under Recent or Earlier never shows a number, also while its
   // terminal still holds one (a lost keeper's program may still run; a session that ended a
   // moment before its program): a number names a session under Open. F44: nor one under Parked.
-  const attention = attentionOf(row, facts);
+  const attention =
+    shown.starting && terminal?.kind === 'new' && terminal.notReported
+      ? notReady(terminal)
+      : attentionOf(row, facts);
   const payload: RowPayload = {
     ...shown,
     slot: open ? shown.slot : null,

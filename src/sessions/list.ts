@@ -109,6 +109,11 @@ export interface ListRow {
   /** F33: what it is a copy of, present exactly when `session.copyOf` is. */
   copyOf?: CopyView;
   session: DerivedSession;
+  /**
+   * Set only by `ls` (src/cli/starting.ts): a new session of the window whose program runs and has
+   * not reported yet; `not-ready` once it is past its time (S2 7.5).
+   */
+  starting?: 'starting' | 'not-ready';
 }
 
 export interface ListGroup {

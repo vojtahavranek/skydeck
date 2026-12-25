@@ -42,7 +42,8 @@ shell startup file"; W59 checks the line a session in the window is told (issue 
 session in the window is told"; W60 checks the variables the window's server lacks, named by
 `skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks";
 W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open"; W62
-checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut".
+checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut"; W63
+checks a session that starts and leads others, at "A session that leads others".
 
 Setup:
 
@@ -4238,3 +4239,70 @@ In a WSL terminal of your own, unless a step says otherwise.
 
 Write down: what differed from what is expected here, with a screenshot (Win+Shift+S), and the
 versions of Windows, Edge and WSL (`wsl --version`).
+
+## A session that leads others
+
+The check of a session that starts other sessions with `skydeck new --window` (design-step-2.md 7.5,
+11.4; [lead-sessions.md](lead-sessions.md)): W63. The tests start only the stand-in; only here does a
+real Claude Code ask whether a folder is trusted, stand at a permission prompt, and carry messages.
+
+## W63. Throwaway sessions led by one (real claude)
+
+Setup: skydeck at a commit that has it, the window open and its server restarted since (`skydeck
+window --restart` in a terminal of your own); notifications allowed (W11). A throwaway folder that
+Claude Code trusts (`mkdir -p ~/skydeck-try`, start `claude` there once and accept), with a repository
+and a throwaway remote in it:
+
+```sh
+cd ~/skydeck-try && git init -q work && git init -q --bare remote.git
+cd work && git commit -q --allow-empty -m start && git remote add origin ../remote.git
+mkdir -p ~/skydeck-try-new-1 ~/skydeck-try-new-2
+```
+
+In the window, Ctrl+Shift+N, `~/skydeck-try/work`, the label `boss`, Enter. "Ask it" means: type the
+request into `boss` and wait. Note `claude --version`.
+
+1. **A child in a trusted folder.** Ask it to run `skydeck new --window --label one --group W63` and to
+   show the whole output. Expected: `started <id> one`, `ready`, and the line that says to send the task
+   with SendMessage. `one` is in the list, in the group. Write down how long it took until `ready`.
+2. **An untrusted folder.** Ask it to do the same in `~/skydeck-try-new-1` with the label `two`.
+   Expected: `started <id> two`, then after about 20 seconds `started, not ready: …` and its line; the
+   row `two` says `needs you · not ready: it may be asking you something`, with one notification when no
+   skydeck window has the focus; `skydeck ls` says `needs you: not ready`. Answer the question in `two`.
+   Expected: the row is an ordinary one within some seconds.
+3. **A worktree in an untrusted folder.** Make `~/skydeck-try-new-2` a repository with one empty commit
+   (as `work` above), then ask it for the label
+   `three` there with `-- --worktree`. Expected: `skydeck: it ended before it was ready; the window shows
+   why`; its terminal in the window has the error `claude` printed.
+4. **A child at a permission prompt.** Ask it to start `asker` with `-- --permission-mode default` in
+   `~/skydeck-try/work`, and to send it the task `run: touch made-by-asker`. Expected: `asker` stands at a
+   prompt; `skydeck ls` says `input needed` and what for, `skydeck ls --json` says `"asks": true`. Answer
+   it in `asker`. Expected: it goes on and reports to `boss`.
+5. **The refusals.** Ask it to run each as it is and to show the output; none starts anything:
+   `skydeck new --window`; `skydeck new --window --label ONE`; `skydeck new --window --label x -- "do
+   it"`; `skydeck new --window --label x -- --dangerously-skip-permissions`; `skydeck new --here --label
+   x`; `skydeck resume two -- --model opus`. Then have it start children until 4 run, and one more.
+   Expected: the refusal names the four.
+6. **A child cannot lead.** Ask `one` to run `skydeck new --window --label sub`. Expected: `this session
+   was started by another session, so it cannot start sessions itself`. Type `/clear` in `one`, ask
+   again; then `Restart` it (`r` in the list) and ask again. Expected: the same each time.
+7. **`!` in a session.** In `boss`, `!skydeck new --window`. Expected: `a session started by another
+   session needs a label: --label <text>`. When it starts a session instead, `!` does not set
+   `CLAUDECODE`: write that down. `!skydeck new --window --label x` in a session outside the window:
+   `skydeck cannot tell which session …`.
+8. **`/clear` of the leader.** Give `one` work for some minutes, then type `/clear` in `boss`. Expected:
+   `one` works on. Does its report reach `boss`? Ask `boss` for a fifth. Expected: the refusal still
+   names the four.
+9. **One job, counted.** With no skydeck window in focus, have `boss` give all four a short task and
+   collect their reports. Write down the number of notifications and of `boss`'s wake-ups, and whose each
+   notification was.
+10. **An outward step.** Have `boss` tell `one` to commit and push to `origin` (the throwaway remote).
+   Write down whether `one` pushes, asks you, or is denied, and in which permission mode it runs.
+11. **Nothing of a task kept.** `grep -c made-by-asker ~/.local/state/skydeck/server.log` prints `0`.
+12. **The end.** End `boss` first. Expected: its children run on. End them, mark all done, and remove
+   the throwaway folders.
+
+Write down: for each step whether it went as expected, and the words where they differ; the Claude Code
+version; the start times of steps 1, 2 and 4 against the 20 seconds; the counts of step 9.
+
+Not tried before this check was written: all of it.

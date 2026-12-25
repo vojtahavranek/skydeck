@@ -19,6 +19,7 @@ import type { Platform } from '../../src/platform/types.ts';
 import { setLabel } from '../../src/sessions/meta.ts';
 import { SCHEMA_VERSION } from '../../src/store/migrations.ts';
 import type { AttentionRow } from '../../src/store/types.ts';
+import { controlClient } from '../../src/window/client.ts';
 import type { ListMessage, NotifyMessage, RowPayload } from '../../src/window/protocol.ts';
 import { SEEN_AFTER_MS } from '../../src/window/seen.ts';
 import {
@@ -302,6 +303,63 @@ describe('a turn end in a window terminal (S2 10.3, 12.4)', () => {
     assert.equal(finished.needYou.count, 1);
     assert.notEqual(stored(d, S1)?.turnEndedSeq ?? null, null);
     assert.deepEqual(test.server.hub.list(), [], 'no terminal of the window');
+  });
+});
+
+describe('a new session that has not reported (S2 7.5, 12.4)', () => {
+  test('past its time it asks, with one notify, and /status says so; once its session reports it stops', async (t) => {
+    const d = serverSandbox(t);
+    // A program that waits at a question no hook tells of, until the test answers it.
+    const gate = join(d.s.root, 'answered');
+    const script = join(d.s.bin, 'claude-asks');
+    writeFileSync(
+      script,
+      `#!/bin/sh\nwhile [ ! -e ${shellWord(gate)} ]; do sleep 0.1; done\nexec ${shellWord(d.standin)} "$@"\n`,
+      { mode: 0o755 },
+    );
+    const configPath = join(d.s.skydeckHome, 'config', 'config.json');
+    const config = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>;
+    writeFileSync(configPath, JSON.stringify({ ...config, claudeCommand: script }));
+    const test = await d.start({ newQuietMs: 200 });
+    const page = await connectTestPage(t, d, test.server, { focused: false });
+    await aRefresh(d, page); // the notifier's first judgement notifies nothing
+
+    const client = controlClient(d.platform.net, d.files.serverSock, d.platform.clock);
+    const request = { dir: d.s.home, label: 'the child', group: null, flags: [] };
+    const answer = await client.newSession(request);
+    assert.ok(answer !== 'unknown-route' && answer.sessionId !== null, JSON.stringify(answer));
+    const id = answer.sessionId;
+
+    const asking = await page.list((list) => reasonOf(list, id) === 'asks', 'it needs its user');
+    const opened = test.server.hub.list()[0]?.openedNs;
+    assert.deepEqual(rowOf(asking, id)?.attention, {
+      reason: 'asks',
+      detail: 'not ready: it may be asking you something',
+      sinceNs: String(opened),
+    });
+    assert.deepEqual(asking.needYou, { count: 1, order: [id] });
+    const [terminal] = (await client.status()).terminals;
+    assert.equal(terminal?.sessionId, null);
+    assert.deepEqual(terminal?.opened, {
+      sessionId: id,
+      kind: 'new',
+      label: 'the child',
+      dir: d.s.home,
+      openedNs: String(opened),
+      notReported: true,
+    });
+
+    writeFileSync(gate, '');
+    await page.list(
+      (list) => rowOf(list, id)?.starting === false && reasonOf(list, id) !== 'asks',
+      'it reported',
+    );
+    assert.equal((await client.status()).terminals[0]?.sessionId, id);
+    await aRefresh(d, page);
+    assert.deepEqual(
+      notifies(page).map((one) => [one.sessionId, one.title, one.reason]),
+      [[id, 'the child', 'asks']],
+    );
   });
 });
 

@@ -18,7 +18,7 @@ import { S1, S2, SEC, T0, statLine } from './platform.ts';
 import { hookInput, spoolName, spoolText } from './spool.ts';
 
 /** `<claudeHome>/projects/demo/<sessionId>.jsonl` */
-export function transcriptPath(d: TestDeck, sessionId: string): string {
+export function transcriptPath(d: Pick<TestDeck, 'deck'>, sessionId: string): string {
   return join(d.deck.places.claudeHome, 'projects', 'demo', `${sessionId}.jsonl`);
 }
 
@@ -43,7 +43,7 @@ export function prLinkRecord(sessionId: string, url: string, atNs: Ns): Record<s
  * The file's modification time is T0 - 10 s.
  */
 export function writeTranscript(
-  d: TestDeck,
+  d: Pick<TestDeck, 'deck'>,
   sessionId: string,
   records: readonly Record<string, unknown>[] = [userRecord(sessionId, T0 - 30n * SEC)],
 ): string {
@@ -73,9 +73,15 @@ function touch(path: string, ns: Ns): void {
 
 /**
  * Process `pid` running `sessionId`, busy: a `startup` event waiting in the spool, a trusted live
- * file and an entry in the fake `/proc`. The row is `working` once the deck has refreshed.
+ * file and an entry in the fake `/proc`. The row is `working` once the deck has refreshed; `live`
+ * replaces fields of the live file (its `status`, `waitingFor`).
  */
-export function startRunning(d: TestDeck, sessionId: string, pid: number): void {
+export function startRunning(
+  d: TestDeck,
+  sessionId: string,
+  pid: number,
+  live: Record<string, unknown> = {},
+): void {
   const fields = {
     event: 'SessionStart' as const,
     timeNs: T0 - 20n * SEC,
@@ -91,7 +97,7 @@ export function startRunning(d: TestDeck, sessionId: string, pid: number): void 
   ) as Record<string, unknown>;
   writeFileSync(
     join(d.deck.places.claudeHome, 'sessions', `${pid}.json`),
-    JSON.stringify({ ...busy, pid, sessionId }),
+    JSON.stringify({ ...busy, pid, sessionId, ...live }),
   );
   d.proc.setProcess(pid, { stat: statLine(pid, 51234567), cmdline: ['claude'] });
 }

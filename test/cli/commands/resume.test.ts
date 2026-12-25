@@ -840,6 +840,27 @@ describe('resume --window (S2 11.4; plan C11, C12)', () => {
     assert.deepEqual(w.m.deck.store.kvEntries('resume_lock:'), [], 'the command took no lock');
   });
 
+  test('inside Claude Code (S2 11.4) -- is refused, with words and alone, wherever it would run: exit 2, the words not repeated, nothing sent or started, no lock; without -- as ever', async (t) => {
+    const w = windowCase(t);
+    await serving(t, w, STARTED, { FAKE_SERVE_PAGES: '1' });
+    const line =
+      'skydeck: inside Claude Code a resume takes no --: the session keeps the flags it was started with, and a task is sent to it as a message\n';
+    for (const terminal of ['here', 'window']) {
+      withTerminal(w.m, terminal);
+      for (const where of [[], ['--here'], ['--tab'], ['--window']]) {
+        for (const words of [[], ['--dangerously-skip-permissions', 'do the task now']]) {
+          const r = await w.run(['resume', '0b5f', ...where, '--', ...words], { CLAUDECODE: '' });
+          assert.deepEqual([r.code, r.stdout, r.stderr, r.asked], [2, '', line, []]);
+        }
+      }
+    }
+    assert.equal(existsSync(w.handoff), false);
+    assert.deepEqual(w.m.deck.store.kvEntries('resume_lock:'), []);
+
+    assert.equal((await w.run(['resume', '0b5f', '--window'], { CLAUDECODE: '1' })).code, 0);
+    assert.deepEqual(w.requests(), [{ route: 'resume', sessionId: S1 }]);
+  });
+
   test('with "terminal": "window" and no option, -- <flags> goes to the server too', async (t) => {
     const w = windowCase(t);
     withTerminal(w.m, 'window');

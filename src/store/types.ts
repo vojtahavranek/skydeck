@@ -246,6 +246,9 @@ export type KvKey =
   // written at a move and at every refresh once it exists, with the places held for a process's
   // next session after `/clear`.
   | 'window_open_order'
+  // Which session started which (S2 10.2, 11.4): a JSON array of { child, leader, term }, two session
+  // ids and the leader's terminal, oldest first, the newest 200.
+  | 'window_led_sessions'
   // F40 (S2 10.2): the carry over after `/clear`. The server's clock at its first start with F40,
   // decimal ns, written once (a `clear` link older than it, less 5 s, makes no offer); the answer
   // to one new session's offer, `carried` or `dismissed`; the ticks of the last carry over, a
