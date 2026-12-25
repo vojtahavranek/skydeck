@@ -230,6 +230,13 @@ another row for 1.5 seconds or type into it. Staying on it, or reloading the win
 mark. `e` again (or **Read**) takes it away; on a session that finished or ended unexpectedly, `e`
 marks it read.
 
+### Put a panel of your own beside the terminal
+
+Ask Claude in any session, for example: `Make me a skydeck panel that shows the failing tests of the
+session's folder. Read ~/skydeck/docs/panels.md first.` Then click **Panels** in the title bar, which
+appears with the first panel, read which program it will run, and click **Turn on and open**. That
+program runs with your rights, so turn on only what you trust. [panels.md](panels.md) has the rest.
+
 ## After a restart of the PC or of WSL
 
 A restart ends every session that was running. Afterwards, open a WSL terminal and run
@@ -272,6 +279,7 @@ there).
   session and mark done** for a session running in the window).
 - **ticket**: one link per session, to its ticket, which can show the ticket's status.
 - **pull-request chip**: the status of a session's open pull requests, read with `gh`.
+- **panel**: a small page of your own, or one from GitHub, beside the terminal.
 - **restore**: bringing back, after a restart, the sessions that were open before it.
 
 ## When something looks wrong

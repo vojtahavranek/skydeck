@@ -47,3 +47,26 @@ export async function programPids(
   });
   return { alive: () => alive().length };
 }
+
+/** The guide for whoever writes a panel. */
+export const GUIDE = readFileSync(new URL('../../docs/panels.md', import.meta.url), 'utf8');
+
+/** The files of the guide's example, by name, taken out of its text. */
+export function guideExample(): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const [, name = '', text = ''] of GUIDE.matchAll(/^`([\w.]+)`:\n\n```\w+\n([^]*?)^```$/gm)) {
+    files[name] = text;
+  }
+  files['panel.json'] = /`panel\.json` is\n`(\{[^`]+\})`/.exec(GUIDE)?.[1] ?? '';
+  assert.deepEqual(Object.keys(files).sort(), ['data.py', 'panel.html', 'panel.json']);
+  return files;
+}
+
+/** Writes the guide's example into `dir`, a panels folder, as a reader of the guide would. */
+export function writeExample(dir: string, name: string): string {
+  const folder = join(dir, name);
+  mkdirSync(folder, { recursive: true });
+  for (const [file, text] of Object.entries(guideExample()))
+    writeFileSync(join(folder, file), text);
+  return folder;
+}
