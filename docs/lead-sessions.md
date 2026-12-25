@@ -51,7 +51,8 @@ folder `claude` ends with an error instead: start `claude` there once yourself.
 - Each needs a label that no running session has, of at most 80 characters.
 - No task on the command line: the leader sends it as a message, so that it never counts as your words.
 - Only `--model`, `--effort`, `--worktree <name>`, `--permission-mode` (`plan`, `default`, `manual`,
-  `dontAsk`) and `--disallowedTools` can be given after `--`. Flags that loosen permissions are refused.
+  `dontAsk`) and `--disallowedTools` (each tool a word of its own: `Bash Edit`, not `Bash,Edit`) can be
+  given after `--`. Flags that loosen permissions are refused.
 - Nothing starts when less memory is free than `restoreMinFreeMb`.
 - `skydeck resume` inside Claude Code takes no `--`: a session keeps the flags it was started with. A
   resume or a restore is not counted against the 4.

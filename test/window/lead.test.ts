@@ -248,6 +248,13 @@ describe('rootOf', () => {
     const root = rootOf([link({}), link({ eventId: 2, fromSession: S2, toSession: S1 })]);
     assert.ok([S1, S2].includes(root(S1)));
     assert.equal(rootOf([link({ fromSession: S2 })])(S2), S2);
+    // Asked for an id that leads into the loop and is not in it.
+    const into = rootOf([
+      link({ fromSession: S2, toSession: S1 }),
+      link({ eventId: 2 }),
+      link({ eventId: 3, toSession: S3 }),
+    ]);
+    assert.ok([S1, S2].includes(into(S3)));
   });
 });
 
@@ -409,6 +416,9 @@ describe('flags, label and group', () => {
       'a task cannot be given on the command line: start the session, then send it the task as a message',
       'flags',
     );
+    // Judged before the label.
+    const both = await w.start({ flags: ['do it'], label: null });
+    assert.match(both.lines[0] ?? '', /^a task cannot be given/);
     const other = await w.start({ flags: ['--dangerously-skip-permissions'] });
     assert.match(other.lines[0] ?? '', /^only these flags can be given/);
     assert.equal(other.code, 2);
@@ -444,6 +454,12 @@ describe('flags, label and group', () => {
     assert.equal((await w.start({ label: 'tests' })).code, 0);
   });
 
+  test('an accent composed or not is the same label', async (t) => {
+    const w = world(t);
+    await w.child('caf\u00e9');
+    await refused(w, w.start({ label: 'Cafe\u0301' }), 2, TAKEN, 'label');
+  });
+
   test('two starts at once with one label: one passes', async (t) => {
     const w = world(t);
     const answers = await Promise.all([w.start({ label: 'a' }), w.start({ label: 'A' })]);
@@ -468,7 +484,7 @@ describe('at most 4 running children', () => {
     await refused(w, w.start({ label: 'f' }), 4, COUNT('b, c, d, e'), 'count');
   });
 
-  test('a child that runs outside the window counts, by its present label; without one, by its short id', async (t) => {
+  test('a child that runs outside the window counts, by its present label; without one, by the name others send to', async (t) => {
     const w = world(t);
     const [a, b] = [await w.child('a'), await w.child('b')];
     await w.child('c');
@@ -480,13 +496,26 @@ describe('at most 4 running children', () => {
     refresh(w.d.deck);
     setLabel(w.d.deck, a.id, 'renamed');
     setLabel(w.d.deck, b.id, null);
-    await refused(
-      w,
-      w.start({ label: 'e' }),
-      4,
-      COUNT(`renamed, ${b.id.slice(0, 8)}, c, d`),
-      'count',
-    );
+    await refused(w, w.start({ label: 'e' }), 4, COUNT('renamed, demo name, c, d'), 'count');
+  });
+
+  test('a child after its own /clear: by the label its terminal was opened with, then by the name others send to, then by its short id', async (t) => {
+    const w = world(t);
+    const a = await w.child('a');
+    for (const label of ['b', 'c', 'd']) await w.child(label);
+    startRunning(w.d, a.id, a.pid, { name: 'sent\x1b[31m-to' });
+    refresh(w.d.deck);
+    moved(w.d, a.pid, S2);
+    a.term.sessionId = S2;
+    const fifth = async (name: string): Promise<void> =>
+      refused(w, w.start({ label: 'e' }), 4, COUNT(`${name}, b, c, d`), 'count');
+    await fifth('a');
+    a.term.label = null;
+    await fifth('sent-to');
+    const live = join(w.d.deck.places.claudeHome, 'sessions', `${a.pid}.json`);
+    const file = JSON.parse(readFileSync(live, 'utf8')) as Record<string, unknown>;
+    writeFileSync(live, JSON.stringify({ ...file, name: undefined }));
+    await fifth(S2.slice(0, 8));
   });
 
   test('a terminal without a label, and one with an escape sequence, are named safely', async (t) => {
@@ -569,6 +598,12 @@ describe('at most 4 running children', () => {
     await w.child('a');
     assert.equal(w.led().length, 1);
   });
+});
+
+test('memory exactly at restoreMinFreeMb is enough', async (t) => {
+  const w = world(t, { memAvailableMb: 4096 });
+  assert.equal(w.d.deck.config.restoreMinFreeMb, 4096);
+  assert.equal((await w.start()).code, 0);
 });
 
 test('not enough memory: refused, with the numbers', async (t) => {

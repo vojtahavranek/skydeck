@@ -140,7 +140,7 @@ interface Starting {
 }
 
 /** Labels are the same without regard to case: a person tells them apart by their words. */
-const folded = (label: string): string => sanitize(label).trim().toLowerCase();
+const folded = (label: string): string => sanitize(label).trim().normalize('NFC').toLowerCase();
 
 const idsOf = (term: TerminalInfo): string[] =>
   term.sessionId === null ? [term.expectedSessionId] : [term.sessionId, term.expectedSessionId];
@@ -195,8 +195,9 @@ export function createLead(deps: LeadDeps): Lead {
     return taken.some((one) => one !== null && folded(one) === folded(label));
   }
 
-  /** The running children of the caller, in the order they were started, each as its user knows it:
-   *  its label, else its short id. */
+  /** The running children of the caller, in the order they were started, each as the caller knows it:
+   *  its label; without one (after a `/clear` of its own) the label its terminal was opened with, then
+   *  the name other sessions send to; else its short id. */
   function runningChildren(
     led: readonly Led[],
     caller: { term: string; roots: ReadonlySet<string> },
@@ -207,11 +208,15 @@ export function createLead(deps: LeadDeps): Lead {
     const own = led.filter((one) => one.term === caller.term || caller.roots.has(root(one.leader)));
     return [...new Set(own.map((one) => root(one.child)))].flatMap((child) => {
       const row = rows.find((one) => root(one.id) === child);
-      if (row !== undefined) return [row.label ?? row.shortId];
       const term = open.find((one) => idsOf(one).some((id) => root(id) === child));
-      if (term !== undefined) {
-        const label = sanitize(term.label ?? '').trim();
-        return [label === '' ? (idsOf(term)[0] ?? child).slice(0, SHORT_ID_LENGTH) : label];
+      if (row !== undefined || term !== undefined) {
+        const names = [
+          row?.label,
+          term?.label,
+          ...(row?.session.holders ?? []).map((holder) => holder.live?.name),
+        ].map((name) => sanitize(name ?? '').trim());
+        const id = row?.id ?? term?.sessionId ?? term?.expectedSessionId ?? child;
+        return [names.find((name) => name !== '') ?? id.slice(0, SHORT_ID_LENGTH)];
       }
       const held = [...starting].find(
         (one) => one.sessionId !== null && root(one.sessionId) === child,

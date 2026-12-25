@@ -1806,7 +1806,7 @@ test('the builders take a lowercase UUID with letters in it', () => {
 const TASK =
   'a task cannot be given on the command line: start the session, then send it the task as a message';
 const ONLY =
-  'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools';
+  'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools with each tool as a word of its own';
 /** The flags that pass, each with a value that does. */
 const LED: Record<string, string[]> = {
   '--model': ['claude-opus-5-6[1m]'],
@@ -1875,6 +1875,8 @@ test('ledFlagsRefusal refuses every other flag, a missing value and a value that
     ]),
     ['--disallowedTools'],
     ['--disallowedTools', 'Bash', 'please fix'],
+    ['--disallowedTools', 'Bash,Edit'],
+    ['--disallowedTools', 'Bash Edit'],
     ['--disallowedTools', 'Bash(git push *)', 'Edit', 'please fix'],
     ['--disallowedTools', 'Bash(a\nb)'],
     ['--disallowedTools', `Bash(${'x'.repeat(201)})`],

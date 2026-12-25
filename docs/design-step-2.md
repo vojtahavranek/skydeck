@@ -3408,15 +3408,16 @@ the new terminal's meta as `shell` (7.1, 7.10).
     | The caller is in a terminal of the window | `skydeck cannot tell which session of the window this command belongs to, so it starts nothing` | 4 |
     | It is no child: a child cannot lead | `this session was started by another session, so it cannot start sessions itself` | 4 |
     | No task: a leader sends it as a message, so that it never counts as the user's words | `a task cannot be given on the command line: start the session, then send it the task as a message` | 2 |
-    | Only listed flags, with values that are names or modes: `--model`, `--effort`, `--worktree` / `-w` (a plain name or none), `--permission-mode` (`plan`, `default`, `manual`, `dontAsk`), `--disallowedTools` | `only these flags can be given to a session that another session starts: …` | 2 |
+    | Only listed flags, with values that are names or modes: `--model`, `--effort`, `--worktree` / `-w` (a plain name or none), `--permission-mode` (`plan`, `default`, `manual`, `dontAsk`), `--disallowedTools` (each tool a word of its own; the brackets of a rule, as in `Bash(git push *)`, are the one place with free text) | `only these flags can be given to a session that another session starts: …` | 2 |
     | A label, and a label and a group of at most 80 characters that design 7.1 takes | `a session started by another session needs a label: --label <text>`, `a label here has at most 80 characters` (`a group …`) | 2 |
-    | The label is free, without regard to case: no running session has it as its label or as the name other sessions send to, and no terminal was opened with it | `a running session is already called that; choose another label` | 2 |
+    | The label is free, without regard to case or to how an accent is composed (NFC): no running session has it as its label or as the name other sessions send to, and no terminal was opened with it | `a running session is already called that; choose another label` | 2 |
     | Fewer than 4 of its children run (starting counts, wherever they run) | `this session already leads 4 running sessions, the most a session may lead: <the four>. A finished one counts until it is ended: send one of them the work, or ask your user to end one in the window` | 4 |
     | Restore's memory rule (design 7.8) | `only <n> MiB of memory available, less than restoreMinFreeMb (<m> MiB); nothing was started` | 4 |
 
     An allow list, so that a flag Claude Code adds later is refused; a refused word is never repeated,
-    since a task can hide in it. The four are named by their labels, in the order they were started, one
-    without a label by its short id. A resume or a restore is not counted, so more than 4 can run: the
+    since a task can hide in it. The four are named by their labels, in the order they were started. One
+    whose session has none now (after a `/clear` of its own) is named by the label its terminal was opened
+    with, else by the name other sessions send to, else by its short id. A resume or a restore is not counted, so more than 4 can run: the
     line then says `leads 5 running sessions, more than the 4 a session may lead`.
   - *Two at once.* The checks, the entry and the reservation of the label run without a wait in between,
     so the second of two starts sees the first.

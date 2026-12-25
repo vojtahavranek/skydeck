@@ -723,7 +723,8 @@ export function newSessionFlags(args: readonly string[]): FoundFlag[] {
 }
 
 /** What a session may give another one it starts (S2 11.4): the flags, each with how many values it
- *  takes and what each may be. Names and modes, no free text, and nothing that loosens. */
+ *  takes and what each may be: names and modes, and nothing that loosens. The brackets of a
+ *  `--disallowedTools` rule are the one place with free text (`Bash(git push *)` needs it). */
 const LED_FLAGS: ReadonlyMap<string, { min: number; max: number; value: RegExp }> = new Map(
   (
     [
@@ -767,7 +768,7 @@ export function ledFlagsRefusal(args: readonly string[]): string | null {
   });
   return allowed
     ? null
-    : 'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools';
+    : 'only these flags can be given to a session that another session starts: --model, --effort, --worktree <name>, --permission-mode plan, default, manual or dontAsk, --disallowedTools with each tool as a word of its own';
 }
 
 export interface ResumeCommand {
