@@ -106,6 +106,34 @@ test('panels and the keyboard', async (t) => {
     assert.deepEqual(w.of('input'), []);
   });
 
+  await t.test('the key closes an open panel whose folder is gone, the last of all', async (t) => {
+    const w = await scripted(t, chromium, [panelView('a')]);
+    const { page } = w;
+    await openFromList(page, 'a');
+    await page.click('#terminal', { position: { x: 200, y: 400 } });
+    w.views.length = 0;
+    w.relist();
+    await page.waitForSelector('#panels-button', { state: 'hidden' });
+    w.tell({ ended: { text: 'this panel is no longer there', lines: [] } });
+    assert.equal(await page.isVisible('#panel'), true);
+
+    await page.keyboard.press('Control+Shift+B');
+    await page.waitForSelector('#panel', { state: 'hidden' });
+    await until(() => w.asked.length === 2, 'the close is asked for');
+    assert.deepEqual(w.asked, ['panel-open a', `panel-close ${w.run()}`]);
+
+    // Nothing is left: the key is the browser's again.
+    await page.evaluate(() => {
+      addEventListener('keydown', (e) => {
+        if (e.key === 'B') document.body.dataset['left'] = String(e.defaultPrevented);
+      });
+    });
+    await page.keyboard.press('Control+Shift+B');
+    assert.equal(await page.evaluate(() => document.body.dataset['left']), 'false');
+    assert.equal(await page.isVisible('.panels-list'), false);
+    assert.deepEqual(w.of('input'), []);
+  });
+
   await t.test('without a panel the key is left as it was', async (t) => {
     for (const count of [0, 1]) {
       const views = count === 0 ? [] : [panelView('a')];

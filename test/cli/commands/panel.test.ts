@@ -29,7 +29,7 @@ import type { GitCheckout } from '../../helpers/git-checkout.ts';
 import { run, withStore } from '../../helpers/install.ts';
 import { until } from '../../helpers/keeper.ts';
 import { PIDS, programPids, sh, writePanel } from '../../helpers/panels.ts';
-import { realTestPlatform, testPlatform } from '../../helpers/platform.ts';
+import { fakeRunner, realTestPlatform, runResult, testPlatform } from '../../helpers/platform.ts';
 import type { Sandbox } from '../../helpers/sandbox.ts';
 import { connectTestPage, serverSandbox } from '../../helpers/window.ts';
 
@@ -162,7 +162,7 @@ describe('skydeck panel add', () => {
       const r = await run(d.platform, ['panel', 'add', '--', reference]);
       assert.equal(r.code, 2);
       assert.match(r.stderr, /is not a GitHub repository written as owner\/repo/);
-      assert.equal(d.runner.calls.length, 0);
+      assert.deepEqual([...d.runner.calls, ...d.runner.interactiveCalls], []);
     });
   }
 
@@ -193,6 +193,48 @@ describe('skydeck panel add', () => {
     assert.deepEqual(entries(w), []);
   });
 
+  test('git gets the address and a new folder only, no template, no history, and no repository of the caller', async (t) => {
+    const inherited = { GIT_DIR: '/elsewhere/.git', GIT_WORK_TREE: '/elsewhere', GIT_SSH: 'mine' };
+    const d = testPlatform(t, { env: inherited });
+    const runner = fakeRunner(undefined, () => null);
+    const r = await run({ ...d.platform, runner }, ['panel', 'add', 'Some-One/Tests']);
+    assert.equal(r.code, 1);
+    assert.match(
+      r.stderr,
+      /Some-One\/Tests \(it was ended, or is not on PATH\); nothing was added/,
+    );
+    const [call, ...more] = runner.interactiveCalls;
+    assert.deepEqual([more.length, call?.command], [0, 'git']);
+    const args = [...(call?.args ?? [])];
+    const temp = args.pop() ?? '';
+    assert.deepEqual(args, [
+      ...['clone', '--quiet', '--depth', '1', '--no-tags', '--template=', '--'],
+      'https://github.com/Some-One/Tests.git',
+    ]);
+    assert.ok(temp.startsWith(join(d.places.panelsDir, '.adding-')), temp);
+    const { GIT_DIR, GIT_WORK_TREE, GIT_SSH, HOME } = call?.options?.env ?? {};
+    assert.deepEqual([GIT_DIR, GIT_WORK_TREE, GIT_SSH], [undefined, undefined, 'mine']);
+    assert.equal(HOME, d.sandbox.home);
+  });
+
+  test('a panel of that name that came while git ran stays, and the clone goes', async (t) => {
+    const d = testPlatform(t);
+    const { panelsDir } = d.places;
+    const runner = fakeRunner(
+      () => runResult({ stdout: `${'a'.repeat(40)}\n` }),
+      ({ args }) => {
+        writePanel(panelsDir, args.at(-1)?.split('/').at(-1) ?? '', {});
+        mkdirSync(join(panelsDir, 'tests')); // empty: a rename would go over it
+        return 0;
+      },
+    );
+    const r = await run({ ...d.platform, runner }, ['panel', 'add', 'someone/tests']);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /there is a panel "tests" already/);
+    assert.deepEqual(readdirSync(panelsDir), ['tests']);
+    assert.deepEqual(readdirSync(join(panelsDir, 'tests')), []);
+  });
+
   test('a name in use, also by a link that leads nowhere, is refused before git runs', async (t) => {
     const d = testPlatform(t);
     const { panelsDir } = d.places;
@@ -203,7 +245,7 @@ describe('skydeck panel add', () => {
       assert.equal(r.code, 1);
       assert.match(r.stderr, new RegExp(`there is a panel "${name}" already; .*--name`));
     }
-    assert.equal(d.runner.calls.length, 0);
+    assert.deepEqual([...d.runner.calls, ...d.runner.interactiveCalls], []);
   });
 
   test('one more than skydeck shows is refused', async (t) => {
@@ -212,7 +254,7 @@ describe('skydeck panel add', () => {
     const r = await run(d.platform, ['panel', 'add', 'someone/tests']);
     assert.equal(r.code, 1);
     assert.match(r.stderr, /there are 50 panels already/);
-    assert.equal(d.runner.calls.length, 0);
+    assert.deepEqual([...d.runner.calls, ...d.runner.interactiveCalls], []);
   });
 
   test('an origin the repository ships is not believed, and its words cannot act on the terminal', async (t) => {

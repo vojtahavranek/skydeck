@@ -17,8 +17,8 @@ In any session, say what you want to see, and where this guide is (the folder yo
 Claude makes a folder with two or three files, and a button **Panels** appears in the window's title
 bar. Click it, read which program the panel will run, and click **Turn on and open**. From then on
 **Ctrl+Shift+B** closes and opens the panel you used last. After a change to its files, click
-**Reload** at its top. If `panel.json` names another program now, the panel is off until you turn it
-on again.
+**Reload** at its top. Errors of the page show there too: tell Claude what they say. If `panel.json`
+names another program now, the panel is off until you turn it on again.
 
 ## The files
 
@@ -59,8 +59,8 @@ The page is fenced in: it cannot reach skydeck's own page, your sessions or the 
 - **`onclick="…"` in the HTML does not run**, nor does `eval`. Use `addEventListener`.
 - **Show text that others wrote with `textContent`**, never with `innerHTML`: a file name, a commit
   message, a pull request's title.
-- `localStorage`, `alert`, plain links and forms that submit do not work. Let the program keep what
-  must last, and use `skydeck.open` for a link.
+- `localStorage`, `alert` and plain links do not work; a form's `submit` event never comes. Let the
+  program keep what must last, use `skydeck.open` for a link, and listen to a button's `click`.
 - Do not call `document.open()` or `document.write()`: they cut the panel off from skydeck.
 - **Do not count on `focus()`**: a field gets the keyboard when the user clicks in it. When the page
   takes it by itself, skydeck takes it back, but a letter typed in that instant can land in the panel.

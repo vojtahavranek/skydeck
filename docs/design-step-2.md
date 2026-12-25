@@ -104,12 +104,14 @@ Design 2 still holds, with these amendments. Each is a change to design 2 made b
   follow-up F40 the bar of 12.6 copies the fields the user ticks from the session `/clear` started
   out of to the new one, each time it is answered, and the old session keeps all of them (design
   7.1).
-- **Principle 8 (local only)**: the server listens on the loopback interface only (15). Its one
-  network use is the check for a newer skydeck: `git fetch` of skydeck's own checkout when it
+- **Principle 8 (local only)**: the server listens on the loopback interface only (15). The one
+  network use of its own is the check for a newer skydeck: `git fetch` of skydeck's own checkout when it
   starts and then every hour, or every 15 minutes or every day, as the setting
   `window.updateCheck` says, which also turns it off; nothing is applied without a click (16.5; the
   owner's decisions of 2026-11-21, issue #163, and of 2026-11-24 for how often). The other network uses
-  are design.md's: `gh`, the ticket-status programs and `skydeck update`'s `git fetch`.
+  are design.md's: `gh`, the ticket-status programs and the programs of panels that are turned on
+  (7.12), which the server runs for the user; the `git clone` of `skydeck panel add` and `update`
+  (design 7.5); and `skydeck update`'s `git fetch`.
 - **Windows programs.** Step 2 is the first time skydeck starts Windows programs by itself, through
   WSL interop. It starts exactly three, and only these: `msedge.exe` (the window, 5.3, and the
   links the window opens when `window.links` is `"edge"`, 9.6), `rundll32.exe` (the links the
@@ -5225,8 +5227,9 @@ were `w` and `u`, which now do nothing), and no letter moves the selection or a 
 
 **Panels** (7.12, 12.6). **Ctrl+Shift+B** closes the open panel, or opens the one used last. With none
 used yet, or one that is not on any more, it opens the list under `Panels` (12.1) at it, which then
-has the keyboard and gives it back when Esc closes it. While there is no panel the key is left alone
-as before there were any, and the key help does not name it.
+has the keyboard and gives it back when Esc closes it. While there is no panel, and none is open any
+more (one stays open when its folder is gone, until it is closed), the key is left alone as before
+there were any, and the key help does not name it.
 
 *The window's keys inside a panel.* The keyboard in the frame never reaches the page, so the boot
 script (15.6) listens first there. It cancels the keys of the window's own, keeps them from the

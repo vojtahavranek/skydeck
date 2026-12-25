@@ -719,8 +719,8 @@ export function createPanels(dom, deps) {
   return {
     /** Whether the panel has the keyboard. */
     hasKeyboard,
-    /** Whether there is a panel at all. */
-    any: () => (count ?? 0) > 0,
+    /** Whether there is a panel at all; an open one whose folder is gone counts until it is closed. */
+    any: () => (count ?? 0) > 0 || open !== null,
     /** Ctrl+Shift+B: closes the open panel, else opens the last one used. */
     toggle() {
       const last = open?.name ?? kept.get(LAST_KEY);
