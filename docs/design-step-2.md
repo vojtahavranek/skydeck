@@ -2479,6 +2479,8 @@ not offered) and `rev` (16 lower-case hexadecimal digits: what the offer was com
 list nothing: it goes without `carryOver`, and the server logs one line by the failure's kind.
 
 `list.panels` is how many panels there are (7.12), absent when there is none.
+`list.switcher.panels` is the panels the command `> panel <name>` offers (12.8), each its `name` and
+`title`; absent when it offers none.
 
 Output is sent in binary frames: one byte 1, the channel number as a 4-byte big-endian integer,
 then the bytes of one record. The channel number is the one `snap` gave; a page attached to
@@ -2687,7 +2689,7 @@ every key in this table, and the page does what the table says:
 | Ctrl+V | leaves the key to the browser, which pastes; the page takes the paste before xterm.js does (in the capture phase of the terminal's element), cancels the browser's own action, takes every ESC out of the text and hands the rest to xterm.js's paste, which sends it as a bracketed paste (section 21: xterm.js 6.0.0 neither cancels a paste, so the text would stay in its hidden textarea, nor filters it, so a pasted `ESC [ 2 0 1 ~` would end its own bracketed paste) | Pasting text, as in the developer's terminal. No `\x16` is sent (a page test checks it, 17.4). |
 | Ctrl+Shift+V | sends `\x16` (a raw Ctrl+V) and cancels the key | Claude Code's own image paste: on WSL it reads the Windows clipboard itself (6.4); the browser's clipboard is not involved. |
 | Ctrl+Shift+C | copies the selection to the clipboard and cancels the key | Copy. With `window.copyOnSelect` on (issue #184, 9.5) a selection made with the mouse is copied at its release already; Ctrl+Shift+C copies it again, the same text by the same function, with the setting on or off. |
-| the window's own chords (12.9; from issue #199 Ctrl+Shift+S, the session's shell, among them) | acts on them and cancels the key | xterm.js would send nothing for them anyway, so the window takes nothing from Claude Code. |
+| the window's own chords (12.9; from issue #199 Ctrl+Shift+S, the session's shell, among them, and Ctrl+Shift+B while there is a panel) | acts on them and cancels the key | xterm.js would send nothing for them anyway, so the window takes nothing from Claude Code. |
 | Alt+F4 | nothing: neither sent nor cancelled | The window closes with it (12.9). |
 
 Every other key goes to xterm.js as it is: the bytes it sends, and the cancelling it does, are
@@ -4878,6 +4880,15 @@ nothing; `ls` is unchanged.
   newer address takes its place, at most once a second. `Open` opens the shown address as any link
   (9.6) and does nothing in the first 500 ms after the address changed, so that a swap under the
   pointer opens nothing.
+  *The next start.* The open panel's name is kept in the localStorage (`skydeck-panel`) until the
+  user closes it, and the last one used (`skydeck-panel-last`, 12.9). At the first list of a page the
+  kept one is opened again when it is still on. A panel whose script never ends can stall the whole
+  window, which would then stall at every start: so before that opening the page takes a Web Lock of
+  its own and keeps a mark, `skydeck-panel-trying`, both given up 5 s after the panel's scripts ran,
+  when it is closed or refused, and when the page goes, which a stalled page never notices. A page
+  that finds a mark whose window holds its lock no more, or that is 15 s old, removes it, opens
+  nothing this once and says `the panel "tests" did not finish opening last time; open it from
+  Panels`. A mark of a window that is opening its panel right now stops nobody.
   *A lost connection* ends the program at the server. The panel stays with `not connected`, and is
   opened anew at the next connection.
 
@@ -4954,7 +4965,10 @@ form has a second command, `> settings` (12.13), and from follow-up F41 a third,
 each offered when what follows the `>`, trimmed and lower-cased, is a start of its name of at least
 one letter — the server's answer, never the page's (`settingsCommand`, `tourCommand`,
 `src/window/view/search/switcher.ts`) —, and each starts nothing, so a click on its line acts as
-Enter does.
+Enter does. The panels add one command each, `> panel <name>` (7.12), by the same rule (`>p` offers them
+all, `> panel te` those that start so, at most 20; `panelCommands`), its line `Panel: Tests (tests)`:
+Enter or a click does what a click on the panel in the list under `Panels` does (12.1), and opens that
+list at a panel that is not on, so it runs only what the user turned on.
 
 ### 12.8 Search
 
@@ -5130,6 +5144,7 @@ keeps Edge's default: in the list zone Ctrl+W closes the window, which ends no s
 | Ctrl+Shift+C / Ctrl+Shift+V | copy the selection / send a raw Ctrl+V (image paste) |
 | Ctrl+Shift+H | the key help (under its title, `Take the tour`: 12.14) |
 | Ctrl+Shift+S | the session's shell (issue #199, below): opens it, shows it, gives it the keyboard or hides it |
+| Ctrl+Shift+B | the panel used last, "beside the terminal" (below): opens it, or closes the open one |
 | Ctrl+V, Shift+Enter, Ctrl+click | paste text, newline, open a link (9) |
 
 Letters are matched by the character the key types (Claude Code's own rule). A digit is matched by
@@ -5204,6 +5219,37 @@ Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and 
 of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
 were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
 ↑ ↓ and Shift+↑ Shift+↓ do.
+
+**Panels** (7.12, 12.6). **Ctrl+Shift+B** closes the open panel, or opens the one used last. With none
+used yet, or one that is not on any more, it opens the list under `Panels` (12.1) at it, which then
+has the keyboard and gives it back when Esc closes it. While there is no panel the key is left alone
+as before there were any, and the key help does not name it.
+
+*The window's keys inside a panel.* The keyboard in the frame never reaches the page, so the boot
+script (15.6) listens first there. It cancels the keys of the window's own, keeps them from the
+panel, and tells the page, a held key once: Ctrl+Shift with a digit or a letter the window takes
+(the page hands it the letters, so `web/keys.js` stays the one table), Ctrl+Tab, and every reload
+key, which would load the frame again. The page then acts as for a key of its own, with the same
+gates. Ctrl+Shift+L and find go to the terminal; copy and the raw paste, which act on the terminal's
+view, do nothing, and Ctrl+Shift+V is left to the browser, whose plain paste it is in a field. When
+such a key took the keyboard to a terminal, the rest of its press reaches no program, as for any key
+pressed outside it. The bare modifier keys do reach the panel.
+
+*Who has the keyboard.* While a panel has it the key bar says `Focus: panel` and the coloured edge
+is the panel's. It is reached by a click in it, and left by Ctrl+Shift+L, a click elsewhere or its
+close, which gives it to the zone's holder. Opening a panel gives it no keyboard. A terminal that
+only a list brings does not take the keyboard from a panel; the user's own resume does. The switcher
+gives it back to the panel (the page is inert under it, so the panel's own field is no longer its
+active element).
+
+*A panel does not take the keyboard by itself*, though `focus()` in a frame does that without a
+click: letters meant for the terminal would go there. When the frame becomes the page's active
+element, the panel keeps the keyboard only if the page put it there, or if the boot script says
+within 200 ms, with its secret, that a press of the mouse less than 500 ms ago came with it. Else what
+had it last gets it back, a dialog's field too. Coming back to the window changes no active element,
+so it is no taking. The rule is `keyboardRule` in `web/panels-text.js`; the page never gives the
+keyboard back from inside the event that says it moved, where the active element looks right while
+the keys go on into the frame. What is left is in 15.6.
 
 **Marking unread** (12.4). In the list zone `e` marks the selected session unread, or read while
 it has a mark seeing clears (ended, finished, unread), as the header's `Unread` / `Read` does
@@ -6747,6 +6793,11 @@ at most 2,048 characters, in skydeck's own line outside the frame, and only the 
 there opens it (12.6). No word of the frame about what the user did is believed for that, since the
 panel shares the frame. A frame that says `boot` a second time, because the panel says so or loaded
 its document again, is given nothing.
+
+**What a hostile panel can still do to the keyboard** (12.9). When it takes the keyboard, a letter or
+two typed until it is given back can go to it; and it can claim the press of a real click in it for
+half a second. The secret keeps it from more: it cannot say the boot script's words, so it cannot
+press a key of the window's.
 
 The fence protects skydeck's page and its sessions, and a page that shows foreign text. It does not
 protect from a hostile author.

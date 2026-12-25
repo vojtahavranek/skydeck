@@ -34,7 +34,7 @@ async function openFrame(
   page: Page,
   id: string,
   html: string,
-  more: { word?: string; dark?: boolean } = {},
+  more: { word?: string; dark?: boolean; chords?: string } = {},
 ): Promise<void> {
   await page.evaluate(
     ({ id, load }) => {
@@ -56,7 +56,7 @@ async function openFrame(
       frame.src = '/panel-frame';
       document.body.append(frame);
     },
-    { id, load: { type: 'load', html, word: '', dark: false, chords: [], ...more } },
+    { id, load: { type: 'load', html, word: '', dark: false, chords: '', ...more } },
   );
 }
 
@@ -397,6 +397,73 @@ test('the boot script loads a page and carries its messages', async (t) => {
     );
     await closeFrame(page, 'forged');
   });
+
+  await t.test(
+    'the window’s keys are cancelled, kept from the panel and told once; every other key is the panel’s',
+    async () => {
+      // Runs in the frame before the boot script: sees each key, and later whether it was cancelled.
+      await page.addInitScript(() => {
+        if (self === top) return;
+        const keys: [string, boolean][] = [];
+        Reflect.set(globalThis, 'cancelled', keys);
+        addEventListener(
+          'keydown',
+          (event) => setTimeout(() => keys.push([event.code, event.defaultPrevented])),
+          true,
+        );
+      });
+      await openFrame(
+        page,
+        'keys',
+        `<button id="b" style="position:fixed;inset:0">b</button><script>${REPORT}
+         Object.defineProperty(KeyboardEvent.prototype, 'key', { get: () => 'j' });
+         Event.prototype.preventDefault = Event.prototype.stopImmediatePropagation = () => {};
+         String.prototype.toLowerCase = () => 'j';
+         addEventListener('keydown', (e) => report(e.code), true);</script>`,
+        { word: 'w', chords: 'jc' },
+      );
+      await untilPosted(page, 'keys', has('ready'));
+      await page.mouse.click(200, 150);
+      const windows = ['Control+Shift+J', 'Control+Shift+C', 'Control+Shift+Digit7', 'Control+Tab'];
+      const reloads = ['F5', 'Shift+F5', 'Control+F5', 'Control+R'];
+      for (const key of [...windows, ...reloads]) await page.keyboard.press(key);
+      await page.keyboard.down('F5');
+      for (let n = 0; n < 3; n++) await page.keyboard.down('F5');
+      await page.keyboard.up('F5');
+      const own = ['KeyJ', 'Control+KeyA', 'Control+Shift+KeyV', 'Control+Shift+Digit0', 'Alt+F5'];
+      for (const key of own) await page.keyboard.press(key);
+
+      const all = await untilPosted(page, 'keys', (all) => reports(all).includes('F5'));
+      const told = all.filter(({ type }) => type === 'key');
+      const codes = ['KeyJ', 'KeyC', 'Digit7', 'Tab', 'F5', 'F5', 'F5', 'KeyR', 'F5'];
+      assert.deepEqual(
+        told.map((key) => key['code']),
+        codes,
+      );
+      assert.deepEqual(told[0], {
+        type: 'key',
+        word: 'w',
+        key: 'J',
+        code: 'KeyJ',
+        ctrlKey: true,
+        shiftKey: true,
+      });
+      const named = reports(all).filter((code) => !/^(Control|Shift|Alt)/.test(String(code)));
+      assert.deepEqual(named, ['KeyJ', 'KeyA', 'KeyV', 'Digit0', 'F5']);
+      const frame = await (await page.$('#keys'))?.contentFrame();
+      const cancelled = await frame?.evaluate(
+        () => Reflect.get(globalThis, 'cancelled') as unknown[][],
+      );
+      const plain = (cancelled ?? []).filter(
+        ([code]) => !/^(Control|Shift|Alt)/.test(String(code)),
+      );
+      assert.deepEqual(
+        plain.map(([, was]) => was),
+        [...Array.from({ length: 12 }, () => true), ...own.map(() => false)],
+      );
+      await closeFrame(page, 'keys');
+    },
+  );
 
   await t.test('at most five errors, each cut to 300 characters', async () => {
     await openFrame(

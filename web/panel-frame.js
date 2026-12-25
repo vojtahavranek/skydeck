@@ -10,7 +10,8 @@
 // skydeck's page → frame: `load` { html, word, dark, chords }, the first one only; `theme`
 // { dark }; `panel` { session?, lines? }, a line being the text of one JSON value.
 // Frame → page: `boot`; `ready` once every script ran; `got` after each `panel`; `send` { value };
-// `open` { url }; `error` { text }; `focus` { word, down }.
+// `open` { url }; `error` { text }; `focus` { word, down }; `key` { word, key, code, ctrlKey,
+// shiftKey }: a key of the window's own, pressed in the panel, which this script cancelled.
 //
 // The panel's scripts share this document and can change every global. So what runs after them uses
 // only what this closure took before them, and messages have no prototype whose getters could be
@@ -27,6 +28,28 @@
   const raise = reportError;
   const text = String;
   const EventOf = Event;
+  /** What a listener reads of an event, taken before the panel can change what events answer.
+   *  @template {object} T
+   *  @param {{ prototype: T }} of
+   *  @param {string} name
+   *  @returns {(event: T) => any} */
+  const reader = (of, name) =>
+    Function.prototype.call.bind(
+      /** @type {() => any} */ (Object.getOwnPropertyDescriptor(of.prototype, name)?.get),
+    );
+  const keyOf = reader(KeyboardEvent, 'key');
+  const codeOf = reader(KeyboardEvent, 'code');
+  const repeats = reader(KeyboardEvent, 'repeat');
+  const withCtrl = reader(KeyboardEvent, 'ctrlKey');
+  const withShift = reader(KeyboardEvent, 'shiftKey');
+  const withAlt = reader(KeyboardEvent, 'altKey');
+  const withMeta = reader(KeyboardEvent, 'metaKey');
+  /** @type {(event: Event) => void} */
+  const cancel = Function.prototype.call.bind(Event.prototype.preventDefault);
+  /** @type {(event: Event) => void} */
+  const stop = Function.prototype.call.bind(Event.prototype.stopImmediatePropagation);
+  /** @type {(text: string) => string} */
+  const lower = Function.prototype.call.bind(String.prototype.toLowerCase);
   const toDocument = document.dispatchEvent.bind(document);
   const toWindow = dispatchEvent.bind(window);
 
@@ -48,6 +71,8 @@
   const NOT_KEPT = ['src', 'nonce', 'type', 'for', 'event', 'integrity', 'crossorigin'];
 
   let word = '';
+  /** The letters that are the window's with Ctrl+Shift, one text (web/keys.js decides). */
+  let chords = '';
   let loaded = false;
   let pressedAt = -Infinity;
   let errors = 0;
@@ -79,6 +104,40 @@
     'focus',
     (event) => {
       if (event.isTrusted) post({ type: 'focus', word, down: now() - pressedAt < PRESS_MS });
+    },
+    true,
+  );
+  /**
+   * Whether the window takes the key wherever the keyboard is: its chords, and the keys that would
+   * reload the page, which here would load the frame again.
+   * @param {string} key
+   * @param {string} code
+   * @param {boolean} ctrl
+   * @param {boolean} shift
+   */
+  const isWindows = (key, code, ctrl, shift) => {
+    if (key === 'F5' || key === 'BrowserRefresh') return !(ctrl && shift);
+    if (!ctrl) return false;
+    if (!shift) return key === 'Tab' || key === 'r' || key === 'R';
+    // A digit by its key or, where Shift types a sign there, by its place.
+    for (let n = 1; n <= 9; n++) if (key === '' + n || code === 'Digit' + n) return true;
+    const typed = lower(key);
+    for (let n = 0; n < chords.length; n++) if (typed === chords[n]) return true;
+    return false;
+  };
+  addEventListener(
+    'keydown',
+    (event) => {
+      if (!event.isTrusted || !loaded || withAlt(event) || withMeta(event)) return;
+      const key = keyOf(event);
+      const code = codeOf(event);
+      const ctrlKey = withCtrl(event);
+      const shiftKey = withShift(event);
+      // An autofill choice comes as a keydown without a key.
+      if (typeof key !== 'string' || !isWindows(key, code, ctrlKey, shiftKey)) return;
+      cancel(event);
+      stop(event);
+      if (!repeats(event)) post({ type: 'key', word, key, code, ctrlKey, shiftKey });
     },
     true,
   );
@@ -204,6 +263,7 @@
       if (loaded) return;
       loaded = true;
       word = message.word;
+      chords = message.chords;
       load(message.html);
       paint(message.dark);
     } else if (!loaded) {

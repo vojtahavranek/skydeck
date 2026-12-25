@@ -767,6 +767,8 @@ export interface SwitcherPayload {
   /** F41: the command `> tour` is offered (the same rule over `tour`). Absent, as from a server
    *  before F41, is false. */
   tour?: boolean;
+  /** The panels the command `> panel <name>` offers (S2 12.8). Absent is none. */
+  panels?: { name: string; title: string }[];
 }
 /** One session the banner offers (design 7.8's entry). */
 export interface BannerEntryPayload {

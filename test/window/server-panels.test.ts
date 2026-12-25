@@ -157,5 +157,11 @@ describe('panels on a server', () => {
     assert.deepEqual((await page.act({ kind: 'panels' })).panels, []);
     writePanel(panelsDir(d), 'one', {});
     await page.list((list) => list.panels === 1, 'the count');
+    page.view({ switcher: '> panel o' });
+    const list = await page.list((list) => list.switcher?.command === true, 'the switcher');
+    assert.deepEqual(list.switcher?.panels, [{ name: 'one', title: 'one' }]);
+    page.view({ switcher: 'one' });
+    const plain = await page.list((list) => list.switcher?.query === 'one', 'the switcher');
+    assert.equal('panels' in (plain.switcher ?? {}), false);
   });
 });

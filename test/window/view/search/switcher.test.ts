@@ -8,6 +8,8 @@ import {
   restoreOffer,
   switcherPayload,
   tourCommand,
+  panelCommands,
+  MAX_PANEL_COMMANDS,
 } from '../../../../src/window/view/search/switcher.ts';
 import type { SwitchCandidate } from '../../../../src/window/view/search/switcher.ts';
 import { rowPayload } from '../../../../src/window/view/sections.ts';
@@ -864,4 +866,19 @@ test('F41: `>` and a start of `tour` (at least one letter, any case, spaces trim
     assert.equal(switcherPayload(text, candidates, []).tour, false, JSON.stringify(text));
     assert.equal(tourCommand(text), false, JSON.stringify(text));
   }
+});
+
+test('`>` and a start of `panel <name>` offers each panel it names, at most 20', () => {
+  const panels = ['tests', 'team', 'changes'].map((name) => ({ name, title: name }));
+  const named = (text: string) => panelCommands(text, panels).map((panel) => panel.name);
+  for (const text of ['>p', '> panel', '>PANEL ']) {
+    assert.deepEqual(named(text), ['tests', 'team', 'changes'], text);
+  }
+  assert.deepEqual(named('> panel te'), ['tests', 'team']);
+  assert.deepEqual(named('> Panel Tests '), ['tests']);
+  for (const text of ['>', '', 'panel tests', 'p', '> tests', '> panel x', '>panels']) {
+    assert.deepEqual(named(text), [], text);
+  }
+  const many = Array.from({ length: 30 }, (_, n) => ({ name: `p${n}` }));
+  assert.equal(panelCommands('>p', many).length, MAX_PANEL_COMMANDS);
 });

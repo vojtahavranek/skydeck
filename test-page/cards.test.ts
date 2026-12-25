@@ -1641,8 +1641,19 @@ test('the right side', async (t) => {
     'Ctrl+Shift+H shows and hides the help; every key in it is one keys.js handles, every key keys.js handles is in it, and the keys of later stages are marked so',
     async (t) => {
       const s = await scripted(t, chromium);
+      const open = async (): Promise<void> => {
+        await s.page.keyboard.press('Control+Shift+H');
+        await s.page.waitForSelector('#help:not([hidden])');
+      };
+      await open();
+      // The panels' key is there while there is a panel only.
+      const panelKey = s.page.locator('#help kbd', { hasText: 'Ctrl+Shift+B' });
+      assert.equal(await panelKey.count(), 0);
+      s.serve({ ...scriptedList([], []), panels: 1 });
+      await s.page.waitForSelector('#panels-button', { timeout: PAGE_WAIT_MS });
       await s.page.keyboard.press('Control+Shift+H');
-      await s.page.waitForSelector('#help:not([hidden])');
+      await open();
+      assert.equal(await panelKey.count(), 1);
       const help = await s.page.evaluate(() =>
         [...document.querySelectorAll('#help [data-zone] .help-line')].map((line) => ({
           zone: line.closest('[data-zone]')?.getAttribute('data-zone') ?? '',

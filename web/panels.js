@@ -7,20 +7,33 @@
 //
 // Page → frame and back: web/panel-frame.js names the messages. Page ↔ server: `act panels`,
 // `panel-on`, `panel-off`, `panel-open`, `panel-close`, and `panel`, `panel-in`, `panel-got`.
+/** @import { Holding, Seen } from './panels-text.js' */
+/** @import { KeyLike } from './keys.js' */
 /** @import { PanelMessage, PanelView, ResultMessage } from '../src/window/protocol.ts' */
 import { placeUnder } from './buttons.js';
 import {
   askLines,
+  diedOpening,
+  didNotFinish,
   errorNote,
+  frameChords,
+  keyboardRule,
+  LAST_KEY,
   linkOffer,
+  lockOf,
   NOT_CONNECTED,
+  OPEN_KEY,
+  readTrying,
   RELOADED,
   RIGHTS,
   sendLimit,
   sendLine,
+  SETTLED_MS,
   shownAddress,
   stateText,
   TOO_MANY,
+  TRYING_KEY,
+  WORD_MS,
 } from './panels-text.js';
 
 /** `Open` does nothing for this long after the address changed: a swap under the pointer opens
@@ -29,12 +42,39 @@ const OPEN_GUARD_MS = 500;
 /** The offered address changes at most this often. */
 const OFFER_MS = 1000;
 
+/** The profile's storage; one that throws keeps nothing. */
+const kept = {
+  /** @param {string} key @returns {string | null} */
+  get(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  },
+  /** @param {string} key @param {string | null} value */
+  set(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      // Not kept.
+    }
+  },
+};
+
 /**
  * @typedef {object} PanelsDeps
  * @property {(action: Record<string, unknown> & { kind: string }) => Promise<ResultMessage>} act
  * @property {(message: Record<string, unknown> & { t: string }) => boolean} send
  * @property {(url: string) => void} openLink
  * @property {() => boolean} dark  whether the page is dark now
+ * @property {string} windowId
+ * @property {(text: string) => void} say  a line in the key bar
+ * @property {(key: KeyLike) => void} key  a key of the window's own, pressed in the panel
+ * @property {() => void} keyboardMoved  `hasKeyboard` may answer otherwise now
+ * @property {() => void} keepKeyboard  what had the keyboard may be gone
+ * @property {() => void} giveKeyboard  the keyboard to the zone's holder
  */
 
 /**
@@ -59,6 +99,7 @@ const OFFER_MS = 1000;
  */
 export function createPanels(dom, deps) {
   const doc = dom.panel.ownerDocument;
+  const chords = frameChords();
 
   /**
    * @param {string} tag
@@ -232,12 +273,13 @@ export function createPanels(dom, deps) {
         }
         opening.booted = true;
         const { word, html } = opening;
-        toFrame(opening, { type: 'load', html, word, dark: deps.dark(), chords: [] });
+        toFrame(opening, { type: 'load', html, word, dark: deps.dark(), chords });
         return;
       }
       case 'ready':
         if (opening.ready) return;
         opening.ready = true;
+        if (guard !== null) setTimeout(guard, SETTLED_MS);
         for (const data of opening.waiting.splice(0)) feed(opening, data);
         return;
       case 'got':
@@ -264,22 +306,148 @@ export function createPanels(dom, deps) {
       case 'error':
         remark(errorNote(message['text']));
         return;
+      case 'focus':
+        if (message['word'] !== opening.word) return;
+        look(); // the page may hear of it here first
+        seen({ kind: 'word', down: message['down'] === true });
+        return;
+      case 'key': {
+        if (message['word'] !== opening.word || holding !== 'kept' || !hasKeyboard()) return;
+        const { key, code, ctrlKey, shiftKey } = message;
+        if (typeof key !== 'string' || typeof code !== 'string') return;
+        deps.key({
+          key,
+          code,
+          ctrlKey: ctrlKey === true,
+          shiftKey: shiftKey === true,
+          altKey: false,
+          metaKey: false,
+        });
+        return;
+      }
     }
   });
+
+  // --- the keyboard -------------------------------------------------------------------------------
+
+  /** @type {Holding} */
+  let holding = 'out';
+  /** What had the keyboard last outside the frame. @type {Element | null} */
+  let holder = null;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let wordTimer = null;
+  const hasKeyboard = () => {
+    const frame = open?.frame ?? null;
+    return frame !== null && doc.activeElement === frame;
+  };
+  /**
+   * The rule of who has the keyboard (`keyboardRule`). It gives the keyboard back only from the word
+   * and the timeout: inside a `blur` or `focusin` the active element looks right while the keys
+   * still go into the frame.
+   * @param {Seen} what
+   */
+  const seen = (what) => {
+    const before = holding;
+    const { state, giveBack } = keyboardRule(before, what);
+    holding = state;
+    if (state !== 'asking' && wordTimer !== null) {
+      clearTimeout(wordTimer);
+      wordTimer = null;
+    }
+    if (state === 'asking' && before !== 'asking') {
+      wordTimer = setTimeout(() => seen({ kind: 'timeout' }), WORD_MS);
+    }
+    if (giveBack) {
+      if (holder instanceof HTMLElement && holder.isConnected) holder.focus();
+      if (hasKeyboard()) deps.giveKeyboard(); // the holder could not take it
+    }
+    if (state !== before) deps.keyboardMoved();
+  };
+  const look = () => {
+    const inFrame = hasKeyboard();
+    if (!inFrame && doc.activeElement !== doc.body) holder = doc.activeElement;
+    seen({ kind: 'look', inFrame });
+  };
+  addEventListener('blur', look);
+  addEventListener('focus', look);
+  doc.addEventListener('focusin', (event) => {
+    look();
+    // A panel's own focus() makes no `focusin` here; the page's does.
+    if (event.target === open?.frame) seen({ kind: 'own' });
+  });
+
+  // --- the panel that was open at the last start --------------------------------------------------
+
+  /** Gives up the mark and the lock of an opening at the start. @type {(() => void) | null} */
+  let guard = null;
+  const settle = () => {
+    guard?.();
+  };
+  addEventListener('pagehide', settle); // a page that a panel stalls never runs it
+
+  /** Marks that this window is opening `name`, and holds a lock that ends with the window.
+   *  @param {string} name */
+  const beginGuard = (name) =>
+    new Promise((/** @type {(value: void) => void} */ begun) => {
+      const mark = JSON.stringify({ name, window: deps.windowId, atMs: Date.now() });
+      void navigator.locks.request(
+        lockOf(deps.windowId),
+        () =>
+          new Promise((/** @type {(value: void) => void} */ release) => {
+            guard = () => {
+              guard = null;
+              if (kept.get(TRYING_KEY) === mark) kept.set(TRYING_KEY, null);
+              release();
+            };
+            kept.set(TRYING_KEY, mark);
+            begun();
+          }),
+      );
+    });
+
+  /** Opens the panel that was open when the profile's window was last closed, unless that opening
+   *  is what stalled it. */
+  const openLast = async () => {
+    const name = kept.get(OPEN_KEY);
+    if (name === null) return;
+    const trying = readTrying(kept.get(TRYING_KEY));
+    if (trying !== null) {
+      const { held = [] } = await navigator.locks.query();
+      const locks = held.map((lock) => lock.name ?? '');
+      if (diedOpening(trying, locks, Date.now())) {
+        kept.set(TRYING_KEY, null);
+        deps.say(didNotFinish(trying.name));
+        return;
+      }
+    }
+    const view = usable((await ask()).find((one) => one.name === name));
+    if (view === null || open !== null) return;
+    // The mark of another window that is opening its own now stays as it is.
+    if (trying === null) await beginGuard(name);
+    if (open === null) openPanel(name, view.title);
+    else settle();
+  };
 
   // --- opening and closing ----------------------------------------------------------------------
 
   const clear = () => {
+    const hadKeyboard = hasKeyboard();
     open = null;
     clearOffer();
     offeredAt = -Infinity;
     say('');
     body.replaceChildren(); // the frame goes, and what ran in it
+    if (hadKeyboard) {
+      look();
+      deps.giveKeyboard();
+    }
   };
 
   const closeOpen = () => {
     if (open === null) return;
     void deps.act({ kind: 'panel-close', run: open.run });
+    settle();
+    kept.set(OPEN_KEY, null);
     clear();
     delete dom.main.dataset['panel'];
     dom.panel.hidden = true;
@@ -315,6 +483,8 @@ export function createPanels(dom, deps) {
     dom.panel.hidden = false;
     dom.bar.hidden = false;
     dom.main.dataset['panel'] = '';
+    kept.set(OPEN_KEY, name);
+    kept.set(LAST_KEY, name);
     drawList();
     void deps.act({ kind: 'panel-open', name, run: opening.run }).then((result) => {
       if (open !== opening || !connected) return; // a lost connection: the next welcome opens it
@@ -328,6 +498,7 @@ export function createPanels(dom, deps) {
         showList(name);
         return;
       }
+      settle();
       sayEnded(result.error ?? 'the panel could not be opened', []);
     });
   };
@@ -345,9 +516,16 @@ export function createPanels(dom, deps) {
   /** @type {PanelView[]} */
   let views = [];
   let refused = '';
-  let count = 0;
+  /** How many panels there are; null before the first list. @type {number | null} */
+  let count = null;
   /** The panel the list was opened at. */
   let marked = '';
+  /** What had the keyboard when a key opened the list, which then has it. @type {Element | null} */
+  let from = null;
+
+  /** @param {PanelView | undefined} view */
+  const usable = (view) =>
+    view !== undefined && view.state === 'on' && view.problem === null ? view : null;
 
   /** @param {PanelView} view */
   const rowOf = (view) => {
@@ -355,8 +533,7 @@ export function createPanels(dom, deps) {
     row.dataset['name'] = view.name;
     if (view.name === marked) row.dataset['marked'] = '';
     const isOpen = open?.name === view.name;
-    const usable = view.state === 'on' && view.problem === null;
-    const line = usable
+    const line = usable(view)
       ? buttonOf('panels-line', '', () => {
           hideList();
           if (isOpen) closeOpen();
@@ -420,20 +597,52 @@ export function createPanels(dom, deps) {
     return views;
   };
 
-  /** Shows the list, at the panel `name` when one is given. @param {string} [name] */
-  const showList = (name = '') => {
+  /**
+   * Shows the list, at the panel `name` when one is given; `byKey`: it takes the keyboard, and gives
+   * it back when it closes.
+   * @param {string} [name]
+   * @param {boolean} [byKey]
+   */
+  const showList = (name = '', byKey = false) => {
     marked = name;
     refused = '';
+    if (byKey && list.hidden) from = doc.activeElement;
     list.hidden = false;
     drawList();
     void ask().then(() => {
-      list.querySelector('[data-marked]')?.scrollIntoView({ block: 'nearest' });
+      if (list.hidden) return;
+      const row = list.querySelector('[data-marked]');
+      row?.scrollIntoView({ block: 'nearest' });
+      if (byKey) {
+        const first = (row ?? list).querySelector('button');
+        (first ?? dom.button).focus();
+      }
     });
   };
   const hideList = () => {
     if (list.hidden) return;
+    const hadKeyboard = list.contains(doc.activeElement) || doc.activeElement === dom.button;
     list.hidden = true;
     drawList();
+    const back = from;
+    from = null;
+    if (!hadKeyboard) return;
+    if (back instanceof HTMLElement && back.isConnected) back.focus();
+    else deps.keepKeyboard();
+  };
+
+  /** A click on the panel in the list, a pick in the switcher: opens it, or closes the open one.
+   *  @param {string} name @param {boolean} byKey */
+  const press = async (name, byKey) => {
+    if (open?.name === name) {
+      closeOpen();
+      return;
+    }
+    const before = open;
+    const view = usable((await ask()).find((one) => one.name === name));
+    if (open !== before) return; // the user did something else meanwhile
+    if (view === null) showList(name, byKey);
+    else openPanel(name, view.title);
   };
 
   /** @param {PanelView} view @param {boolean} on */
@@ -460,8 +669,9 @@ export function createPanels(dom, deps) {
   const onKey = (event) => {
     if (event.repeat && event.key === 'Enter') event.preventDefault();
     if (event.key !== 'Escape' || list.hidden) return;
+    const byKey = from !== null;
     hideList();
-    dom.button.focus();
+    if (!byKey) dom.button.focus();
   };
   dom.button.addEventListener('keydown', onKey);
   list.addEventListener('keydown', onKey);
@@ -478,10 +688,22 @@ export function createPanels(dom, deps) {
   addEventListener('blur', hideList);
 
   return {
+    /** Whether the panel has the keyboard. */
+    hasKeyboard,
+    /** Whether there is a panel at all. */
+    any: () => (count ?? 0) > 0,
+    /** Ctrl+Shift+B: closes the open panel, else opens the last one used. */
+    toggle() {
+      const last = open?.name ?? kept.get(LAST_KEY);
+      if (last === null) showList('', true);
+      else void press(last, true);
+    },
+    press,
     /** The list says how many panels there are: without one nothing of them shows.
      *  @param {number} now */
     count(now) {
       if (now === count) return;
+      if (count === null && now > 0) void openLast();
       count = now;
       dom.button.hidden = count === 0;
       if (count === 0) hideList();

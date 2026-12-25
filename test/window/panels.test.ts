@@ -217,6 +217,10 @@ describe('the list of panels', () => {
     w.on('zz');
     w.panels.scan();
     assert.equal(w.panels.count(), 2);
+    assert.deepEqual(w.panels.listed(), [
+      { name: 'p', title: 'P' },
+      { name: 'zz', title: 'Z' },
+    ]);
     for (let n = 0; n < MAX_PANELS; n++) mkdirSync(join(w.dir, `b${n}`));
     rmSync(join(w.dir, 'p'), { recursive: true });
     w.panels.scan();

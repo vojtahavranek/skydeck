@@ -9,9 +9,14 @@ import { linkToOpen } from '../../src/window/windows.ts';
 import { DEFAULT_WIDTH } from '../../web/list-width-text.js';
 import {
   askLines,
+  diedOpening,
   BAR_WIDTH,
   DEFAULT_SHARE,
   errorNote,
+  frameChords,
+  keyboardRule,
+  lockOf,
+  readTrying,
   held,
   linkOffer,
   MAX_ADDRESS,
@@ -26,6 +31,7 @@ import {
   stateText,
   widthOf,
 } from '../../web/panels-text.js';
+import type { Holding, Seen } from '../../web/panels-text.js';
 
 describe('the panel’s width', () => {
   test('a stored whole number, at least the smallest; anything else is none', () => {
@@ -143,5 +149,74 @@ describe('what a frame posts', () => {
   test('an error’s text is cut, and one that is no text is not shown', () => {
     assert.equal(errorNote('x'.repeat(400)).length, 300);
     assert.equal(errorNote({ toString: 1 }), 'an error in the panel');
+  });
+});
+
+describe('the keys a frame hands over', () => {
+  test('every letter the window takes with Ctrl+Shift, but the browser’s plain paste', () => {
+    assert.equal(frameChords(), 'bcfhjlnoprs');
+  });
+});
+
+describe('a panel does not take the keyboard by itself', () => {
+  const inFrame: Seen = { kind: 'look', inFrame: true };
+  const outside: Seen = { kind: 'look', inFrame: false };
+  const press: Seen = { kind: 'word', down: true };
+  const none: Seen = { kind: 'word', down: false };
+  const own: Seen = { kind: 'own' };
+  const timeout: Seen = { kind: 'timeout' };
+  /** The state after `all`, and which of them gave the keyboard back. */
+  const run = (...all: Seen[]): [Holding, number[]] => {
+    let state: Holding = 'out';
+    const back: number[] = [];
+    all.forEach((seen, n) => {
+      const next = keyboardRule(state, seen);
+      state = next.state;
+      if (next.giveBack) back.push(n);
+    });
+    return [state, back];
+  };
+  for (const [what, seen, state, back] of [
+    ['a press of the mouse keeps it', [inFrame, press], 'kept', []],
+    ['the page’s own focus() keeps it', [inFrame, own], 'kept', []],
+    ['the panel’s own focus() does not', [inFrame, none], 'out', [1]],
+    ['no word in time: it goes back', [inFrame, inFrame, timeout], 'out', [2]],
+    ['a word that comes late counts for nothing', [inFrame, timeout, outside, press], 'out', [1]],
+    ['the user left before the word came', [inFrame, outside, none, timeout], 'out', []],
+    [
+      'coming back to the window is no taking',
+      [inFrame, press, inFrame, none, inFrame, timeout],
+      'kept',
+      [],
+    ],
+    ['taken again after the user left', [inFrame, press, outside, inFrame, none], 'out', [4]],
+    ['a word while it is outside', [press, none, own, timeout], 'out', []],
+  ] as [string, Seen[], Holding, number[]][]) {
+    test(what, () => assert.deepEqual(run(...seen), [state, back]));
+  }
+});
+
+describe('the mark of a panel that is being opened at the start', () => {
+  const trying = { name: 'p', window: 'a'.repeat(16), atMs: 1000 };
+  test('is read whole or not at all', () => {
+    assert.deepEqual(readTrying(JSON.stringify(trying)), trying);
+    for (const text of [
+      null,
+      '',
+      '{',
+      'null',
+      '5',
+      '{"name":"p"}',
+      '{"name":1,"window":"","atMs":1}',
+    ]) {
+      assert.equal(readTrying(text), null, String(text));
+    }
+  });
+  test('its window lives while its lock is held and the mark is young', () => {
+    const lock = lockOf(trying.window);
+    assert.equal(diedOpening(trying, ['x', lock], 1000 + 14_999), false);
+    assert.equal(diedOpening(trying, ['x', lock], 1000 + 15_000), true);
+    assert.equal(diedOpening(trying, [lock], 999), true, 'a clock that was set back');
+    assert.equal(diedOpening(trying, [lockOf('b')], 1001), true);
   });
 });

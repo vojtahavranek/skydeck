@@ -105,7 +105,7 @@ import type { Tick } from './tick.ts';
 import { createWatches } from './watches.ts';
 import { buildListMessage, keptNow, openRows } from './view/build.ts';
 import { withoutUnread } from './view/attention.ts';
-import { restoreOffer } from './view/search/switcher.ts';
+import { panelCommands, restoreOffer } from './view/search/switcher.ts';
 import { windowTerminal } from './window-terminal.ts';
 import { loadXterm } from './xterm.ts';
 
@@ -1052,6 +1052,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       // Plan E12 (task 98): stage C's offer in the switcher, from the banner just put on the list.
       if (list.switcher && typeof view.switcher === 'string') {
         list.switcher.restore = restoreOffer(view.switcher, list.banner);
+        const offered = panelCommands(view.switcher, panels.listed());
+        if (offered.length > 0) list.switcher.panels = offered;
       }
       return list;
     };

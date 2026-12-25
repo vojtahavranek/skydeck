@@ -61,6 +61,8 @@ type Outcome = { ok: true } | { ok: false; error: string };
 export interface Panels {
   /** How many the last scan found. */
   count(): number;
+  /** Their names and titles, sanitised, as the last scan found them. */
+  listed(): { name: string; title: string }[];
   /** The panels as they are now. */
   views(): PanelView[];
   /** Turns it on as `rev`, what the user was shown. */
@@ -341,6 +343,8 @@ export function createPanels(deps: PanelsDeps): Panels {
 
   return {
     count: () => panels.length,
+
+    listed: () => panels.map(({ name, title }) => ({ name: sanitize(name), title })),
 
     views() {
       const record = readRecord(store);
