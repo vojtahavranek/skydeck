@@ -1008,7 +1008,18 @@ input cancels (exit 5) before anything starts. `--yes` accepts the preselection 
 when stdin is not a terminal. `--dry-run` prints the set and the commands and exits 0; it starts
 nothing, so it needs neither `--yes` nor a terminal.
 
-**Running it.** Sessions are resumed in tabs, `restoreBatch` at a time (default 3). Each one goes
+**Running it.** Right after a boot Linux may still be emptying `/tmp`
+(`systemd-tmpfiles-setup.service`), and would then remove the socket there on which a Claude Code
+started meanwhile receives messages. So before anything starts and before any lock is taken,
+restore looks whether that service still runs: systemd keeps its cgroup, the directory
+`/sys/fs/cgroup/system.slice/systemd-tmpfiles-setup.service`, while the service has processes and
+removes it when they are gone (`systemctl` is not asked, because it answers an ordinary user over
+D-Bus, which starts only after this service has ended). While the directory is there, restore says
+so in one line and looks again once a second, for at most 10 minutes; then it says that it goes on
+anyway. When it is not there or cannot be looked at (no cgroup v2, an error), restore goes on at
+once and says nothing. With nothing selected it does not look.
+
+Sessions are resumed in tabs, `restoreBatch` at a time (default 3). Each one goes
 through the guard of 7.6 and takes its lock, on state refreshed just before it: opening a tab
 takes time, and another skydeck may have resumed the session meanwhile. After starting a batch,
 restore waits until each of its sessions has a `start` event of a real process that counts by the
