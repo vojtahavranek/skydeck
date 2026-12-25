@@ -65,6 +65,11 @@ export interface Files {
    */
   writeText(path: string, text: string, mode?: number): void;
   /**
+   * Replaces the file atomically with `bytes`, as writeText does, but asks for no mode (a Windows
+   * drive may take none) and follows no symlink (one at `path` is replaced by the file).
+   */
+  writeBytes(path: string, bytes: Uint8Array): void;
+  /**
    * Creates the file only if it does not exist; false when it already exists. The content is
    * written to a temporary file that is then hard-linked into place, so no reader ever sees the
    * file empty or half written. Needs a file system with hard links. With `mode` the file has
