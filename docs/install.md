@@ -1869,6 +1869,7 @@ an ended row that is not running has the two lines too:
 | The second line | Why | It goes |
 |---|---|---|
 | `needs you · <detail> · 3m` (`needs you · 3m` without a detail), in the waiting colour | Claude Code asks: a permission prompt or a question is open in the session. The detail is what Claude Code says it waits for, cut at 120 characters with `…`. | when the prompt or the question is closed, wherever you answer it |
+| `needs you · not ready: it may be asking you something · 1m`, in the same colour | a new session of the window has not reported 20 seconds after its start: Claude Code may be asking whether you trust the folder, or it starts slowly | when it reports, or when its program ends |
 | `finished · not seen · 2m`, in green | its turn ended while you were not looking at it, and it is idle | when you have seen it (below), when its next turn starts, or when it stops running |
 | `ended unexpectedly · not seen · 2m`, in the crash colour | the program of its terminal in the window ended, but not the normal way (as `/exit` ends it): `claude` crashed or was killed, or the terminal's keeper died | when you have seen it |
 | `marked unread · 2m`, in blue | you marked it unread (`e` or `Unread`, below), running or not | when you come back to it (below), or with `e` or `Read` |
@@ -2049,7 +2050,8 @@ window's own Resume and New do: through the same checks, with the same refusals 
 window`: exit 4; what `skydeck new` refuses, and what a resume's flags may not hold: exit 2). The
 command prints on stderr the lines
 `skydeck resume` or `new` would print (such as `skydeck: original flags unknown; resuming with
-defaults`), and exits with its code. `--here`, `--tab` and `--window` exclude each other: two of
+defaults`), and exits with its code; `new` also prints `started <id> <label>` on stdout once the
+session started. `--here`, `--tab` and `--window` exclude each other: two of
 them are a usage error, exit 2 (`skydeck: --here and --window cannot be used together`).
 
 - **It never starts the window's server**: run `skydeck window` first (the lines when it is not
@@ -2068,7 +2070,10 @@ them are a usage error, exit 2 (`skydeck: --here and --window cannot be used tog
   window, as `skydeck window` does not run there either. It can still start the session in your
   window while the server runs, and with no window open it says `skydeck: no window is open; run
   skydeck window in a terminal of your own`. So an agent's shell can start a session in your
-  window.
+  window, within limits: `new` there works only with the window and only for a session of the window,
+  which can lead at most 4 running ones; it needs a label, takes no task and only a few flags, and
+  says whether the new session is ready ([lead-sessions.md](lead-sessions.md)). `resume` there takes
+  no `--`: the session keeps the flags it was started with.
 
 **`"terminal": "window"`** in `config.json` (create the file as `{ "terminal": "window" }` when
 there is none) makes the window the place for every command:
@@ -3288,6 +3293,7 @@ file.
 | A command works in your own terminal and fails in a session of the window (a missing variable, certificate or `PATH` entry) | The window's sessions have the environment its server took when it started. Run `skydeck doctor` in that terminal (or in the session): its `info` line names the variables the server lacks or has with another value ("When a session lacks a variable your terminal has"). To apply, open a new terminal and run `skydeck window --restart`, then restart the sessions that need it. |
 | `skydeck doctor` in the window says `a fresh login shell (<path>) did not finish within 10 s and was stopped, …` (or `printed no environment`) | A startup file of your login shell waits for something, stops halfway, or hands over to another shell (`exec zsh`) when it runs with no input. Run `skydeck doctor` in a terminal of your own to compare that terminal instead. |
 | `skydeck: the window's server is not started from inside a Claude Code session: …` | `skydeck window` was run as a `!` command of a Claude Code session, or from a shell that inherited `CLAUDECODE`. Run it in a WSL terminal of your own. |
+| `skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing` | `skydeck new` was run inside Claude Code, but not by a session in a terminal of the window: one in another terminal or in tmux, an editor's terminal that sets `CLAUDECODE`, or a command that was detached. Run it in a terminal of your own, or ask a session of the window ([lead-sessions.md](lead-sessions.md), which has the other refusals too). |
 | `skydeck: Edge was not found at <path>; set window.edge in <config path>, or open the window in any browser with skydeck window --print-url` | Edge is not at the default place: set `window.edge`. The server keeps running. |
 | `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. With `window.appId` set the line also says `(window.appId is set; if that app is not in the profile any more, null opens the plain window)`: when skydeck is no longer installed as an app in the window's profile, set the key to `null` ("One title bar" above). |
 | `skydeck: port <n> on 127.0.0.1 is used by another program; set window.port in <config path>` | Another program inside WSL holds the port: stop it, or set `window.port`. |
