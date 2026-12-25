@@ -362,7 +362,7 @@ test('Update now in the page (F38, milestone 2, S2 16.5)', async (t) => {
           () => [...document.querySelectorAll('.titlebar button')].map((button) => button.id),
           null,
         ),
-        ['notify-on', 'update-button', 'switch-button', 'settings-button'],
+        ['notify-on', 'update-button', 'panels-button', 'switch-button', 'settings-button'],
       );
       assert.equal(open.focus, 'update-close', 'the keyboard starts on Close');
       await page.keyboard.press('Escape');
