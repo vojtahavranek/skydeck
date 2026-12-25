@@ -256,6 +256,63 @@ export interface Processes {
   signal(pid: number, signal: 'SIGTERM' | 'SIGKILL'): boolean;
 }
 
+export interface PipesOptions {
+  cwd: string;
+  /** The child's complete environment. */
+  env: Readonly<Record<string, string>>;
+  /** The longest line of stdout that `onLine` gets, in bytes, its end not counted. */
+  maxLineBytes: number;
+  /** One line of stdout as UTF-8, without its `\n` or `\r\n`; a last line without one counts. */
+  onLine: (line: string) => void;
+  /** A line over `maxLineBytes` began: told once, and dropped up to its end. */
+  onLongLine: () => void;
+  /**
+   * Once, after the last `onLine`: the child ended and its output was read. `stderrTail` is the
+   * last 4 KiB of what it wrote to stderr.
+   */
+  onEnd: (end: PipedEnd) => void;
+}
+
+export interface PipedEnd {
+  code: number | null;
+  signal: string | null;
+  stderrTail: string;
+}
+
+/** A program that runs with its three streams as pipes to this process. */
+export interface Piped {
+  pid: number;
+  /**
+   * Writes the text and a `\n` to the child's stdin. `full`: nothing was written, more than 1 MiB
+   * still waits to be read; `onDrain` says when it has been. `ended`: nothing was written, the
+   * child has ended or closed its stdin.
+   */
+  write(line: string): 'ok' | 'full' | 'ended';
+  /** Sets what is called each time all that waited has been read after a `full`. */
+  onDrain(callback: () => void): void;
+  /** No `onLine` from now until `resume()`, and the child waits once its pipe is full. */
+  pause(): void;
+  /** Lines come again, none of them before this call returns. */
+  resume(): void;
+  /** SIGKILL to the child's process group; nothing once the child has ended. `onEnd` follows. */
+  kill(): void;
+}
+
+/**
+ * Starting a program that goes on running and talks over pipes: the child leads a session and
+ * process group of its own, and no shell is used. When the child ends, however it does, SIGKILL
+ * goes to what is left of its group, and its output is read to the end for a moment longer, even
+ * when paused. What it started in a session of its own is not reached. Windows programs are
+ * refused as by `Processes`.
+ */
+export interface Pipes {
+  /**
+   * Resolves once the program runs, before the first callback. Rejects with an Error whose `code`
+   * is 'ENOENT' when the program or `cwd` does not exist.
+   */
+  start(command: string, args: readonly string[], options: PipesOptions): Promise<Piped>;
+}
+
 export interface HttpHandlers {
   request(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): void;
   upgrade?(
@@ -333,6 +390,7 @@ export interface Platform {
   /** Absolute path of the skydeck checkout (the directory holding bin/ and src/). */
   appRoot: string;
   processes: Processes;
+  pipes: Pipes;
   net: Net;
   /**
    * `count` random bytes (crypto.randomBytes); the fake one returns 0, 1, 2, … in order. A property,

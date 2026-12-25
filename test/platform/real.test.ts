@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   openSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -27,7 +28,7 @@ import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 import { realPlatform } from '../../src/platform/real.ts';
-import type { Detached, Platform, RunResult } from '../../src/platform/types.ts';
+import type { Detached, Piped, PipedEnd, Platform, RunResult } from '../../src/platform/types.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 
@@ -1923,6 +1924,281 @@ describe('real processes: signal', () => {
   });
 });
 
+describe('real pipes', () => {
+  /** The processes of the session `sid` that still run (no zombie). */
+  function inSession(sid: number): number[] {
+    const { proc } = realPlatform();
+    return readdirSync('/proc')
+      .filter((name) => /^\d+$/.test(name))
+      .map(Number)
+      .filter((pid) => {
+        const stat = proc.stat(pid);
+        return stat !== null && statField(stat, 6) === String(sid) && statField(stat, 3) !== 'Z';
+      });
+  }
+
+  interface Running extends Piped {
+    s: Sandbox;
+    lines: string[];
+    longLines: number;
+    /** Resolves at `onEnd`, with how many lines had come by then. */
+    ended: Promise<PipedEnd & { lines: number }>;
+  }
+
+  /**
+   * `script` in a shell under pipes. When the test ends, whatever is left of its session is killed
+   * and fails the test.
+   */
+  async function piped(
+    t: TestContext,
+    script: string,
+    options: { maxLineBytes?: number; onLine?: (line: string, program: Running) => void } = {},
+  ): Promise<Running> {
+    const s = sandbox(t);
+    s.link('sh', 'cat', 'sleep', 'head', 'tr', 'setsid');
+    const lines: string[] = [];
+    let settle = (_end: PipedEnd & { lines: number }): void => {};
+    const ended = new Promise<PipedEnd & { lines: number }>((resolve) => {
+      settle = resolve;
+    });
+    let ends = 0;
+    const program: Running = {
+      s,
+      lines,
+      longLines: 0,
+      ended,
+      ...(await realPlatform().pipes.start('sh', ['-c', script], {
+        cwd: s.root,
+        env: s.env(),
+        maxLineBytes: options.maxLineBytes ?? 1000,
+        onLine: (line) => {
+          lines.push(line);
+          options.onLine?.(line, program);
+        },
+        onLongLine: () => {
+          program.longLines++;
+        },
+        onEnd: (end) => {
+          ends++;
+          settle({ ...end, lines: lines.length });
+        },
+      })),
+    };
+    t.after(async () => {
+      program.kill();
+      await ended;
+      const left = inSession(program.pid);
+      for (const pid of left) process.kill(pid, 'SIGKILL');
+      assert.deepEqual(left, [], 'nothing of the program is left');
+      assert.equal(ends, 1, 'onEnd came once');
+    });
+    return program;
+  }
+
+  test('lines both ways, the last without an end, then the end with its status and stderr', async (t) => {
+    const program = await piped(
+      t,
+      'read a; read b; echo "$b $a"; printf "\\n\\r\\nwin\\r\\n"; echo oops >&2; printf last; exit 3',
+    );
+
+    assert.equal(program.write('one'), 'ok');
+    assert.equal(program.write('two ✓'), 'ok');
+
+    assert.deepEqual(await program.ended, {
+      code: 3,
+      signal: null,
+      stderrTail: 'oops\n',
+      lines: 5,
+    });
+    assert.deepEqual(program.lines, ['two ✓ one', '', '', 'win', 'last']);
+    assert.equal(program.write('late'), 'ended');
+  });
+
+  test('it leads a session of its own, in its folder, with only the environment given', async (t) => {
+    const program = await piped(t, 'echo "$$ $(pwd) ${HOME}"; cat');
+    assert.ok(await until(() => program.lines.length === 1));
+
+    assert.equal(program.lines[0], `${program.pid} ${program.s.root} ${program.s.home}`);
+    assert.ok(inSession(program.pid).includes(program.pid));
+  });
+
+  test('a character split between two chunks is one character', async (t) => {
+    const program = await piped(
+      t,
+      String.raw`printf 'a\342'; sleep 0.1; printf '\234'; sleep 0.1; printf '\223b\nc\n'`,
+    );
+
+    await program.ended;
+
+    assert.deepEqual(program.lines, ['a✓b', 'c']);
+  });
+
+  test('a line at the limit comes; one byte over is dropped to its end and told once', async (t) => {
+    const program = await piped(
+      t,
+      'line() { head -c "$1" /dev/zero | tr "\\0" "$2"; }; ' +
+        'line 1000 a; echo; line 1000 b; printf "\\r\\n"; line 1001 c; echo; echo next; ' +
+        'line 300000 d; sleep 0.1; line 300000 d; echo; echo after; line 2000 e',
+    );
+
+    await program.ended;
+
+    assert.deepEqual(program.lines, ['a'.repeat(1000), 'b'.repeat(1000), 'next', 'after']);
+    assert.equal(program.longLines, 3);
+  });
+
+  test('pause holds a flooding program and the lines it already sent; resume goes on where it was', async (t) => {
+    // Counts what it wrote into a file: the count stops when nobody reads.
+    const program = await piped(
+      t,
+      'printf "%s\\n" 1 2 3 4 5 6 7 8 9 10 11 12; n=12; while :; do n=$((n+1)); echo "$n"; echo "$n" > written; done',
+      {
+        onLine: (line, program) => {
+          if (line === '10') program.pause();
+        },
+      },
+    );
+    const written = (): number => Number(readFileSync(join(program.s.root, 'written'), 'utf8'));
+    assert.ok(await until(() => program.lines.length >= 10));
+    let last = -1;
+    const stopped = async (): Promise<boolean> => {
+      const now = written();
+      const same = now > 10 && now === last;
+      last = now;
+      if (!same) await new Promise((resolve) => setTimeout(resolve, 300));
+      return same;
+    };
+    for (let n = 0; n < 60 && !(await stopped()); n++);
+    assert.equal(written(), last, 'the program waits');
+    assert.equal(program.lines.length, 10, 'no line while paused, not even of the same chunk');
+
+    program.resume();
+
+    assert.equal(program.lines.length, 10, 'none before resume() returned');
+    assert.ok(await until(() => program.lines.length > last));
+    assert.deepEqual(
+      program.lines.slice(0, last),
+      Array.from({ length: last }, (_, n) => String(n + 1)),
+    );
+  });
+
+  test('its end is told with everything it printed, also while paused', async (t) => {
+    const program = await piped(t, 'echo 1; echo 2; echo 3; exit 0', {
+      onLine: (_, program) => program.pause(),
+    });
+
+    assert.deepEqual(await program.ended, { code: 0, signal: null, stderrTail: '', lines: 3 });
+  });
+
+  test('when it ends, a child that holds its pipes ends with it', async (t) => {
+    const program = await piped(t, 'sleep 60 & echo "$!"; exit 0');
+
+    const end = await program.ended;
+
+    assert.equal(end.code, 0);
+    assert.match(program.lines[0] ?? '', /^\d+$/);
+    assert.ok(await until(() => inSession(program.pid).length === 0));
+  });
+
+  test('a child in a session of its own is not waited for', async (t) => {
+    const program = await piped(t, 'setsid sh -c \'echo "$$"; exec sleep 60\' & sleep 0.3; exit 0');
+    const started = performance.now();
+
+    await program.ended;
+
+    const other = Number(program.lines[0]);
+    assert.ok(Number.isSafeInteger(other) && other > 1);
+    assert.deepEqual(inSession(other), [other], 'the named limit: it is not ended');
+    process.kill(other, 'SIGKILL');
+    assert.ok(performance.now() - started < 5000);
+  });
+
+  test('kill ends it and its children at once, SIGTERM ignored or not; a second one does nothing', async (t) => {
+    const program = await piped(t, 'trap "" TERM HUP; sleep 60 & echo up; wait; sleep 60');
+    assert.ok(await until(() => program.lines.length === 1));
+    assert.ok(inSession(program.pid).length > 1);
+
+    program.kill();
+
+    const { code, signal } = await program.ended;
+    assert.deepEqual({ code, signal }, { code: null, signal: 'SIGKILL' });
+    assert.ok(await until(() => inSession(program.pid).length === 0));
+    const kill = t.mock.method(process, 'kill', () => true);
+    program.kill();
+    assert.equal(kill.mock.callCount(), 0);
+    kill.mock.restore();
+  });
+
+  test('a program that does not read: full above 1 MiB, nothing lost, and told once it has read', async (t) => {
+    const program = await piped(
+      t,
+      'while ! [ -e go ]; do sleep 0.05; done; while read -r line; do echo "${line%%x*}"; done',
+    );
+    let drains = 0;
+    program.onDrain(() => drains++);
+    const line = (n: number): string => `${n}${'x'.repeat(100_000)}`;
+    let sent = 0;
+    while (program.write(line(sent)) === 'ok') sent++;
+    assert.ok(sent >= 10 && sent <= 13, String(sent));
+    assert.equal(program.write('no'), 'full');
+
+    writeFileSync(join(program.s.root, 'go'), '');
+
+    assert.ok(await until(() => drains === 1));
+    assert.equal(program.write(`${sent}${'x'.repeat(700_000)}`), 'ok'); // waits, but is not refused
+    assert.equal(program.write('end'), 'ok');
+    assert.ok(await until(() => program.lines.includes('end')));
+    assert.deepEqual(program.lines, [
+      ...Array.from({ length: sent + 1 }, (_, n) => String(n)),
+      'end',
+    ]);
+    assert.equal(drains, 1, 'only after a full');
+  });
+
+  test('a program that closed its input goes on: a write is no error', async (t) => {
+    const program = await piped(t, 'exec <&-; echo closed; sleep 0.5; echo on; exit 0');
+    assert.ok(await until(() => program.lines.length === 1));
+
+    program.write('x');
+    assert.ok(await until(() => program.write('y') === 'ended'));
+
+    assert.equal((await program.ended).code, 0);
+    assert.deepEqual(program.lines, ['closed', 'on']);
+  });
+
+  test('stderr: its last 4 KiB, from a whole character', async (t) => {
+    const program = await piped(
+      t,
+      `i=0; while [ $i -lt 3000 ]; do printf '✓' >&2; i=$((i+1)); done; printf 'end' >&2`,
+    );
+
+    const { stderrTail } = await program.ended;
+
+    // 4096 bytes back from the end is inside a character: that one is left out.
+    assert.equal(stderrTail, `${'✓'.repeat(1364)}end`);
+  });
+
+  test('a program or a folder that does not exist rejects with ENOENT', async (t) => {
+    const s = sandbox(t);
+    s.link('sh');
+    const rest = {
+      env: s.env(),
+      maxLineBytes: 10,
+      onLine: () => {},
+      onLongLine: () => {},
+      onEnd: () => assert.fail('nothing ran'),
+    };
+    const { pipes } = realPlatform();
+
+    await assert.rejects(pipes.start('no-such-program', [], { ...rest, cwd: s.root }), {
+      code: 'ENOENT',
+    });
+    await assert.rejects(pipes.start('sh', [], { ...rest, cwd: join(s.root, 'missing') }), {
+      code: 'ENOENT',
+    });
+  });
+});
+
 describe('real net', () => {
   test('listenHttp on 127.0.0.1 port 0 answers a request on the port the system picked', async (t) => {
     const { net } = realPlatform();
@@ -2344,6 +2620,19 @@ describe('the Windows guard (A32)', () => {
         code: 'EWINDOWS',
       },
       `startDetached ${command}`,
+    );
+    await assert.rejects(
+      platform.pipes.start(command, ['--version'], {
+        ...options,
+        maxLineBytes: 100,
+        onLine: () => {},
+        onLongLine: () => {},
+        onEnd: () => {},
+      }),
+      {
+        code: 'EWINDOWS',
+      },
+      `pipes.start ${command}`,
     );
     await assert.rejects(
       platform.runner.run(command, ['--version'], options),

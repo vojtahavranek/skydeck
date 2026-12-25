@@ -272,8 +272,17 @@ group (accepted: the group is still the child's, its number not yet reaped). A
 process's parent pid is read from `/proc/<pid>/stat` (`Proc.stat`) by a pure helper of
 `src/claude/`. Design 11's rule stands, widened: nothing outside `src/platform/` starts a
 program, signals another process, opens a socket, reads `/proc` or the process's environment, or
-draws randomness. A long-lived child with pipes is not built in stage A, where nothing needs one
-(the keeper, `serve`, Edge and `wsl.exe` are all detached); the stage that needs it adds it.
+draws randomness.
+
+**A program with pipes** (`Platform.pipes`), for a panel's program: a child that goes on running and
+talks in lines over its stdin and stdout. It is started without a shell and leads a session and
+process group of its own. Its stdout is cut into lines over bytes; a line over the caller's limit is
+dropped up to its end and told once. The caller can pause it, and the program then waits at its full
+pipe. A write is refused while more than 1 MiB waits for a program that does not read. `kill` sends
+SIGKILL to the whole group. When the program ends by itself, SIGKILL goes to what is left of its
+group at once (the number is safe: while a member is left, the kernel gives it to nobody), and its
+output is read for at most 100 ms more. Limit: what the program starts in a session of its own
+(`setsid`) is not reached.
 
 ### 4.4 Changes to step 1's code
 
@@ -297,6 +306,7 @@ command's restore follows it too.
 | `src/ticket-status.ts`, `src/github.ts`, `src/platform/config.ts`, `src/store/`, `src/sessions/list.ts`, `src/window/ticket-fetches.ts`, `tick.ts`, `actions.ts`, `protocol.ts`, `src/cli/`, `web/` | Follow-up F19, a ticket's status (design 7.3, 12.2, 12.3, 12.5): the provider of an address (a `ticketStatus` rule, else a GitHub issue: `statusProvider` in `src/github.ts`, beside the issues' key and batch), the configured program and its answer, the due rule and the fetch in `src/ticket-status.ts`; the keys `ticketStatus` and `ticketRefreshMinutes` (16.4); migration 4 (10.2) adds the table `ticket_status`; a list row and `list.selected` carry the status (8.2.3) and the filter finds its text (12.8); the server reads it in the background, one read at a time (10.1; the actions `ticket` and `ticket-refresh`); `skydeck ticket refresh` reads and prints it and `show` prints it (`ticket set` reads nothing, as F18); the page draws the header's chip, the row's small chip and the dialog's line and ↻ (12.2, 12.5). | F19 |
 | `src/sessions/restore.ts`, `src/sessions/restore-order.ts` | Follow-up F37 (design 7.8): `restorePlan` puts its entries in the order of the slots their sessions last had in the window in their boot (`inRememberedOrder`), the others after in list order; the slots are read from the kv key `window_restore_order` (10.2), which the window's server writes. Follow-up F42: the record holds the order the sessions had under Open in their boot (numbered or not, in the window or not), an F37 record is read by slot; `restorable` is `planRestore`'s candidate rule, which the window's memory also uses. The command's restore (also `--dry-run`, and `POST /restore`) follows that order: it decides the batches, which sessions start before a memory stop, and which one is handed off `--here`. | F37 |
 | `src/sessions/meta.ts`, `src/store/types.ts` | Follow-up F40 (design 7.1): `carryFields`, the copy of the ticked fields to the new session that the window's carry over makes inside its transaction; three `kv` keys (10.2). Nothing else of step 1 changes, and no command asks or copies. | F40 |
+| `src/platform/` | Panels: `Platform.pipes`, a program that goes on running with its three streams as pipes (4.3). | panels |
 | `package.json`, `.prettierignore`, `tsconfig.json` | Development dependencies: `playwright`, `ws`, and the `@xterm/*` packages of 16.6 (exact versions); scripts `vendor`, `test:page`, `check` (17.5); `vendor/` added to `.prettierignore`, so that the vendored files are kept byte for byte; `web/tsconfig.json` beside the root one. | A |
 | `.github/workflows/ci.yml` | 17.5: `shellcheck` by name, the jobs `lint`, `unit (i/n)` and `page (i/n)` side by side with Node's `--test-shard`, the page suite on the newest leg only, on a runner pin of its own, the time limits. | A |
 

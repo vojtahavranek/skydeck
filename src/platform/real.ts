@@ -43,6 +43,8 @@ import type {
   Files,
   Net,
   Ns,
+  Piped,
+  Pipes,
   Platform,
   Proc,
   Processes,
@@ -74,6 +76,7 @@ export function realPlatform(options: RealPlatformOptions = {}): Platform {
     proc: realProc(),
     runner: realRunner(guard),
     processes: realProcesses(guard),
+    pipes: realPipes(guard),
     net: realNet(),
     randomBytes: (count) => new Uint8Array(randomBytes(count)),
     pid: process.pid,
@@ -577,7 +580,7 @@ function windowsGuard(always: boolean, ownEnv: Env): WindowsGuard {
   };
 }
 
-/** After a timeout with the child already gone: how long its last output may still take to arrive. */
+/** With the child already gone: how long its last output may still take to arrive. */
 const PIPE_GRACE_MS = 100;
 
 /**
@@ -913,6 +916,190 @@ function realProcesses(guard: WindowsGuard): Processes {
         }
         throw error;
       }
+    },
+  };
+}
+
+/** How much may wait for a child that does not read its stdin before `write` says `full`. */
+const MAX_INPUT_WAITING = 1024 * 1024;
+/** How much of a child's stderr is kept: its end. */
+const STDERR_TAIL_BYTES = 4096;
+
+const LF = 0x0a;
+const CR = 0x0d;
+
+/** The last STDERR_TAIL_BYTES as text, not starting inside a character. */
+function tailText(tail: Buffer): string {
+  let start = Math.max(0, tail.length - STDERR_TAIL_BYTES);
+  if (start > 0) {
+    while (start < tail.length && ((tail[start] ?? 0) & 0xc0) === 0x80) start++;
+  }
+  return tail.toString('utf8', start);
+}
+
+/**
+ * Cuts a stream of bytes into lines, over bytes, so that no character is split between two chunks.
+ * `take` returns how much of the chunk it used: less than all once `stopped()`.
+ */
+function lineCutter(options: {
+  maxLineBytes: number;
+  onLine: (line: string) => void;
+  onLongLine: () => void;
+  stopped: () => boolean;
+}): { take(chunk: Buffer): number; end(): void } {
+  let parts: Buffer[] = [];
+  let size = 0;
+  /** Inside a line that was told as too long. */
+  let skipping = false;
+  const tooLong = (): void => {
+    parts = [];
+    size = 0;
+    options.onLongLine();
+  };
+  const finish = (): void => {
+    if (skipping) {
+      skipping = false;
+      return;
+    }
+    let line = Buffer.concat(parts);
+    if (line.at(-1) === CR) line = line.subarray(0, -1);
+    if (line.length > options.maxLineBytes) {
+      tooLong();
+      return;
+    }
+    parts = [];
+    size = 0;
+    options.onLine(line.toString('utf8'));
+  };
+  return {
+    take(chunk) {
+      let at = 0;
+      while (at < chunk.length && !options.stopped()) {
+        const end = chunk.indexOf(LF, at);
+        const piece = chunk.subarray(at, end === -1 ? chunk.length : end);
+        at += piece.length;
+        if (!skipping) {
+          parts.push(piece);
+          size += piece.length;
+          // One more than the limit may still be a line's `\r`.
+          if (size > options.maxLineBytes + 1) {
+            skipping = true;
+            tooLong();
+          }
+        }
+        if (end !== -1) {
+          at++;
+          finish();
+        }
+      }
+      return at;
+    },
+    end() {
+      if (size > 0 || skipping) finish();
+    },
+  };
+}
+
+function realPipes(guard: WindowsGuard): Pipes {
+  return {
+    start(command, args, options) {
+      return new Promise<Piped>((resolve, reject) => {
+        const refused = guard(command, options);
+        if (refused !== null) {
+          reject(refused);
+          return;
+        }
+        // detached: setsid(), so the child leads a group that a signal can reach as a whole.
+        const child = spawn(command, args, {
+          cwd: options.cwd,
+          env: options.env,
+          detached: true,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+        const { stdin, stdout, stderr } = child;
+        const alive = (): boolean => child.exitCode === null && child.signalCode === null;
+        const killGroup = (pid: number): void => {
+          try {
+            process.kill(-pid, 'SIGKILL');
+          } catch {
+            // ESRCH: nobody is left in it.
+          }
+        };
+
+        let paused = false;
+        const lines = lineCutter({ ...options, stopped: () => paused });
+        const read = (chunk: Buffer): void => {
+          const used = lines.take(chunk);
+          if (used < chunk.length) stdout.unshift(chunk.subarray(used)); // for after resume()
+        };
+        let errors: Buffer = Buffer.alloc(0);
+
+        let wasFull = false;
+        let drained = (): void => {};
+        // A child that does not read its input closes the pipe: EPIPE is not an error of ours.
+        stdin.on('error', () => {});
+        stdin.on('drain', () => {
+          if (wasFull) {
+            wasFull = false;
+            drained();
+          }
+        });
+
+        child.on('error', reject); // before the start: ENOENT, EACCES …; after it nobody listens
+        child.once('spawn', () => {
+          const pid = child.pid ?? 0;
+          stdout.on('data', read);
+          stderr.on('data', (chunk: Buffer) => {
+            // Four bytes more than are shown: a character may begin before the cut.
+            errors = Buffer.concat([errors, chunk]).subarray(-(STDERR_TAIL_BYTES + 4));
+          });
+          child.once('exit', (code, signal) => {
+            // At once: while a member of the group is left, the kernel gives its number to nobody.
+            killGroup(pid);
+            const end = (): void => {
+              clearTimeout(timer);
+              child.off('close', end);
+              stdout.off('data', read);
+              stdout.destroy();
+              stderr.destroy();
+              lines.end();
+              options.onEnd({ code, signal, stderrTail: tailText(errors) });
+            };
+            // Something in a session of its own may hold the pipes: not waited for longer.
+            const timer = setTimeout(end, PIPE_GRACE_MS);
+            child.once('close', end);
+            paused = false;
+            stdout.resume();
+          });
+          resolve({
+            pid,
+            write(line) {
+              if (!alive() || !stdin.writable) return 'ended';
+              if (stdin.writableLength > MAX_INPUT_WAITING) {
+                wasFull = true;
+                return 'full';
+              }
+              stdin.write(`${line}\n`);
+              return 'ok';
+            },
+            onDrain(callback) {
+              drained = callback;
+            },
+            pause() {
+              if (!alive()) return;
+              paused = true;
+              stdout.pause();
+            },
+            resume() {
+              paused = false;
+              stdout.resume();
+            },
+            kill() {
+              if (alive()) killGroup(pid);
+            },
+          });
+        });
+      });
     },
   };
 }
