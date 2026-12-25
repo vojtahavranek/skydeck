@@ -461,7 +461,8 @@ whether its title showed the count.
 ### One title bar
 
 Only Edge on Windows can show this. The tests lay the page out in Chromium with the room Edge's own
-buttons take assumed (138 and 230 px); none of the steps below was seen in Edge with this version.
+buttons take assumed (138 and 230 px). In one try in Edge on Windows 11 they took about 170 to
+180 px, and steps 1 to 6 and 9 to 12 went as written.
 At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
 
 1. Install skydeck as an app by docs/install.md, "One title bar", all nine steps, doing only what

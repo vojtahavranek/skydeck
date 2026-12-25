@@ -997,7 +997,8 @@ before, so that the profile folder exists and holds the window's key.
 
 **Two bars still show?** Edge lets you turn the app's own title bar off and on, with a small arrow
 in that bar, left of the window's buttons. Click it once to hide the bar; Edge should remember it.
-(This is from Microsoft's description of such apps; which way Edge starts was not seen here.)
+(This is from Microsoft's description of such apps. In the Edge tried here the app had one bar at
+once.)
 
 The empty part of the bar, the name, the counts and the notices move the window; the buttons do
 not. In a narrow window the counts and notices are cut short first, then the keys in `Switch…`, then
