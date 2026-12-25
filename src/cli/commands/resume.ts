@@ -27,6 +27,7 @@ with. <ref> is a session id, an id prefix of at least 4 characters, or a label.
   -- <flags>  claude's flags for this resume, in place of the ones it was started with;
               -- alone resumes it with none
 Without --here, --tab or --window, the configured "terminal" decides.
+Inside Claude Code a resume takes no --.
 `,
   flags: { here: { type: 'boolean' }, tab: { type: 'boolean' }, window: { type: 'boolean' } },
   min: 1,
@@ -56,6 +57,13 @@ export const command: Command = {
       return EXIT.ok;
     }
     const flag = whereFrom(parsed, SPEC.usage);
+    if (ctx.platform.env.CLAUDECODE !== undefined && parsed.restGiven) {
+      // Its words could loosen the session or be a task, and alone it drops the recorded flags, a
+      // tightening one too: a way round the limits of `new` (S2 11.4).
+      throw new UsageError(
+        'inside Claude Code a resume takes no --: the session keeps the flags it was started with, and a task is sent to it as a message',
+      );
+    }
     const [ref = ''] = parsed.positionals;
     // #188: `--` given, its words (maybe none) in place of the recorded flags; else the recorded.
     const flags = parsed.restGiven ? parsed.rest : null;

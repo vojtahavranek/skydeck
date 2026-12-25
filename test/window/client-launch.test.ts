@@ -343,6 +343,24 @@ describe('controlClient: POST /resume and POST /new (plan C2, C4, C11)', () => {
     );
   });
 
+  test('new with a caller (S2 11.4): the body carries it; a server before it (400 unknown field) is an older one', async (t) => {
+    const b = await bench(t, { FAKE_SERVE_LAUNCH: `answer:${JSON.stringify(ANSWER)}` });
+    const caller = { pid: 4242, procStart: 7 };
+    assert.deepEqual(await b.client.newSession({ ...NEW, caller }), ANSWER);
+    assert.deepEqual(b.requests(), [{ route: 'new', ...NEW, caller }]);
+
+    const net: Net = {
+      ...b.m.platform.net,
+      requestUnix: () => Promise.resolve({ status: 400, body: { error: 'body: unknown field' } }),
+    };
+    const client = controlClient(net, '/nowhere.sock', b.m.platform.clock);
+    assert.equal(await client.newSession({ ...NEW, caller }), 'unknown-route');
+    await rejectsWith(
+      client.newSession(NEW),
+      "the window's server refused the request (body: unknown field); use --here",
+    );
+  });
+
   test('a 404 of a kind that is not a route’s: a refusal, not unknown-route', async (t) => {
     const m = windowMachine(t);
     const net: Net = {

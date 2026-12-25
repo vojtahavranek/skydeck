@@ -289,6 +289,45 @@ describe('real files', () => {
     });
   });
 
+  test('writeBytes writes the bytes as they are and replaces a file whole', (t) => {
+    const { files } = realPlatform();
+    const dir = tmp(t);
+    const [p, old] = [join(dir, 'p'), join(dir, 'old')];
+    const all = Uint8Array.from({ length: 256 }, (_, i) => i);
+    files.writeBytes(p, new Uint8Array(1000).fill(7));
+    linkSync(p, old);
+
+    files.writeBytes(p, all);
+
+    assert.deepEqual(files.readBytes(p, 0, 2000), all);
+    assert.equal(files.readBytes(old, 0, 2000).length, 1000, 'never written into');
+    assert.deepEqual(files.list(dir), ['old', 'p']);
+  });
+
+  test('writeBytes replaces a symlink and leaves what it points to', (t) => {
+    const { files } = realPlatform();
+    const dir = tmp(t);
+    writeFileSync(join(dir, 'theirs'), 'a');
+    symlinkSync(join(dir, 'theirs'), join(dir, 'l'));
+
+    files.writeBytes(join(dir, 'l'), new Uint8Array([98]));
+
+    assert.equal(files.lstat(join(dir, 'l'))?.kind, 'file');
+    assert.equal(files.readText(join(dir, 'theirs')), 'a');
+  });
+
+  test('writeBytes that cannot rename throws and leaves no temporary file', (t) => {
+    const { files } = realPlatform();
+    const dir = tmp(t);
+    mkdirSync(join(dir, 'p'));
+
+    assert.throws(() => {
+      files.writeBytes(join(dir, 'p'), new Uint8Array([1]));
+    });
+
+    assert.deepEqual(files.list(dir), ['p']);
+  });
+
   test('createExclusive creates once, then says false and keeps the content', (t) => {
     const { files } = realPlatform();
     const dir = tmp(t);

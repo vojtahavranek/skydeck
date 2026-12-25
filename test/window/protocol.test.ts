@@ -772,6 +772,7 @@ describe('types (checked by npm run typecheck)', () => {
         bootId: BOOT,
         version: '0.1.0',
         keepAlive: KEEP_ALIVE,
+        shortcut: true,
         nowNs: '1700000000000000000',
       } satisfies WelcomeMessage,
       { t: 'pong', n: 1, bootId: BOOT, serverId: WINDOW } satisfies PongMessage,
@@ -1147,6 +1148,32 @@ describe("parseControlRequest: stage C's routes (plan C3)", () => {
       const body = { ...RESTORE, all };
       assert.deepEqual(post('/restore', body), { ok: true, value: { route: 'restore', ...body } });
     }
+  });
+
+  test('POST /new with a caller (S2 11.4) → new with it; a pid from 1 and a start from 0, whole numbers, nothing else', () => {
+    const caller = { pid: 1, procStart: 0 };
+    assert.deepEqual(post('/new', { ...NEW, caller }), {
+      ok: true,
+      value: { route: 'new', ...NEW, caller },
+    });
+    for (const bad of [
+      null,
+      7,
+      [],
+      {},
+      { pid: 1 },
+      { procStart: 1 },
+      { pid: 0, procStart: 1 },
+      { pid: -1, procStart: 1 },
+      { pid: 1.5, procStart: 1 },
+      { pid: '1', procStart: 1 },
+      { pid: 1, procStart: -1 },
+      { pid: 1, procStart: null },
+      { ...caller, sessionId: S1 },
+    ]) {
+      assert.match(refused(post('/new', { ...NEW, caller: bad })), /^body\b/, JSON.stringify(bad));
+    }
+    assert.equal(refused(post('/resume', { ...RESUME, caller })), 'body: unknown field');
   });
 
   test('POST /new: label and group null are accepted (the option was not given), absent refused', () => {
@@ -1586,6 +1613,7 @@ describe("parsePageMessage: F36's acts (S2 12.13)", () => {
           runningText: null,
         } satisfies SettingPayload,
       ],
+      app: { installed: true, off: false },
     };
     const messages: ServerMessage[] = [
       { t: 'settings', settings: payload } satisfies SettingsMessage,

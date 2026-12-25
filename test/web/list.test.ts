@@ -163,6 +163,24 @@ describe('rowText: a running row has two lines', () => {
     );
   });
 
+  test('a new session that has not reported in its time needs you, and says that it is not ready', () => {
+    const waiting = row({
+      starting: true,
+      terminal: 'aaaaaaaaaaaa',
+      attention: {
+        reason: 'asks',
+        detail: 'not ready: it may be asking you something',
+        sinceNs: ago(60n * SEC),
+      },
+      needsYou: true,
+    });
+    const shown = terminal({ sessionId: null, state: 'running', notReported: true });
+    assert.equal(
+      rowText(waiting, now, shown).stateLine,
+      'needs you · not ready: it may be asking you something · 1m',
+    );
+  });
+
   test('a row running in another terminal: "running in another terminal", the icon of its state', () => {
     const text = rowText(
       row({

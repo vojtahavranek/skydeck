@@ -23,13 +23,19 @@
  * `config.window` itself), so a change of one shows "applies after the window restarts".
  */
 import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS } from '../platform/config.ts';
-import type { Config } from '../platform/config.ts';
+import type { Config, WindowConfig } from '../platform/config.ts';
 import { ConfigError } from '../platform/errors.ts';
 import type { FileInfo, Files } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { describeError } from '../sessions/problems.ts';
 import { sanitize } from '../text/sanitize.ts';
-import type { SettingApplies, SettingPayload, SettingsPayload, SettingValue } from './protocol.ts';
+import type {
+  AppPayload,
+  SettingApplies,
+  SettingPayload,
+  SettingsPayload,
+  SettingValue,
+} from './protocol.ts';
 
 /** The keys of Config that hold an object of keys (`wezterm`, `window`); a list is one value. */
 type Nested = {
@@ -245,7 +251,7 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
   'window.appId': {
     group: 'The window',
     meaning:
-      'The id of skydeck installed as an Edge app in the window’s profile: skydeck window opens that app, which can draw one title bar. null: the plain window.',
+      'The Edge app skydeck window opens: an app’s id. null: skydeck installed as an app, found by itself, else the plain window; "off": always the plain window.',
     kind: 'show',
     names: 'program',
     ...TEXT,
@@ -372,6 +378,8 @@ export interface SettingsDeps {
   /** The running server's deck: its `config` is the configuration the server uses. */
   deck: Deck;
   log: (line: string) => void;
+  /** Skydeck as an Edge app, by `window` of the file as it is now. Absent: it cannot be told. */
+  app?: (window: WindowConfig) => AppPayload;
 }
 
 export type SettingOutcome =
@@ -634,6 +642,7 @@ export function createSettings(deps: SettingsDeps): Settings {
       exists: look.state !== 'none',
       problem: look.state === 'refused' ? sanitize(look.problem) : null,
       settings,
+      app: deps.app?.((file ?? deck.config).window) ?? { installed: null, off: false },
     };
   };
 

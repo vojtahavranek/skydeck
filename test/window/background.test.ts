@@ -65,6 +65,7 @@ function rowOfS1(d: TestDeck): {
     bootId: d.platform.proc.bootId(),
     nowNs,
     startTimeoutNs: 0n,
+    newQuietNs: 0n,
   });
   const message = buildListMessage({
     rows,

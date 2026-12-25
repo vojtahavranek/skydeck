@@ -1,5 +1,5 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and twelve controls in order (the fourth group,
+// (src/window/settings.ts): its four groups, twelve controls and one row of another module (skydeck as an app) in order (the fourth group,
 // Updates, is F38's; issue #184's Copy on select, the shell startup file hint and issue #236's
 // Tell sessions about skydeck doctor in The window;
 // Web addresses in replies in Links), under plain labels; every
@@ -17,7 +17,7 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, twelve controls, in this order, under plain labels', () => {
+test('four groups, twelve controls and skydeck as an app last in The window, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
@@ -32,6 +32,7 @@ test('four groups, twelve controls, in this order, under plain labels', () => {
           'One-line header',
           'Shell startup file hint',
           'Tell sessions about skydeck doctor',
+          'skydeck as an app',
         ],
       ],
       ['Updates', ['Check for updates']],
@@ -39,7 +40,9 @@ test('four groups, twelve controls, in this order, under plain labels', () => {
   );
   assert.deepEqual(
     SHORT.flatMap((group) =>
-      group.entries.map((entry) => ('key' in entry ? entry.key : entry.local)),
+      group.entries.map((entry) =>
+        'key' in entry ? entry.key : 'local' in entry ? entry.local : entry.part,
+      ),
     ),
     [
       'mode',
@@ -53,6 +56,7 @@ test('four groups, twelve controls, in this order, under plain labels', () => {
       'window.oneLineHeader',
       'window.envHint',
       'window.sessionHint',
+      'app',
       'window.updateCheck',
     ],
   );
@@ -67,7 +71,7 @@ test('no label is a key name, and a hint is one short line', () => {
     for (const entry of group.entries) {
       assert.ok(!isKey(entry.label), entry.label);
       assert.ok(!/[.{}]/.test(entry.label), `${entry.label}: plain words`);
-      if (entry.hint !== null) {
+      if ('hint' in entry && entry.hint !== null) {
         assert.ok(entry.hint.length <= 60, `${entry.label}: ${entry.hint.length} characters`);
         assert.doesNotMatch(entry.hint, /\n/);
       }
@@ -75,9 +79,9 @@ test('no label is a key name, and a hint is one short line', () => {
   }
   // A hint only where the label alone would mislead.
   assert.deepEqual(
-    SHORT.flatMap((group) => group.entries.filter((entry) => entry.hint !== null)).map(
-      (entry) => entry.label,
-    ),
+    SHORT.flatMap((group) =>
+      group.entries.filter((entry) => 'hint' in entry && entry.hint !== null),
+    ).map((entry) => entry.label),
     // Copy on select: its group is the window's, whose list and header text it does not copy.
     // Mode (issue #204): Claude Code's own colours follow it only with its /theme at Auto.
     // Web addresses in replies: a session already running keeps how it was started.

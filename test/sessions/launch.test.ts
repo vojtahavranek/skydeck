@@ -364,3 +364,24 @@ test('launchPrepared without a terminal and without a reason says that no adapte
     `skydeck: no terminal adapter that opens tabs is configured (set "terminal" in ${d.deck.places.configPath})`,
   );
 });
+
+test('launchPrepared with byHand false (S2 11.4): the reason alone and the label taken back; a timeout as ever, the label kept', async (t) => {
+  const d = testDeck(t);
+  const p = prepared('/w', { kind: 'new', argv: ['claude', '--session-id', S1] });
+  for (const [timedOut, more, label] of [
+    [
+      true,
+      [`skydeck: the new session's id is ${S1}; running skydeck shows whether it started`],
+      'fix',
+    ],
+    [false, [], undefined],
+  ] as const) {
+    d.deck.store.updateMeta(S1, { label: 'fix' }, T0);
+    const { terminal } = recording({ ok: false, error: 'no keeper', timedOut });
+    assert.deepEqual(await launchPrepared(d.deck, p, terminal, undefined, false), {
+      code: 1,
+      lines: ['skydeck: no keeper', ...more],
+    });
+    assert.equal(d.deck.store.meta(S1)?.label, label);
+  }
+});

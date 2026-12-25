@@ -19,6 +19,9 @@ import type {
   TokenState,
 } from './protocol.ts';
 
+/** Nothing listens on server.sock: the window's server does not run (not one that fails to answer). */
+export class ServerAbsentError extends SkydeckError {}
+
 export interface ControlClient {
   /**
    * `GET /ping` (S2 5.1), waiting `timeoutMs` (5 s by default). 'refused' when nothing listens on
@@ -33,8 +36,9 @@ export interface ControlClient {
    * not having answered in the time the caller gave it.
    */
   ping(timeoutMs?: number, signal?: AbortSignal): Promise<PingAnswer | 'refused' | 'timeout'>;
-  /** The others wait 5 s and reject with a SkydeckError that says what went wrong. */
-  status(): Promise<StatusAnswer>;
+  /** The others wait 5 s (`status`: `timeoutMs`, 5 s by default) and reject with a SkydeckError
+   *  that says what went wrong: a ServerAbsentError when no server listens on the socket. */
+  status(timeoutMs?: number): Promise<StatusAnswer>;
   /** RangeError, and nothing sent, for seconds other than 30 and 600. */
   token(seconds: 30 | 600): Promise<TokenAnswer>;
   /** RangeError, and nothing sent, for an id that is not 32 lower-case hex characters. */
@@ -153,8 +157,8 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
   };
 
   /** The request's answer read by `read`, or a SkydeckError naming what went wrong. */
-  const request = async <T>(ask: Ask, read: Reader<T>): Promise<T> =>
-    readAnswer(await asked(ask), `${ask.method} ${ask.path}`, read);
+  const request = async <T>(ask: Ask, read: Reader<T>, timeoutMs?: number): Promise<T> =>
+    readAnswer(await asked(ask, timeoutMs), `${ask.method} ${ask.path}`, read);
 
   /**
    * The clock and the answer time of a stage C request, and its body within the server's limit;
@@ -195,10 +199,10 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
       if (value === null) throw unreadable(what);
       return value;
     }
-    // #188: a resume's `flags` is the one field a server before it does not know.
+    // The one field of each that a server before it does not know: a resume's `flags` (#188), a
+    // new session's `caller` (S2 11.4).
     if (
-      path === '/resume' &&
-      Object.hasOwn(body, 'flags') &&
+      Object.hasOwn(body, path === '/resume' ? 'flags' : 'caller') &&
       answer.status === 400 &&
       refusalKind(answer.body) === 'body: unknown field'
     ) {
@@ -232,8 +236,8 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
       }
       return readAnswer(answer, 'GET /ping', readPing);
     },
-    status() {
-      return request({ method: 'GET', path: '/status' }, readStatus);
+    status(timeoutMs) {
+      return request({ method: 'GET', path: '/status' }, readStatus, timeoutMs);
     },
     async token(seconds) {
       if (seconds !== 30 && seconds !== 600) {
@@ -274,8 +278,9 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
     resume(sessionId, answerMs = ANSWER_MS, flags = null) {
       return launch('/resume', flags === null ? { sessionId } : { sessionId, flags }, answerMs);
     },
-    newSession({ dir, label, group, flags }, answerMs = ANSWER_MS) {
-      return launch('/new', { dir, label, group, flags }, answerMs);
+    newSession({ dir, label, group, flags, caller }, answerMs = ANSWER_MS) {
+      const body = { dir, label, group, flags };
+      return launch('/new', caller === undefined ? body : { ...body, caller }, answerMs);
     },
     async restore({ sessionIds, all }, onLine, answerMs = ANSWER_MS) {
       const what = 'POST /restore';
@@ -502,7 +507,9 @@ function systemCode(error: unknown): string | null {
 function askFailure(error: unknown, sockPath: string, what: string): unknown {
   const code = systemCode(error);
   if (code === 'ECONNREFUSED' || code === 'ENOENT') {
-    return new SkydeckError(`the window's server does not run (nothing answers on ${sockPath})`);
+    return new ServerAbsentError(
+      `the window's server does not run (nothing answers on ${sockPath})`,
+    );
   }
   return transportError(error, code, sockPath, what);
 }
@@ -615,7 +622,29 @@ function readTerminal(value: unknown): StatusTerminal | null {
   ) {
     return null;
   }
-  return { id, slot, state, sessionId, pid };
+  const opened = readOpened(value['opened']);
+  return { id, slot, state, sessionId, pid, ...(opened === null ? {} : { opened }) };
+}
+
+/** What a terminal was opened for; null, and left out, when it is absent (a server of an older
+ *  build) or of another form: the rest of the answer still reads. */
+function readOpened(value: unknown): StatusTerminal['opened'] | null {
+  if (!isObject(value)) {
+    return null;
+  }
+  const { sessionId, kind, label, dir, openedNs, notReported } = value;
+  if (
+    typeof sessionId !== 'string' ||
+    !isSessionId(sessionId) ||
+    (kind !== 'resume' && kind !== 'new') ||
+    !isTextOrNull(label) ||
+    !isText(dir) ||
+    !isNsText(openedNs) ||
+    typeof notReported !== 'boolean'
+  ) {
+    return null;
+  }
+  return { sessionId, kind, label, dir, openedNs, notReported };
 }
 
 function readKeepAlive(value: unknown): StatusAnswer['keepAlive'] | null {

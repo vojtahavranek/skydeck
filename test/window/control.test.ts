@@ -14,7 +14,7 @@ import { SkydeckError } from '../../src/platform/errors.ts';
 import type { HttpListener, Net } from '../../src/platform/types.ts';
 import { createTokens, isNonce, pageProof, raiseAlarm } from '../../src/window/auth.ts';
 import type { Tokens } from '../../src/window/auth.ts';
-import { controlClient } from '../../src/window/client.ts';
+import { controlClient, ServerAbsentError } from '../../src/window/client.ts';
 import type { ControlClient } from '../../src/window/client.ts';
 import { controlHandler } from '../../src/window/control.ts';
 import type { ControlDeps, ControlLaunch } from '../../src/window/control.ts';
@@ -290,6 +290,63 @@ test('status answers what deps.status gives', async (t) => {
   const c = await startControl(t);
   assert.deepEqual(await c.client.status(), STATUS);
   assert.equal(c.calls.status, 1);
+});
+
+test('status: what a terminal was opened for; left out when absent — an older server — or of another form', async () => {
+  const opened = {
+    sessionId: S1,
+    kind: 'new',
+    label: 'fix it',
+    dir: '/home/dev/projects/api',
+    openedNs: '1794474000000000000',
+    notReported: true,
+  };
+  const [terminal] = STATUS.terminals;
+  const read = async (value: unknown) => {
+    const { net } = fakeNet(
+      answering(200, { ...STATUS, terminals: [{ ...terminal, opened: value }] }),
+    );
+    return (await controlClient(net, SOCK).status()).terminals;
+  };
+  assert.deepEqual(await read(opened), [{ ...terminal, opened }]);
+  assert.deepEqual(await read({ ...opened, label: null, later: 1 }), [
+    { ...terminal, opened: { ...opened, label: null } },
+  ]);
+  for (const bad of [
+    undefined,
+    null,
+    'new',
+    { ...opened, sessionId: 'x' },
+    { ...opened, kind: 'other' },
+    { ...opened, label: 1 },
+    { ...opened, dir: '' },
+    { ...opened, openedNs: 5 },
+    { ...opened, notReported: 'no' },
+  ]) {
+    assert.deepEqual(await read(bad), [terminal], JSON.stringify(bad));
+  }
+});
+
+test('status: waits the time it is given, 5 s by default; no server is a ServerAbsentError, any other failure is not', async () => {
+  const { net, sent } = fakeNet(answering(200, STATUS));
+  await controlClient(net, SOCK).status();
+  await controlClient(net, SOCK).status(1000);
+  assert.deepEqual(
+    sent.map((one) => one.timeoutMs),
+    [5000, 1000],
+  );
+  for (const [code, absent] of [
+    ['ECONNREFUSED', true],
+    ['ENOENT', true],
+    ['ETIMEDOUT', false],
+    ['ECONNRESET', false],
+  ] as const) {
+    await assert.rejects(controlClient(fakeNet(failing(code)).net, SOCK).status(), (error) => {
+      assert.ok(error instanceof SkydeckError);
+      assert.equal(error instanceof ServerAbsentError, absent, code);
+      return true;
+    });
+  }
 });
 
 test('status: `starting` as the server says it (ruled, server-findable); absent — an older server — is false; another type is an answer that cannot be read', async () => {
@@ -1040,6 +1097,14 @@ test('with a launch, each stage C route calls it once with the parsed body and a
   assert.equal(fake.closed[0]?.aborted, false);
   assert.deepEqual(c.calls, { ping: 0, status: 0, mint: 0, shutdown: 0 });
   assert.deepEqual(c.logs, []);
+});
+
+test('POST /new with a caller (S2 11.4): the launch is given it', async (t) => {
+  const fake = fakeLaunch();
+  const c = await startControl(t, () => ({ launch: fake.launch }));
+  const body = { ...NEW_BODY, caller: { pid: 4242, procStart: 51234567 } };
+  assert.equal((await ask(c, 'POST', '/new', body)).status, 200);
+  assert.deepEqual(fake.calls, [{ route: 'new', request: body }]);
 });
 
 test('POST /resume with flags (#188): the launch is given the words as they are; without them, null', async (t) => {

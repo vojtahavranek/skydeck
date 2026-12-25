@@ -20,7 +20,7 @@
  */
 import { isAlive, isLiveFileTrusted, readLiveFiles } from '../claude/live.ts';
 import { refreshPrs } from '../github.ts';
-import { NS_PER_SECOND } from '../platform/time.ts';
+import { NS_PER_SECOND, nsFromMs } from '../platform/time.ts';
 import type { Ns, Proc } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import type { ListRow } from '../sessions/list.ts';
@@ -38,7 +38,7 @@ import type { TicketFetches } from './ticket-fetches.ts';
 import type { Interop } from './interop.ts';
 import type { KeepAlive } from './keepalive.ts';
 import { rotateLog } from './log.ts';
-import { mapTerminals } from './mapping.ts';
+import { mapTerminals, NEW_QUIET_MS } from './mapping.ts';
 import type { Mapping } from './mapping.ts';
 import type { Pages } from './pages.ts';
 import { settleEndedTerminal } from './starts.ts';
@@ -77,6 +77,8 @@ export interface TickDeps {
   /** F40: the later tries of the carry over's mark of the first start (carry-over.ts), offered
    *  every second; it does nothing once the mark is stored and never throws. */
   carryOver?: { tick(): void };
+  /** A seam for tests: how long a new session may stay unreported (`NEW_QUIET_MS` when absent). */
+  newQuietMs?: number;
 }
 
 export interface Tick {
@@ -305,13 +307,16 @@ export function createTick(deps: TickDeps): Tick {
     } catch {
       bootId = null;
     }
+    const startTimeoutNs = BigInt(deck.config.restoreStartTimeoutSeconds) * NS_PER_SECOND;
+    const newQuietNs = nsFromMs(deps.newQuietMs ?? NEW_QUIET_MS);
     const mapping = mapTerminals({
       terminals,
       sessions: rows.map((row) => row.session),
       proc: platform.proc,
       bootId,
       nowNs: clock.nowNs(),
-      startTimeoutNs: BigInt(deck.config.restoreStartTimeoutSeconds) * NS_PER_SECOND,
+      startTimeoutNs,
+      newQuietNs: newQuietNs < startTimeoutNs ? newQuietNs : startTimeoutNs,
     });
     for (const term of terminals) {
       hub.setSession(term.id, shownBy(term, mapping), mapping.notReported.has(term.id));

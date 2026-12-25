@@ -38,6 +38,7 @@ import { createButtons } from './buttons.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
+import { appPayload } from './edge-app.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
 import { digestEnvironment } from './env-compare.ts';
 import { createEnvHint } from './env-hint.ts';
@@ -46,6 +47,7 @@ import type { KeeperHello } from './frames.ts';
 import type { ActionHandler, SlotHold, TerminalHub } from './hub.ts';
 import { createInteropFrom, probeSocket } from './interop.ts';
 import { createKeepAlive } from './keepalive.ts';
+import { createLead } from './lead.ts';
 import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import { rotateLog, serverLog } from './log.ts';
@@ -82,6 +84,7 @@ import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
+import { hasShortcut } from './shortcut.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
 import { decideFoundKeeper } from './starts.ts';
@@ -133,6 +136,9 @@ export interface ServerOptions {
   /** Issue #234, a seam for tests: the wait between two looks of the environment hint by the tick
    *  (`EVERY_MS`, a minute, when absent). `serve` never sets it. */
   envHintEveryMs?: number;
+  /** A seam for tests: how long a session started with `new` may stay unreported before its row
+   *  needs the user (`NEW_QUIET_MS` when absent). `serve` never sets it. */
+  newQuietMs?: number;
 }
 
 export interface RunningServer {
@@ -682,7 +688,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log,
     });
     // F36 (S2 12.13): the settings screen; one per server, whose first change keeps the copy.
-    const settings = createSettings({ deck, log });
+    const settings = createSettings({
+      deck,
+      log,
+      app: (window) => appPayload(platform, window, boundPort),
+    });
     // F40 (design 7.1): the carry over after `/clear`. The mark of the first start is tried here,
     // before the first tick, so that a `/clear` typed while the server starts is from after it; a
     // try that fails is made again by the tick.
@@ -931,6 +941,15 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         quietLog(`server.sock ${line}`);
       },
     });
+    // S2 11.4: a `POST /new` that a session of the window asked for, within its limits.
+    const lead = createLead({
+      deck,
+      hub: created,
+      launches: sockLaunches,
+      log: (line) => {
+        quietLog(`server.sock ${line}`);
+      },
+    });
     const restoreLaunches = createLaunches({ deck, hub: created, terminalFor, log: quietLog });
     // Plan C6–C9, C22 (task 73): one restore at a time, whoever asked; its report to every page.
     // A run's wait ingests the spool on the server's own connection at every look, which the
@@ -1063,6 +1082,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     // (S2 8.2.1), and the page tries again. (If that tick's refresh failed, the first list comes
     // with the next one; the registry is complete either way.)
     let ready = false;
+    /** S2 6.3: looked at once, at the end of the start: no poll of the Windows drive for a line. */
+    let shortcut = false;
     // Plan C4: from the first line of the orderly stop the launch routes answer 503 'stopping'.
     let stopBegun = false;
     /** Plan C20: the end of the start on the clock that cannot step (null while it starts). */
@@ -1093,6 +1114,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         bootId: own.bootId,
         version: pkg.version,
         keepAlive: keepAlive.state(),
+        shortcut,
         nowNs: String(clock.nowNs()),
       }),
       listFor,
@@ -1164,6 +1186,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       envHint,
       carryOver,
+      ...(options.newQuietMs === undefined ? {} : { newQuietMs: options.newQuietMs }),
     });
     tick = startedTick;
 
@@ -1246,6 +1269,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                 state: term.state,
                 sessionId: term.sessionId,
                 pid: term.program?.pid ?? null,
+                opened: {
+                  sessionId: term.expectedSessionId,
+                  kind: term.kind,
+                  label: term.label,
+                  dir: term.dir,
+                  openedNs: String(term.openedNs),
+                  notReported: term.notReported,
+                },
               })),
               keepAlive: keepAlive.state(),
               python,
@@ -1271,7 +1302,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
               resume: (sessionId, flags) =>
                 launchFor('resume', () => sockLaunches.resume(sessionId, firstSize(), flags)),
               newSession: (request) =>
-                launchFor('new', () => sockLaunches.newSession(request, firstSize())),
+                launchFor('new', () =>
+                  request.caller === undefined
+                    ? sockLaunches.newSession(request, firstSize())
+                    : lead.start(request, firstSize()),
+                ),
               restore: (request, write, closed) => {
                 const started = restorer.start(request, write, closed);
                 return started.ok ? started.done : Promise.resolve();
@@ -1377,6 +1412,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     } catch (error) {
       log(`carry-over: the answers were not swept (${failureKind(error)})`);
     }
+    shortcut = hasShortcut(platform, deck.config.window); // it never throws
     log(`server: ${serverId} listening on 127.0.0.1:${boundPort} (build ${build})`);
     startDoneNs = clock.monotonicNs();
     ready = true;

@@ -16,6 +16,7 @@ import { launchSpec } from './launch.ts';
 import { buildList, flatRows } from './list.ts';
 import type { ListRow } from './list.ts';
 import { loadRows } from './load.ts';
+import { memoryShort } from './memory.ts';
 import { refresh } from './refresh.ts';
 import { inRememberedOrder, readRememberedOrder } from './restore-order.ts';
 import { prepareResumeById } from './resume-by-id.ts';
@@ -630,16 +631,12 @@ function printLine(run: Run, row: ListRow, line: string): void {
  * counts as enough), records `rest` as not started and says so; whether to go on.
  */
 function enoughMemory(run: Run, rest: readonly RestoreEntry[]): boolean {
-  const { deck, outcome, report } = run;
-  const availableMb = deck.platform.proc.memAvailableMb();
-  const minimumMb = deck.config.restoreMinFreeMb;
-  if (availableMb === null || availableMb >= minimumMb) {
+  const short = memoryShort(run.deck);
+  if (short === null) {
     return true;
   }
-  outcome.stoppedForMemory = true;
-  report(
-    `stopped: only ${availableMb} MiB of memory available, less than restoreMinFreeMb (${minimumMb} MiB)`,
-  );
+  run.outcome.stoppedForMemory = true;
+  run.report(`stopped: ${short}`);
   reportNotStarted(run, rest);
   return false;
 }

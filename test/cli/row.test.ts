@@ -11,8 +11,8 @@ import {
   stateDetailSuffix,
 } from '../../src/cli/row.ts';
 import { NS_PER_DAY, NS_PER_MINUTE } from '../../src/platform/time.ts';
-import type { PrView } from '../../src/sessions/list.ts';
-import { ds } from '../helpers/derived.ts';
+import type { ListRow, PrView } from '../../src/sessions/list.ts';
+import { ds, holderWith } from '../helpers/derived.ts';
 import { S1, T0 } from '../helpers/platform.ts';
 import { listRow } from '../helpers/rows.ts';
 
@@ -243,6 +243,83 @@ test('formatRow: the parked mark is kept when columns are dropped, as the short 
     formatRow(PARKED_ROW, T0, 60),
     'not-running W…  parked 6d  ended-unexpectedly+1  pr:checks-failing  0b5f3c1e',
   );
+});
+
+// --- a session that asks ---------------------------------------------------------------------------
+
+function askingRow(waitingFor: string | null, over: Partial<ListRow> = {}): ListRow {
+  return listRow({
+    id: S1,
+    state: 'waiting',
+    title: 'Waiting for the review of the retry loop',
+    sinceNs: T0 - 3n * HOUR,
+    session: ds({ id: S1, state: 'waiting', holders: [holderWith('waiting', waitingFor)] }),
+    ...over,
+  });
+}
+
+test('formatRow: an asking session says "input needed" first after the time, with what it waits for', () => {
+  const tail = (row: ListRow) => formatRow(row, T0, 200).split('    3h')[1];
+  assert.equal(
+    tail(askingRow('permission prompt', { hasNote: true })),
+    '  input needed (permission prompt)  note  0b5f3c1e',
+  );
+  assert.equal(tail(askingRow('input needed')), '  input needed  0b5f3c1e');
+  assert.equal(tail(askingRow(null)), '  input needed  0b5f3c1e');
+  assert.equal(
+    tail(
+      askingRow('dialog open', {
+        parked: true,
+        session: ds({
+          id: S1,
+          state: 'waiting',
+          parked: true,
+          parkedAtNs: T0 - 6n * NS_PER_DAY,
+          holders: [holderWith('waiting', 'dialog open')],
+        }),
+      }),
+    ),
+    '  input needed (dialog open)  parked 6d  0b5f3c1e',
+  );
+});
+
+test('formatRow: "input needed" and the short id are kept at every width; the detail goes first', () => {
+  const row = askingRow('permission prompt');
+  assert.equal(
+    formatRow(row, T0, 80),
+    'waiting     Waiting for the review of the retry l…    3h  input needed  0b5f3c1e',
+  );
+  assert.ok(formatRow(row, T0, 200).includes('input needed (permission prompt)  0b5f3c1e'));
+  for (const width of [80, 60, 30, 10]) {
+    assert.ok(formatRow(row, T0, width).endsWith('  input needed  0b5f3c1e'), String(width));
+  }
+});
+
+test('formatRow: a new session that has not reported is "starting"; not ready, it says so at every width', () => {
+  const row = askingRow(null, {
+    state: 'running',
+    session: ds({ id: S1, state: 'running' }),
+    starting: 'starting',
+  });
+  assert.equal(
+    formatRow(row, T0, 200),
+    'starting    Waiting for the review of the retry loop    3h  0b5f3c1e',
+  );
+  const late = listRow({ ...row, starting: 'not-ready' });
+  assert.equal(
+    formatRow(late, T0, 200),
+    'starting    Waiting for the review of the retry loop    3h  needs you: not ready  0b5f3c1e',
+  );
+  for (const width of [80, 30, 10]) {
+    assert.ok(formatRow(late, T0, width).endsWith('  needs you: not ready  0b5f3c1e'));
+  }
+});
+
+test('formatRow: an idle session has no such mark', () => {
+  const row = askingRow(null, {
+    session: ds({ id: S1, state: 'waiting', holders: [holderWith('idle', null)] }),
+  });
+  assert.ok(formatRow(row, T0, 200).endsWith('    3h  0b5f3c1e'));
 });
 
 // --- formatChip ------------------------------------------------------------------------------------

@@ -372,6 +372,11 @@ export interface WelcomeMessage {
   bootId: string;
   version: string;
   keepAlive: KeepAlivePayload;
+  /**
+   * S2 5.6, 6.3: this skydeck's shortcut was in the Windows Start menu at the end of the server's
+   * start, so that the bar of a server that is gone can name it. Absent from a server before it.
+   */
+  shortcut?: boolean;
   nowNs: NsText;
 }
 export interface PongMessage {
@@ -959,6 +964,12 @@ export interface SettingPayload {
   pending: boolean;
   runningText: string | null;
 }
+/** Skydeck as an Edge app (S2 12.13): whether it is installed in the window's profile (null: that
+ *  cannot be told), and whether `window.appId` "off" keeps `skydeck window` from opening it. */
+export interface AppPayload {
+  installed: boolean | null;
+  off: boolean;
+}
 /** F36: the settings screen. */
 export interface SettingsPayload {
   /** config.json's path (sanitised). */
@@ -971,6 +982,8 @@ export interface SettingsPayload {
    *  file that cannot be parsed, or a path that is not a regular file), sanitised; else null. */
   problem: string | null;
   settings: SettingPayload[];
+  /** For the row `skydeck as an app`; no id and no path, and nothing a page sends changes it. */
+  app: AppPayload;
 }
 /** A piece of a note's text (S2 16.5 "What an update brings"): as written, or a code run. */
 export interface TextRun {
@@ -1587,6 +1600,17 @@ export interface StatusAnswer {
     state: string;
     sessionId: string | null;
     pid: number | null;
+    /** What it was opened for (S2 7.5): the session id (known before that session reports), the
+     *  label and directory as given, when, and whether it is past its time without a report.
+     *  Absent: a server of an older build. */
+    opened?: {
+      sessionId: string;
+      kind: 'resume' | 'new';
+      label: string | null;
+      dir: string;
+      openedNs: NsText;
+      notReported: boolean;
+    };
   }[];
   keepAlive: KeepAlivePayload;
   python: { found: boolean; version: string | null };
@@ -1628,6 +1652,9 @@ export interface NewRequest {
   label: string | null;
   group: string | null;
   flags: string[];
+  /** S2 11.4: the command's own process, sent only when it runs inside Claude Code; the server
+   *  finds the session it belongs to by it. */
+  caller?: { pid: number; procStart: number };
 }
 /** `POST /resume` (plan C3): a session id; issue #188: `flags`, the words after `--` as given (no
  *  splitting), as `/new`'s, only when the command was given `--` (absent: a plain resume). */
@@ -1725,12 +1752,13 @@ function emptyOrJson(request: ControlRequest): (body: string) => ControlResult {
  *  formed without NUL. */
 const FLAG_WORDS = list(noNul(WELL_FORMED), false, false);
 /** `POST /new`'s fields (plan C3): the directory a path without NUL, the label and the group text
- *  or null, at most LIST_LIMIT flags, each well formed without NUL. */
+ *  or null, at most LIST_LIMIT flags, each well formed without NUL; `caller` may be absent. */
 const NEW_FIELDS: Record<string, Check> = {
   dir: noNul(PATH),
   label: nullable(TEXT),
   group: nullable(TEXT),
   flags: FLAG_WORDS,
+  caller: object({ pid: wholeNumber(1, Number.MAX_SAFE_INTEGER), procStart: COUNT }),
 };
 
 const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => ControlResult>>>> =
@@ -1766,13 +1794,20 @@ const ROUTES: Readonly<Record<string, Readonly<Record<string, (body: string) => 
       ),
     },
     '/new': {
-      POST: jsonBody(NEW_FIELDS, (body) => ({
-        route: 'new',
-        dir: body['dir'] as string,
-        label: body['label'] as string | null,
-        group: body['group'] as string | null,
-        flags: body['flags'] as string[],
-      })),
+      POST: jsonBody(
+        NEW_FIELDS,
+        (body) => ({
+          route: 'new',
+          dir: body['dir'] as string,
+          label: body['label'] as string | null,
+          group: body['group'] as string | null,
+          flags: body['flags'] as string[],
+          ...(Object.hasOwn(body, 'caller')
+            ? { caller: body['caller'] as { pid: number; procStart: number } }
+            : {}),
+        }),
+        ['caller'],
+      ),
     },
     '/restore': {
       POST: jsonBody({ sessionIds: SESSION_IDS, all: BOOLEAN }, (body) => ({

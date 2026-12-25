@@ -980,6 +980,41 @@ describe('newSession goes through prepareNew as the request is (design 7.7, S2 1
     assert.equal(d.deck.store.meta(second)?.label, 'fix');
   });
 
+  test('for another session (S2 11.4): `prepared` is told the id before anything is opened; a throw of it starts nothing and leaves no label', async (t) => {
+    const d = deckOf(t);
+    const h = harness(d);
+    const request = newRequest(d, { label: 'fix' });
+    const led = {
+      prepared(sessionId: string): void {
+        h.events.push(`prepared ${sessionId} ${d.deck.store.meta(sessionId)?.label}`);
+      },
+    };
+    assert.equal((await h.launches.newSession(request, SIZE, led)).code, 0);
+    assert.deepEqual(h.events.slice(1), [`prepared ${NEW_ID} fix`, `open ${NEW_ID}`]);
+
+    d.deck.store.deleteMeta(NEW_ID);
+    const failing = harness(d);
+    const thrower = {
+      prepared(): void {
+        throw new TypeError(SECRET);
+      },
+    };
+    await assert.rejects(failing.launches.newSession(request, SIZE, thrower), TypeError);
+    nothingStarted(failing, NEW_ID);
+  });
+
+  test("a start that fails: the user's own gives the command and keeps the label, another session's gives the reason alone and keeps none", async (t) => {
+    const d = deckOf(t);
+    const h = harness(d, { answer: () => ({ ok: false, error: 'no keeper', timedOut: false }) });
+    const request = newRequest(d, { label: 'fix' });
+    const own = await h.launches.newSession(request, SIZE);
+    assert.equal(own.lines[1], 'skydeck: to start it yourself, run:');
+    assert.equal(d.deck.store.allMeta().length, 1);
+    const other = await h.launches.newSession(request, SIZE, { prepared() {} });
+    assert.deepEqual(other.lines, ['skydeck: no keeper']);
+    assert.equal(d.deck.store.allMeta().length, 1);
+  });
+
   test('an open() that rejects is a timeout logged by kind', async (t) => {
     const d = deckOf(t);
     const h = harness(d, { answer: () => Promise.reject(new TypeError(SECRET)) });

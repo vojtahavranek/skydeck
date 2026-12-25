@@ -5,6 +5,7 @@
 import { unknownFlags } from '../claude/launch.ts';
 import { isoFromNs } from '../platform/time.ts';
 import type { Ns } from '../platform/types.ts';
+import { asksOf } from '../sessions/asks.ts';
 import { SHORT_ID_LENGTH, flatRows } from '../sessions/list.ts';
 import type { ListModel, ListRow, PrView, TitleSource } from '../sessions/list.ts';
 import type { Holder, Mark, State } from '../sessions/types.ts';
@@ -42,6 +43,10 @@ export interface SessionJson {
   group: string | null;
   state: State;
   stateDetail: string | null;
+  /** The session asks its user something now (`asksOf`, design 6.2); null when not known. */
+  asks: boolean | null;
+  /** A new session of the window that has not reported yet, `not-ready` past its time; else null. */
+  starting: 'starting' | 'not-ready' | null;
   since: string;
   lastActivity: string;
   dir: string;
@@ -151,6 +156,8 @@ export function sessionJson(row: ListRow): SessionJson {
     group: row.group,
     state: row.state,
     stateDetail: row.stateDetail,
+    asks: asksOf(row.session).asks,
+    starting: row.starting ?? null,
     since: isoFromNs(row.sinceNs),
     lastActivity: isoFromNs(row.lastActivityNs),
     dir: row.session.dir ?? '',

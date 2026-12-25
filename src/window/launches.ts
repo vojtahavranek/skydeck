@@ -58,6 +58,11 @@ export interface LaunchesDeps {
   log: (line: string) => void;
 }
 
+/** What a start for another session adds (lead.ts). */
+export interface LedStart {
+  prepared(sessionId: string): void;
+}
+
 /** Issue #166: the restart a resume is part of: the terminal it ended, and that terminal's hold. */
 export interface RestartOf {
   term: string;
@@ -87,7 +92,10 @@ export interface Launches {
     flags?: readonly string[] | null,
     restart?: RestartOf,
   ): Promise<Launched>;
-  newSession(request: NewRequest, size: Size): Promise<Launched>;
+  /** `led` (S2 11.4): another session starts it. `prepared` is called with the new session's id
+   *  once it is prepared, in the same synchronous step and before anything is started; when it
+   *  throws, nothing is started and no label is left. A start that fails then prints no command. */
+  newSession(request: NewRequest, size: Size, led?: LedStart): Promise<Launched>;
   /** Issue #166: `skydeck is restarting this session` while a restart holds a terminal of it.
    *  S2 11.1: "this session is already open in the window" while the hub lists a terminal of the
    *  session (`sessionId ?? expectedSessionId`) whose state is in MAY_START; else, while a lost
@@ -305,7 +313,7 @@ export function createLaunches(deps: LaunchesDeps): Launches {
       }
     },
 
-    async newSession(request, size) {
+    async newSession(request, size, led) {
       // Made first for the same reason: a factory that throws leaves no label stored.
       const terminal = guarded(deps.terminalFor(size), 'new');
       let prepared: PreparedLaunch;
@@ -320,7 +328,18 @@ export function createLaunches(deps: LaunchesDeps): Launches {
         if (error instanceof SkydeckError) return refusedBy(error);
         throw error;
       }
-      return launched(prepared, await launchPrepared(deck, prepared, terminal));
+      try {
+        led?.prepared(prepared.sessionId);
+      } catch (error) {
+        try {
+          deck.store.deleteMeta(prepared.sessionId);
+        } catch (left) {
+          log(`new: the label was not taken back (${failureKind(left)})`);
+        }
+        throw error;
+      }
+      const byHand = led === undefined;
+      return launched(prepared, await launchPrepared(deck, prepared, terminal, undefined, byHand));
     },
 
     refusal(sessionId) {

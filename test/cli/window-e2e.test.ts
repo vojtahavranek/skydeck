@@ -57,12 +57,17 @@ interface Command {
 /**
  * `skydeck <argv>` on the sandbox's platform in the test process: a handoff file as bin/skydeck
  * gives one, WINDOW_TIMES, `cwd` (default the sandbox's home); with `keys`, both streams are
- * terminals and the keys are typed (the interactive list).
+ * terminals and the keys are typed (the interactive list); with `pid`, it is that process.
  */
 function command(
   d: ServerSandbox,
   argv: string[],
-  options: { cwd?: string; keys?: readonly string[] } = {},
+  options: {
+    cwd?: string;
+    keys?: readonly string[];
+    env?: Record<string, string>;
+    pid?: number;
+  } = {},
 ): Command {
   const asked: string[] = [];
   const events: string[] = [];
@@ -86,10 +91,12 @@ function command(
     net,
     processes,
     cwd: options.cwd ?? d.s.home,
+    pid: options.pid ?? base.pid,
     env: {
       ...base.env,
       SKYDECK_HANDOFF: join(d.s.root, 'handoff'),
       SKYDECK_TEST_WINDOW_TIMES: WINDOW_TIMES,
+      ...options.env,
     },
   };
   const tty = options.keys !== undefined;
@@ -251,6 +258,30 @@ describe('resume and new with "terminal": "window", end to end (S2 11.4; plan C1
     );
     assert.equal(start.cwd, dir);
     assert.ok(!run.asked.includes('POST /token'));
+    assert.equal(run.stdout(), `started ${sessionId}\n`);
+  });
+
+  test('new --window inside Claude Code: the id and the label, then ready once its session reported', async (t) => {
+    const { d, test } = await windowServerWithPage(t);
+    assert.equal(await command(d, ['new', '--window', '--label', 'the leader']).done, 0);
+    const [leader] = test.server.hub.list();
+    assert.ok(leader?.program != null);
+
+    // As the leader's own process: the test cannot run the command under the stand-in.
+    const run = command(d, ['new', '--window', '--label', 'the child'], {
+      env: { CLAUDECODE: '1' },
+      pid: leader.program.pid,
+    });
+
+    assert.equal(await run.done, 0, run.stderr());
+    assert.equal(run.stderr(), '');
+    const sessionId = terminals(test)[1] ?? null;
+    assert.ok(sessionId !== null);
+    assert.match(
+      run.stdout(),
+      new RegExp(`^started ${sessionId} the child\nready\nSend it its task`),
+    );
+    assert.equal(test.server.hub.list()[1]?.sessionId, sessionId, 'its session reported');
   });
 });
 

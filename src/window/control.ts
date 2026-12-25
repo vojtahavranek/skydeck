@@ -212,6 +212,7 @@ export function controlHandler(
             label: request.label,
             group: request.group,
             flags: request.flags,
+            ...(request.caller === undefined ? {} : { caller: request.caller }),
           }),
     ).then(
       (answer) => {
