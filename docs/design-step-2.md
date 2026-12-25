@@ -2083,27 +2083,31 @@ for its default port (and the upgrade's `Origin` is then `http://127.0.0.1`).
 | Request | Answer |
 |---|---|
 | `GET /` | `web/index.html`, with the asset version put into its asset URLs by the server when it reads the file at start (there is no build step). No secret needed: the page holds no secret of its own. |
-| `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json` and `web/index.html` (served as `/` only), and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
+| `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json`, `web/index.html` (served as `/` only) and `web/panel-frame.js`, and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
 | `GET /manifest.webmanifest`, `GET /favicon.ico` | The page's manifest and icon (12.12): `web/manifest.webmanifest` with the asset version put into its icons' URLs as into `index.html`'s, `application/manifest+json`; and `web/icons/favicon.ico`'s bytes, `image/x-icon` (the same file is also served under the versioned path, which is the one `index.html` names). |
+| `GET /panel-frame` | The one document of a panel's frame (15.6): `web/panel-frame.js`, inline, and nothing of any panel. The script has no address of its own. |
 | `GET /ws` with `Upgrade: websocket` | 8.2.2. |
 | `OPTIONS` | 403. |
 | any other method but `GET` (`HEAD` included) | 405 with `Allow: GET`. |
 | any other `GET` | 404. |
 
 A query string is ignored and never used: `/?x` is `/`. Every path outside `/assets/` (`/`, the
-manifest and the icon) and every refusal (404, 405, 421, 403) carry
+manifest, the icon and the panel's frame) and every refusal (404, 405, 421, 403) carry
 `Cache-Control: no-store`, so that a page reloading after a server restart always gets the new
 asset version.
 
 The server reads every file it serves into memory when it starts, and its build (16.5) is the hash
 of exactly those bytes: it serves what it hashed, never a file a `git pull` changed under it. It
 does not start when a vendored file differs from the manifest (also one that changed between its
-reads), or when `bin/skydeck-keeper` is missing or not UTF-8.
+reads), when `bin/skydeck-keeper` is missing or not UTF-8, or when `web/panel-frame.js` cannot
+stand inline byte for byte (it is not UTF-8, or holds `</script`, `<!--`, a carriage return or a
+NUL).
 
-Every answer carries `Content-Security-Policy: default-src 'none'; script-src 'self';
+Every answer but the panel's frame (its headers are in 15.6) carries `Content-Security-Policy:
+default-src 'none'; script-src 'self';
 style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self';
-connect-src 'self' ws://127.0.0.1:<port>; base-uri 'none'; form-action 'none'; frame-ancestors
-'none'`,
+connect-src 'self' ws://127.0.0.1:<port>; frame-src http://127.0.0.1:<port>/panel-frame; base-uri
+'none'; form-action 'none'; frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and
 no CORS header ever. `OPTIONS` is answered 403, any other method but `GET` 405. Nothing on the
 TCP port acts on anything: the static files are not secret, and every action goes through the
@@ -6387,7 +6391,10 @@ Every request the command line makes goes over a unix socket instead (8.3). `POS
   - DNS rebinding (a page whose own host name is made to point at `127.0.0.1`): its requests carry
     its own host name in `Host`, which is refused (421); only `Host: 127.0.0.1:<port>` is served
     (for port 80 also `127.0.0.1`, 8.2.1).
-  - Framing (clickjacking): `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+  - Framing (clickjacking): `frame-ancestors 'none'` and `X-Frame-Options: DENY`; for the panel's
+    frame, which holds nothing, `frame-ancestors 'self'` (15.6).
+- **A panel's page.** Code of the user's own or of somebody they trust, fed perhaps with text of
+  others. It is fenced into a frame that reaches neither skydeck's page nor the network (15.6).
 - **Other local processes.** The WebSocket needs the proof, checked in constant time, and the proof
   shows nothing of the secret, so watching loopback traffic does not reveal it. `server.sock` and
   the keeper sockets are in directories of mode 700 and are mode 600, and keepers also accept only a
@@ -6590,6 +6597,48 @@ it starts one more process, detached: its own checkout's launcher, `<checkout>/b
 --from-window <commit>`, with the commit its own look named — through `/usr/bin/python3 -I -S -c
 <program>` (never one on `PATH`) when the user's core limit is to be given back first —, each with
 an argument list, the server's own environment, stdin `/dev/null` and the update's log as output.
+
+### 15.6 What a panel's page can do
+
+A panel's page runs script skydeck did not write, beside the terminals. It stands in a sandboxed
+frame of its own origin. The frame loads one constant document, `/panel-frame` (8.2.1): skydeck's
+boot script and nothing of the panel, since an HTTP answer needs no login. The panel's page comes
+over the page's proven connection, and the page hands it to the frame with `postMessage`. The boot
+script parses it without running it, puts it in as the document, and starts each inline script as a
+`blob:` script, in order; a script with `src` is not started and is said so.
+
+The document has headers of its own: `nosniff`, `no-referrer`, no `X-Frame-Options` (`DENY` would
+keep skydeck's page out), and **two** policies, which must both allow a thing:
+
+1. `sandbox allow-scripts; default-src 'none'; script-src 'sha256-<the boot script>'
+   'strict-dynamic'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none';
+   base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
+2. `default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:;
+   font-src data:`
+
+- **Why the first.** No policy covers WebRTC, which can send packets to any address. The boot script
+  removes it from its window, but a frame nested in the panel has a fresh one, and `frame-src
+  'none'` does not stop a `srcdoc` frame: no policy is asked for it. Such a frame inherits these
+  policies, and the first lets nothing run there but the boot script itself, which removes WebRTC.
+- **Why the second.** `'strict-dynamic'` lets an allowed script load others from any address, and
+  that load is a request. The second allows inline and `blob:` scripts only.
+- **What follows for a panel.** `onclick="…"` attributes, `javascript:` addresses and `eval` do not
+  run. So foreign text put in with `innerHTML` runs no script either.
+- **Navigation.** skydeck's own policy names `/panel-frame` as the only address of a frame, so the
+  frame cannot leave for another; the sandbox refuses windows, forms and a change of the top page.
+
+A test tries every way out it knows on the real page, against counters for requests, connections and
+packets, and sees the same counters count with either policy taken away
+(`test-page/panel-fence.test.ts`). It is proven in Chromium; Edge is a check by hand. Name lookups
+(`dns-prefetch`) cannot be measured in the tests, where an unfenced page shows none either.
+
+**The boot script shares the frame with the panel**, which can change every global. So it takes what
+it needs before the panel's scripts run, listens first, and posts messages without a prototype. The
+first `load` of an opening brings a random word that stays inside the script; the page believes what
+the frame says about the keyboard only with that word. A second `load` is not read.
+
+The fence protects skydeck's page and its sessions, and a page that shows foreign text. It does not
+protect from a hostile author.
 
 ## 16. Install, uninstall, doctor, configuration, updating
 

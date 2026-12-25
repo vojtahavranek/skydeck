@@ -297,6 +297,36 @@ describe('loadAssets', () => {
     }
   });
 
+  test("the panel frame's script: only inside /panel-frame, still in the build; without it no such path", (t) => {
+    const { platform, root } = fixture(t);
+    const before = loadAssets(platform.files, root);
+    assert.equal(before.get('/panel-frame'), null);
+
+    put(root, 'web/panel-frame.js', '(() => {})();\n');
+    const assets = loadAssets(platform.files, root);
+
+    assert.notEqual(assets.build, before.build);
+    assert.equal(assets.get(`/assets/${assets.build}/web/panel-frame.js`), null);
+    assert.equal(assets.get('/web/panel-frame.js'), null);
+    const frame = assets.get('/panel-frame');
+    assert.equal(frame?.type, HTML);
+    assert.equal(
+      text(frame?.body),
+      '<!doctype html><meta charset="utf-8"><script>(() => {})();\n</script>',
+    );
+    assert.ok(frame?.headers !== undefined);
+  });
+
+  test("a panel frame's script that cannot stand inline refuses the start", (t) => {
+    const { platform, root } = fixture(t);
+    put(root, 'web/panel-frame.js', "const a = '</script>';\n");
+
+    assert.throws(
+      () => loadAssets(platform.files, root),
+      /^SkydeckError: skydeck cannot serve this checkout: web\/panel-frame\.js: it holds <\/script/,
+    );
+  });
+
   test("the build changes when an icon's bytes or the manifest change", (t) => {
     const { platform, root } = fixture(t, { icons: true });
     const before = loadAssets(platform.files, root).build;
@@ -479,7 +509,8 @@ test('securityHeaders: the policy of S2 8.2.1 with the port, nosniff, DENY, no-r
     'Content-Security-Policy':
       "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data:; font-src 'self'; manifest-src 'self'; " +
-      "connect-src 'self' ws://127.0.0.1:8123; base-uri 'none'; form-action 'none'; " +
+      "connect-src 'self' ws://127.0.0.1:8123; " +
+      "frame-src http://127.0.0.1:8123/panel-frame; base-uri 'none'; form-action 'none'; " +
       "frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
