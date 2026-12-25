@@ -1,0 +1,69 @@
+#!/bin/sh
+# skydeck shortcut: what a click on skydeck in the Windows Start menu runs   (design-step-2 5.6)
+#
+# The shortcut `skydeck window --shortcut` writes starts this in a new terminal window, as
+#   wsl.exe -d <distribution> -u <user> --exec /bin/sh "<checkout>/bin/skydeck-shortcut"
+# which starts WSL when it is off. It runs `skydeck window` of its own folder with the environment
+# a terminal of the user's gives it: inside the account's login shell, started as an interactive
+# login shell, so that its startup files are read. Then:
+#   - skydeck window did its work: exit 0, and the terminal window closes;
+#   - anything else: what went wrong and what to do stays on the screen until Enter, then exit 0
+#     (another code would keep some terminals open with a line of their own).
+#
+# The login shell gets a session of its own (setsid) and /dev/null as its input, so that nothing
+# it or skydeck starts holds or stops this terminal and closing the window early ends nothing. Its
+# command is a constant: this script's path travels in SKYDECK_SHORTCUT and is quoted into no
+# shell. Its standard error is dropped, because an interactive bash without a terminal prints two
+# lines there that would stand above a failure as if they were its reason; the part that runs
+# inside it, `skydeck-shortcut inside`, sends skydeck's own to the screen again.
+#
+# For tests only: in a test sandbox (SKYDECK_TEST_NO_WINDOWS=1) the login shell is the one
+# SKYDECK_TEST_LOGIN_SHELL names, never the account's.
+
+if [ "${1-}" = inside ]; then
+  exec 2>&1
+  unset SKYDECK_SHORTCUT
+  # Two codes a shell that stops by itself does not use, so that the part outside can tell.
+  if "${0%/*}/skydeck" window; then exit 70; fi
+  exit 71
+fi
+
+# Shows the line $1 and keeps the terminal window until Enter.
+stay() {
+  printf '\n%s\n\nPress Enter to close this window.\n' "$1"
+  read -r _
+  exit 0
+}
+
+by_hand='Open a WSL terminal and run: skydeck window'
+
+# WSL starts it in its own folder or in one of Windows; a terminal starts in the home.
+cd -- "${HOME:-/}" 2>/dev/null || cd /
+
+if [ "${SKYDECK_TEST_NO_WINDOWS-}" = 1 ]; then
+  login=${SKYDECK_TEST_LOGIN_SHELL-}
+else
+  login=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f7)
+  login=${login:-${SHELL-}}
+fi
+# The shells that take -l, -i and -c and read the command below alike (as skydeck doctor's rule).
+case ${login##*/} in
+  bash | zsh | fish) ;;
+  *) stay "Your login shell is ${login:-not known}; the shortcut works with bash, zsh and fish. $by_hand" ;;
+esac
+if ! setsid -w true 2>/dev/null; then
+  stay "The program setsid with its option --wait (package util-linux) is missing, and the shortcut needs it. $by_hand"
+fi
+
+# Said first, so that a startup file that hangs is named on the screen.
+printf 'skydeck is starting. It first reads the startup files of your login shell (%s).\n' "$login"
+SKYDECK_SHORTCUT=$0
+export SKYDECK_SHORTCUT
+# shellcheck disable=SC2016 # the login shell expands it
+setsid -w "$login" -l -i -c 'exec /bin/sh "$SKYDECK_SHORTCUT" inside' </dev/null 2>/dev/null
+code=$?
+case $code in
+  70) exit 0 ;;
+  71) stay 'skydeck did not open its window. The lines above say why.' ;;
+  *) stay "Your login shell ($login) ended (exit $code) before it could start skydeck: a startup file stops, or hands over to another shell. $by_hand" ;;
+esac

@@ -1,0 +1,384 @@
+// Runs the real bin/skydeck-shortcut the way the Start-menu shortcut runs it (S2 5.6:
+// `/bin/sh "<checkout>/bin/skydeck-shortcut"`) in a terminal, a pty a python3 helper of this file
+// makes; the test stands in for wsl.exe, which is never started. The login shells are the real
+// bash, zsh and fish of the machine with the sandbox's home, so that they read the startup files
+// the test wrote there, never the user's: one that is not installed is skipped, and fails on CI.
+// `skydeck` beside the script is a fake that prints what it got, but in the last tests, where the
+// repository's own `skydeck window` starts a real server of the sandbox and the fake Edge.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { describe, test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+import { controlClient } from '../../src/window/client.ts';
+import { readServerJson } from '../../src/window/runtime.ts';
+import { procStartOf, stillRuns, until } from '../helpers/keeper.ts';
+import { sandbox } from '../helpers/sandbox.ts';
+import type { Sandbox } from '../helpers/sandbox.ts';
+import { tmuxTests as programTests } from '../helpers/tmux.ts';
+import { serverSandbox, WAIT_MS } from '../helpers/window.ts';
+
+const SCRIPT = fileURLToPath(new URL('../../bin/skydeck-shortcut', import.meta.url));
+const FAKE_EDGE = fileURLToPath(new URL('../fixtures/fake-edge/msedge', import.meta.url));
+const PROFILE = 'C:\\Users\\me\\AppData\\Local\\skydeck\\edge-profile';
+
+const BY_HAND = 'Open a WSL terminal and run: skydeck window';
+const ENTER = 'Press Enter to close this window.';
+const FAILED = 'skydeck did not open its window. The lines above say why.';
+
+type Shell = 'bash' | 'zsh' | 'fish';
+/**
+ * The file each login shell reads when it starts, how it exports a variable there, and what ends
+ * the shell there with exit 3 (in fish `exit` leaves only the file).
+ */
+const STARTUP: Record<Shell, { file: string; exported: string; ended: string }> = {
+  bash: { file: '.bash_profile', exported: 'export FROM_RC=yes', ended: 'exit 3' },
+  zsh: { file: '.zshrc', exported: 'export FROM_RC=yes', ended: 'exit 3' },
+  fish: {
+    file: '.config/fish/config.fish',
+    exported: 'set -gx FROM_RC yes',
+    ended: "exec /bin/sh -c 'exit 3'",
+  },
+};
+
+/** The real shell's path; null when the test is skipped for want of it. On CI that is an error. */
+function realShell(t: TestContext, shell: Shell): string | null {
+  const path = ['/usr/bin', '/bin'].map((dir) => join(dir, shell)).find((p) => existsSync(p));
+  const answer = programTests(path !== undefined, process.env['CI']);
+  if (answer === 'fail') throw new Error(`${shell} is not installed on this CI machine`);
+  if (answer === 'skip') t.skip(`${shell} is not installed`);
+  return path ?? null;
+}
+
+/** Runs argv[1:] in a new pty: stdin to it, its output to stdout; exits with the program's code. */
+const TERMINAL = `
+import os, pty, select, sys
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+inputs = [fd, 0]
+while True:
+    ready, _, _ = select.select(inputs, [], [])
+    if fd in ready:
+        try:
+            data = os.read(fd, 65536)
+        except OSError:
+            break
+        if not data:
+            break
+        os.write(1, data)
+    if 0 in ready:
+        data = os.read(0, 65536)
+        if data:
+            os.write(fd, data)
+        else:
+            inputs = [fd]
+sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))
+`;
+
+interface Click {
+  /** What the terminal shows so far, its lines ended by \n. */
+  screen(): string;
+  /** The exit code, once the program in the terminal has ended (its window closes then). */
+  ended: Promise<number | null>;
+  open(): boolean;
+  /** Waits for `text` on the screen. */
+  shows(text: string): Promise<void>;
+  enter(): void;
+  /** The user closes the terminal window. */
+  close(): void;
+}
+
+/** A click on the shortcut whose checkout has `script`, in the environment `env`. */
+function click(t: TestContext, script: string, env: Record<string, string>): Click {
+  const child: ChildProcess = spawn('/usr/bin/python3', ['-I', '-c', TERMINAL, '/bin/sh', script], {
+    cwd: '/',
+    env,
+    stdio: ['pipe', 'pipe', 'inherit'],
+  });
+  t.after(() => {
+    child.kill('SIGKILL'); // its terminal goes with it
+  });
+  let out = '';
+  child.stdout?.setEncoding('utf8').on('data', (text: string) => (out += text));
+  let open = true;
+  const ended = new Promise<number | null>((resolve) => {
+    child.once('close', (code) => {
+      open = false;
+      resolve(code);
+    });
+  });
+  const screen = (): string => out.replaceAll('\r\n', '\n');
+  return {
+    screen,
+    ended,
+    open: () => open,
+    shows: (text) => until(() => screen().includes(text), `"${text}" on: ${screen()}`, WAIT_MS),
+    enter: () => void child.stdin?.write('\n'),
+    close: () => void child.kill('SIGKILL'), // the pty goes with it, which hangs its session up
+  };
+}
+
+/** The terminal stays with `words` as its last line but the one about Enter, until Enter. */
+async function staysWith(c: Click, words: string): Promise<void> {
+  await c.shows(ENTER);
+  assert.ok(c.screen().endsWith(`\n${words}\n\n${ENTER}\n`), c.screen());
+  await delay(300);
+  assert.ok(c.open(), 'the terminal stays');
+  c.enter();
+  assert.equal(await c.ended, 0);
+}
+
+/** The terminal goes by itself; one that stays instead fails with what it shows. */
+async function goesByItself(...clicks: Click[]): Promise<void> {
+  await until(
+    () => clicks.every((c) => !c.open() || c.screen().includes(ENTER)),
+    'every terminal went or stays',
+    WAIT_MS,
+  );
+  const screens = clicks.map((c) => c.screen()).join('\n---\n');
+  assert.ok(!screens.includes(ENTER), screens);
+  for (const c of clicks) assert.equal(await c.ended, 0, screens);
+}
+
+interface Checkout {
+  s: Sandbox;
+  script: string;
+  env: Record<string, string>;
+}
+
+/**
+ * A sandbox with a checkout's bin/ in a folder that needs quoting: the real script, and beside it a
+ * `skydeck` that says how it was started and ends as FAKE_CODE says. PATH is the system's: the
+ * shells are the real ones.
+ */
+function checkout(t: TestContext, login: string, env: Record<string, string> = {}): Checkout {
+  const s = sandbox(t);
+  const bin = join(s.root, "it's $HOME `x` checkout", 'bin');
+  mkdirSync(bin, { recursive: true });
+  const script = join(bin, 'skydeck-shortcut');
+  copyFileSync(SCRIPT, script);
+  writeFileSync(
+    join(bin, 'skydeck'),
+    [
+      '#!/bin/sh',
+      ': >"$HOME/ran"',
+      'echo "got: $*"',
+      'echo "from the startup file: ${FROM_RC-nothing}"',
+      'echo "left: ${SKYDECK_SHORTCUT-nothing}"',
+      'echo "in: $PWD"',
+      'echo "input: $(readlink /proc/self/fd/0)"',
+      '[ "${FAKE_CODE:-0}" = 0 ] || echo "skydeck: the reason" >&2',
+      'exit "${FAKE_CODE:-0}"',
+      '',
+    ].join('\n'),
+    { mode: 0o755 },
+  );
+  // Without it the machine's own startup files may print a hint or the message of the day.
+  writeFileSync(join(s.home, '.hushlogin'), '');
+  return {
+    s,
+    script,
+    env: s.env({
+      PATH: '/usr/bin:/bin',
+      TERM: 'xterm-256color',
+      SKYDECK_TEST_LOGIN_SHELL: login,
+      ...env,
+    }),
+  };
+}
+
+function startupFile(s: Sandbox, shell: Shell, line: string): void {
+  const path = join(s.home, STARTUP[shell].file);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${line}\n`);
+}
+
+for (const shell of ['bash', 'zsh', 'fish'] as const) {
+  describe(`the shortcut with ${shell} as the login shell`, () => {
+    test("a success: skydeck window ran with the startup files' environment, and the terminal goes by itself", async (t) => {
+      const login = realShell(t, shell);
+      if (login === null) return;
+      const { s, script, env } = checkout(t, login);
+      startupFile(s, shell, STARTUP[shell].exported);
+
+      const c = click(t, script, env);
+
+      await goesByItself(c);
+      const lines = c.screen().split('\n');
+      assert.equal(
+        lines[0],
+        `skydeck is starting. It first reads the startup files of your login shell (${login}).`,
+      );
+      for (const line of [
+        'got: window',
+        'from the startup file: yes',
+        'left: nothing',
+        `in: ${s.home}`,
+        'input: /dev/null',
+      ]) {
+        assert.ok(lines.includes(line), `${line} in: ${c.screen()}`);
+      }
+    });
+
+    test("a failure: skydeck's own error is on the screen, and the terminal stays until Enter", async (t) => {
+      const login = realShell(t, shell);
+      if (login === null) return;
+      const { s, script, env } = checkout(t, login, { FAKE_CODE: '1' });
+      startupFile(s, shell, STARTUP[shell].exported);
+
+      const c = click(t, script, env);
+
+      await staysWith(c, FAILED);
+      assert.ok(c.screen().includes('\nskydeck: the reason\n'), c.screen());
+    });
+
+    for (const [what, line, code] of [
+      ['a startup file that hands over to another shell', 'exec /bin/sh', 0],
+      ['a startup file that ends the shell', STARTUP[shell].ended, 3],
+    ] as const) {
+      test(`${what}: the words for it, and skydeck was not started`, async (t) => {
+        const login = realShell(t, shell);
+        if (login === null) return;
+        const { s, script, env } = checkout(t, login);
+        startupFile(s, shell, line);
+
+        const c = click(t, script, env);
+
+        await staysWith(
+          c,
+          `Your login shell (${login}) ended (exit ${code}) before it could start skydeck: a startup file stops, or hands over to another shell. ${BY_HAND}`,
+        );
+        assert.ok(!c.screen().includes('got:'), c.screen());
+      });
+    }
+  });
+}
+
+test('with bash the screen of a failure is these lines and no others', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { s, script, env } = checkout(t, login, { FAKE_CODE: '1' });
+  startupFile(s, 'bash', STARTUP.bash.exported);
+
+  const c = click(t, script, env);
+
+  await c.shows(ENTER);
+  assert.deepEqual(c.screen().split('\n'), [
+    `skydeck is starting. It first reads the startup files of your login shell (${login}).`,
+    'got: window',
+    'from the startup file: yes',
+    'left: nothing',
+    `in: ${s.home}`,
+    'input: /dev/null',
+    'skydeck: the reason',
+    '',
+    FAILED,
+    '',
+    ENTER,
+    '',
+  ]);
+});
+
+test('a terminal closed while the startup files still run does not cut the start off', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { s, script, env } = checkout(t, login);
+  startupFile(s, 'bash', ': >"$HOME/began"; while [ ! -e "$HOME/go" ]; do sleep 0.05; done');
+
+  const c = click(t, script, env);
+  await until(() => existsSync(join(s.home, 'began')), 'the startup file runs', WAIT_MS);
+  c.close();
+  await c.ended;
+  await delay(200);
+  assert.ok(!existsSync(join(s.home, 'ran')));
+  writeFileSync(join(s.home, 'go'), '');
+
+  await until(() => existsSync(join(s.home, 'ran')), 'skydeck window ran', WAIT_MS);
+});
+
+describe('what the shortcut does not start', () => {
+  for (const [what, login, shown] of [
+    ['of another kind', '/bin/dash', '/bin/dash'],
+    ['whose name only begins like one', '/opt/bash-5', '/opt/bash-5'],
+    ['that is not known', '', 'not known'],
+  ] as const) {
+    test(`a login shell ${what}: it is named, nothing runs`, async (t) => {
+      const { script, env } = checkout(t, login);
+      const c = click(t, script, env);
+      await staysWith(
+        c,
+        `Your login shell is ${shown}; the shortcut works with bash, zsh and fish. ${BY_HAND}`,
+      );
+      assert.ok(!c.screen().includes('starting'), c.screen());
+    });
+  }
+
+  for (const [what, setsid] of [
+    ['no setsid', null],
+    ['a setsid that does not know -w', '#!/bin/sh\necho "setsid: unknown option $1" >&2\nexit 1\n'],
+  ] as const) {
+    test(`${what}: the words for it, nothing runs`, async (t) => {
+      const { s, script, env } = checkout(t, '/bin/bash');
+      s.link('sh', 'true');
+      if (setsid !== null) writeFileSync(join(s.bin, 'setsid'), setsid, { mode: 0o755 });
+      const c = click(t, script, { ...env, PATH: s.bin });
+      await staysWith(
+        c,
+        `The program setsid with its option --wait (package util-linux) is missing, and the shortcut needs it. ${BY_HAND}`,
+      );
+      assert.ok(!c.screen().includes('starting'), c.screen());
+    });
+  }
+});
+
+test('two clicks at once, down to the server: one server with the startup files in its environment, one Edge, both terminals go', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  // Before the sandbox's own: a server these clicks started ends while its files are there.
+  t.after(async () => {
+    const json = readServerJson(d.platform.files, d.files.serverJson);
+    const start = json === null ? null : procStartOf(json.pid);
+    if (json === null || start === null) return;
+    await controlClient(d.platform.net, d.files.serverSock)
+      .shutdown()
+      .catch(() => undefined);
+    await until(() => !stillRuns(json.pid, start), 'the server ended', WAIT_MS);
+  });
+  const d = serverSandbox(t, { window: { edge: FAKE_EDGE, profileDir: PROFILE } });
+  const record = join(d.s.root, 'records', 'edge.jsonl');
+  writeFileSync(join(d.s.home, '.hushlogin'), '');
+  startupFile(d.s, 'bash', STARTUP.bash.exported);
+  const env = {
+    ...(d.platform.env as Record<string, string>),
+    PATH: '/usr/bin:/bin',
+    TERM: 'xterm-256color',
+    SKYDECK_NODE: process.execPath,
+    SKYDECK_TEST_PORT: '0',
+    SKYDECK_TEST_INTEROP_FIRST: d.interopFirst,
+    SKYDECK_TEST_LOGIN_SHELL: login,
+    SKYDECK_TEST_WINDOW_TIMES: 'startMs=30000,pageMs=20000,reuseMs=1000,reconnectMs=2000',
+    FAKE_EDGE_RECORD: record,
+    FAKE_EDGE_PAGE: 'once',
+  };
+
+  await goesByItself(click(t, SCRIPT, env), click(t, SCRIPT, env));
+  const json = readServerJson(d.platform.files, d.files.serverJson);
+  assert.ok(json !== null, 'a server runs');
+  const environment = readFileSync(`/proc/${json.pid}/environ`, 'utf8').split('\0');
+  assert.ok(environment.includes('FROM_RC=yes'), 'what a startup file set reaches the server');
+  assert.ok(!environment.some((entry) => entry.startsWith('SKYDECK_SHORTCUT=')));
+  const starts = d.serverLog().filter((line) => line.includes('listening on'));
+  assert.equal(starts.length, 1, 'one server');
+  const edge = readFileSync(record, 'utf8')
+    .split('\n')
+    .slice(0, -1)
+    .map((line) => JSON.parse(line) as { argv?: string[] })
+    .filter((entry) => entry.argv !== undefined);
+  assert.equal(edge.length, 1, 'one Edge start');
+});
