@@ -650,6 +650,7 @@ export function createPages(deps: PagesDeps): Pages {
       bootId: fields.bootId,
       version: fields.version,
       keepAlive: fields.keepAlive,
+      ...(fields.shortcut === undefined ? {} : { shortcut: fields.shortcut }),
       nowNs: fields.nowNs,
     };
     conn.phase = 'start';

@@ -284,6 +284,16 @@ function realFiles(): Files {
         throw error;
       }
     },
+    writeBytes(path, bytes) {
+      const temp = siblingTemp(path);
+      try {
+        writeFileSync(temp, bytes, { flag: 'wx' });
+        renameSync(temp, path);
+      } catch (error) {
+        rmSync(temp, { force: true });
+        throw error;
+      }
+    },
     createExclusive(path, text, mode) {
       // Written to a temporary file and linked into place: link() fails when the name exists, and
       // the name never shows a file that is empty or half written. With a mode, the temporary file

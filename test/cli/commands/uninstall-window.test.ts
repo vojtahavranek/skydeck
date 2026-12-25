@@ -1,7 +1,8 @@
 // `skydeck uninstall [--purge]` as the window changes it (S2 16.2): a running server is stopped
 // as `skydeck window --stop` stops it, the line says how many terminals keep running, keepers are
 // never stopped or connected to; the Edge profile folder is named when it exists (ruled by the plan
-// owner, task 24); `--purge` refuses while a keeper may live in any directory that can be the
+// owner, task 24); the shortcut in the Start menu goes when it starts this skydeck and stays, named,
+// when it does not (S2 5.6); `--purge` refuses while a keeper may live in any directory that can be the
 // runtime directory, and otherwise removes those directories too. The server is the fake serve
 // of task 22, started by the test; keepers are `.pid` lines naming processes the test started.
 import assert from 'node:assert/strict';
@@ -20,6 +21,7 @@ import type { TestContext } from 'node:test';
 
 import { storeId } from '../../../src/platform/paths.ts';
 import type { Platform } from '../../../src/platform/types.ts';
+import { edgeAppId } from '../../../src/window/edge-app.ts';
 import { runtimeFiles } from '../../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../../src/window/runtime.ts';
 import { claudeFolders, run, settingsFile } from '../../helpers/install.ts';
@@ -242,6 +244,112 @@ describe('uninstall: the Edge profile folder', () => {
     const m = await installed(t, { drive: false });
 
     noLine(await uninstall(m), /Edge profile/);
+  });
+
+  test('skydeck installed there as an app: the line says to remove that first', async (t) => {
+    for (const appId of [null, 'c'.repeat(32)]) {
+      const m = await installed(t, { window: { port: 45678, appId } });
+      assert.ok(m.drive !== null);
+      const folder = 'C:\\Users\\me\\AppData\\Local\\skydeck\\edge-profile';
+      const app = join(
+        ...[m.drive, 'Users', WINDOWS_USER, 'AppData', 'Local', 'skydeck', 'edge-profile'],
+        ...['Default', 'Web Applications', 'Manifest Resources', appId ?? edgeAppId(45678)],
+      );
+      mkdirSync(join(app, 'Icons'), { recursive: true });
+
+      const r = await uninstall(m);
+
+      assert.ok(r.lines.includes(`${LINE(folder)}; remove skydeck at edge://apps first`), r.stdout);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// The shortcut in the Start menu (S2 5.6)
+
+describe('uninstall: the shortcut', () => {
+  const LINK =
+    'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\skydeck.lnk';
+  const ICON = 'C:\\Users\\me\\AppData\\Local\\skydeck\\skydeck-shortcut.ico';
+
+  /** An installed machine with the shortcut `skydeck window --shortcut` wrote. */
+  async function withShortcut(
+    t: TestContext,
+    options: MachineOptions = {},
+  ): Promise<{ m: WindowMachine; link: string; icon: string }> {
+    const m = await installed(t, options);
+    assert.ok(m.drive !== null);
+    const user = join(m.drive, 'Users', WINDOWS_USER);
+    const programs = ['AppData', 'Roaming', 'Microsoft', 'Windows', 'Start Menu', 'Programs'];
+    mkdirSync(join(user, ...programs), { recursive: true });
+    const r = await runOn(m, ['window', '--shortcut']);
+    assert.equal(r.code, 0, r.stderr);
+    return {
+      m,
+      link: join(user, ...programs, 'skydeck.lnk'),
+      icon: join(user, 'AppData', 'Local', 'skydeck', 'skydeck-shortcut.ico'),
+    };
+  }
+
+  for (const database of [true, false]) {
+    test(`this skydeck's goes with its icon, ${database ? 'with' : 'without'} a database`, async (t) => {
+      const { m, link, icon } = await withShortcut(t);
+      if (!database) {
+        m.deck.store.close();
+        rmSync(m.places.dbPath);
+      }
+
+      const r = await uninstall(m);
+
+      assert.equal(r.code, 0, r.stderr);
+      assert.ok(r.lines.includes(`removed ${LINK}`), r.stdout);
+      assert.ok(r.lines.includes(`removed ${ICON}`), r.stdout);
+      assert.ok(!existsSync(link) && !existsSync(icon));
+    });
+  }
+
+  test("another skydeck's stays with its icon and is named: of another checkout, of another distribution, and without WSL_DISTRO_NAME", async (t) => {
+    for (const override of [
+      { appRoot: '/another/checkout' },
+      { env: { WSL_DISTRO_NAME: 'Other' } },
+      { env: { WSL_DISTRO_NAME: undefined } },
+    ] as const) {
+      const { m, link, icon } = await withShortcut(t);
+      const env = { ...m.platform.env, ...('env' in override ? override.env : {}) };
+
+      const r = await uninstall(m, [], () => [], { ...override, env });
+
+      assert.equal(r.code, 0, r.stderr);
+      const args = `-d Ubuntu -u ${m.platform.userName} --exec /bin/sh "${m.platform.appRoot}/bin/skydeck-shortcut"`;
+      assert.ok(r.lines.includes(`left ${LINK} alone: it starts ${args}`), r.stdout);
+      noLine(r, /^removed C:/);
+      assert.ok(existsSync(link) && existsSync(icon));
+    }
+  });
+
+  test('a file skydeck did not write stays and is named; with none there is no line', async (t) => {
+    const { m, link } = await withShortcut(t);
+    writeFileSync(link, 'theirs');
+    assert.ok((await uninstall(m)).lines.includes(`left ${LINK} alone: skydeck did not write it`));
+
+    noLine(await uninstall(await installed(t)), /skydeck\.lnk|\.ico|pinned/);
+  });
+
+  test('one that cannot be removed is named, and the uninstall goes on', async (t) => {
+    const { m, link } = await withShortcut(t);
+    const files = {
+      ...m.platform.files,
+      remove(path: string) {
+        if (path === link) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        m.platform.files.remove(path);
+      },
+    };
+
+    const r = await uninstall(m, [], () => [], { files });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stderr, `skydeck: cannot remove ${LINK} (EACCES)\n`);
+    assert.equal(existsSync(settingsFile(m.places)), false, 'the hooks are gone all the same');
   });
 });
 

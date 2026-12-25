@@ -38,6 +38,7 @@ import { createButtons } from './buttons.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
+import { appPayload } from './edge-app.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
 import { digestEnvironment } from './env-compare.ts';
 import { createEnvHint } from './env-hint.ts';
@@ -82,6 +83,7 @@ import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
+import { hasShortcut } from './shortcut.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
 import { decideFoundKeeper } from './starts.ts';
@@ -685,7 +687,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       log,
     });
     // F36 (S2 12.13): the settings screen; one per server, whose first change keeps the copy.
-    const settings = createSettings({ deck, log });
+    const settings = createSettings({
+      deck,
+      log,
+      app: (window) => appPayload(platform, window, boundPort),
+    });
     // F40 (design 7.1): the carry over after `/clear`. The mark of the first start is tried here,
     // before the first tick, so that a `/clear` typed while the server starts is from after it; a
     // try that fails is made again by the tick.
@@ -1056,6 +1062,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     // (S2 8.2.1), and the page tries again. (If that tick's refresh failed, the first list comes
     // with the next one; the registry is complete either way.)
     let ready = false;
+    /** S2 6.3: looked at once, at the end of the start: no poll of the Windows drive for a line. */
+    let shortcut = false;
     // Plan C4: from the first line of the orderly stop the launch routes answer 503 'stopping'.
     let stopBegun = false;
     /** Plan C20: the end of the start on the clock that cannot step (null while it starts). */
@@ -1086,6 +1094,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         bootId: own.bootId,
         version: pkg.version,
         keepAlive: keepAlive.state(),
+        shortcut,
         nowNs: String(clock.nowNs()),
       }),
       listFor,
@@ -1380,6 +1389,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     } catch (error) {
       log(`carry-over: the answers were not swept (${failureKind(error)})`);
     }
+    shortcut = hasShortcut(platform, deck.config.window); // it never throws
     log(`server: ${serverId} listening on 127.0.0.1:${boundPort} (build ${build})`);
     startDoneNs = clock.monotonicNs();
     ready = true;

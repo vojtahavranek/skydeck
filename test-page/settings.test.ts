@@ -1,5 +1,6 @@
 // The settings screen in the page (follow-up F36, issue #164; S2 12.13): opened by the title bar's
-// gear (F39) and by the switcher's `> settings`. F39's short screen: four groups (the fourth,
+// gear (F39) and by the switcher's `> settings`. Its row skydeck as an app, with a made-up offer of
+// Edge's (the last cases). F39's short screen: four groups (the fourth,
 // Updates, F38's), twelve controls (issue #184's Copy on select; Web addresses in replies; the shell startup file hint; #236's Tell sessions about skydeck doctor) under plain labels, each saved as it is picked, a refusal beside it, `after a restart`; then the
 // closed Advanced, which holds F36's screen of every other setting: the file's path on top, each
 // setting in the server's order under its group, a changeable one in a control that fits it with
@@ -10,20 +11,24 @@
 // a real test server (helpers/shell.ts `launched`) with the sandbox's config.json, never a real
 // home.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 
 import type { Page } from 'playwright';
 
+import { edgeAppId } from '../src/window/edge-app.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { PALETTES } from '../web/theme-text.js';
-import { browser } from './helpers/browser.ts';
+import { browser, newPage } from './helpers/browser.ts';
 import {
   active,
   connection,
+  editWorld,
   launched,
   pageUrl,
   readPage,
+  scriptedList,
   showsText,
   shownText,
   toZone,
@@ -182,6 +187,156 @@ function luminance(colour: string): number {
 function contrast(a: string, b: string): number {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
   return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * Init script for skydeck as an app: the page is in a window of `mode`, and in another one once it
+ * gets `test-display-mode` with it. Only the test's own `beforeinstallprompt` and `appinstalled`
+ * reach the page, never Chromium's. `testOffer()` makes such an offer: each call of
+ * its `prompt()` waits for its answer, a function added to `testAnswers`.
+ */
+function installWorld(mode: string): void {
+  const real = window.matchMedia.bind(window);
+  const answers: EventTarget[] = [];
+  window.matchMedia = (query) => {
+    const asked = /^\(display-mode: ([a-z-]+)\)$/.exec(query)?.[1];
+    if (asked === undefined) return real(query);
+    const answer = new EventTarget();
+    Object.defineProperty(answer, 'matches', { get: () => asked === mode });
+    answers.push(answer);
+    return answer as MediaQueryList;
+  };
+  window.addEventListener('test-display-mode', (event) => {
+    mode = (event as CustomEvent<string>).detail;
+    for (const answer of answers) answer.dispatchEvent(new Event('change'));
+  });
+  for (const type of ['beforeinstallprompt', 'appinstalled']) {
+    window.addEventListener(type, (event) => {
+      if (event.isTrusted) event.stopImmediatePropagation();
+    });
+  }
+  const answered: Array<(outcome: string | null) => void> = [];
+  Reflect.set(globalThis, 'testAnswers', answered);
+  Reflect.set(globalThis, 'testOffer', () => {
+    const offer = new Event('beforeinstallprompt', { cancelable: true });
+    Object.defineProperty(offer, 'prompt', {
+      value: () =>
+        new Promise((resolve, reject) => {
+          answered.push((outcome) =>
+            outcome === null ? reject(new Error('no question')) : resolve({ outcome }),
+          );
+        }),
+    });
+    return offer;
+  });
+}
+
+/**
+ * Init script after `installWorld`: Edge's offer as early as the page's `load` event, before any
+ * listener of that event which the page itself adds.
+ */
+function offerAtLoad(): void {
+  window.addEventListener('load', () => {
+    window.dispatchEvent((Reflect.get(globalThis, 'testOffer') as () => Event)());
+  });
+}
+
+/** Edge's offer (`testOffer`), made now. */
+function offerInstall(page: Page): Promise<{ prevented: boolean; outside: number }> {
+  return page.evaluate(() => {
+    const offer = (Reflect.get(globalThis, 'testOffer') as () => Event)();
+    // What the page changes at the event, in the event: the changes outside the settings screen.
+    const observer = new MutationObserver(() => {});
+    const everything = { subtree: true, childList: true, attributes: true, characterData: true };
+    observer.observe(document, everything);
+    window.dispatchEvent(offer);
+    const settings = document.getElementById('settings');
+    const outside = observer.takeRecords().filter((one) => !settings?.contains(one.target)).length;
+    observer.disconnect();
+    return { prevented: offer.defaultPrevented, outside };
+  });
+}
+
+/** How often the page made Edge ask. */
+const prompts = (page: Page): Promise<number> =>
+  page.evaluate(() => (Reflect.get(globalThis, 'testAnswers') as unknown[]).length);
+
+/** The user's answer to Edge's question (`nth`: the last one); null: Edge could not ask. */
+const answerInstall = (
+  page: Page,
+  outcome: 'accepted' | 'dismissed' | null,
+  nth = -1,
+): Promise<void> =>
+  page.evaluate(
+    ({ outcome, nth }) => {
+      type Answer = (outcome: string | null) => void;
+      (Reflect.get(globalThis, 'testAnswers') as Answer[]).at(nth)?.(outcome);
+    },
+    { outcome, nth },
+  );
+
+const APP_ROW = '#settings .short-setting[data-part="app"]';
+const APP_BUTTON = `${APP_ROW} button`;
+
+/** The row `skydeck as an app` as the user sees it: its control and its hint; null: not there. */
+function appRow(page: Page): Promise<{ control: string; hint: string } | null> {
+  return readPage(
+    page,
+    (at) => {
+      const root = document.querySelector<HTMLElement>(at);
+      if (root === null || !root.checkVisibility()) return null;
+      const [label, ...controls] = [...(root.querySelector('.short-line')?.children ?? [])].filter(
+        (one) => one.checkVisibility(),
+      );
+      const control = controls
+        .map((one) => {
+          const waits = one.getAttribute('aria-disabled') === 'true' ? ' waits' : '';
+          return `${one.tagName === 'BUTTON' ? 'button ' : ''}${one.textContent}${waits}`;
+        })
+        .join(' + ');
+      const group = root.closest('.settings-short-group');
+      const last = group?.lastElementChild === root ? '' : ' (not last in its group)';
+      const named = label?.textContent === 'skydeck as an app' ? '' : ' (no label)';
+      return {
+        control: `${control}${last}${named}`,
+        hint: root.querySelector('.short-hint')?.textContent ?? '',
+      };
+    },
+    APP_ROW,
+  );
+}
+
+async function appRowIs(page: Page, expected: Awaited<ReturnType<typeof appRow>>): Promise<void> {
+  await until(
+    async () => JSON.stringify(await appRow(page)) === JSON.stringify(expected),
+    `the row skydeck as an app is ${JSON.stringify(expected)}`,
+  );
+}
+
+const OWN_WINDOW = 'A window of its own, with one title bar.';
+const OFFERED = { control: 'button Install', hint: OWN_WINDOW };
+const ASKING = { control: 'button Install waits', hint: OWN_WINDOW };
+const NOT_OFFERED = {
+  control: 'Not offered now',
+  hint: 'Press F5 and look here again. If it stays so, the install guide says what to do.',
+};
+
+/** Whether the keyboard is on the dialog's first control. */
+const onFirstControl = (page: Page): Promise<boolean> =>
+  readPage(page, () => document.activeElement?.id === 'settings-mode', null);
+
+/** `launched`, its page loaded again in a window of `mode` (`installWorld`). */
+async function inWindow(
+  t: Parameters<typeof launched>[0],
+  chromium: Parameters<typeof launched>[1],
+  mode: 'standalone' | 'window-controls-overlay' | 'browser',
+  options: Parameters<typeof launched>[2] = {},
+): Promise<Launched> {
+  const l = await launched(t, chromium, options);
+  await l.page.addInitScript(installWorld, mode);
+  await l.page.reload();
+  await connection(l.page, 'open');
+  return l;
 }
 
 test('the settings screen (F36, S2 12.13)', async (t) => {
@@ -913,7 +1068,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         () =>
           [...document.querySelectorAll('#settings .settings-short-group')].map((group) => ({
             group: group.querySelector('.settings-group')?.textContent,
-            rows: [...group.querySelectorAll('.short-setting')].map((one) => {
+            rows: [...group.querySelectorAll('.short-setting:not([data-part])')].map((one) => {
               const control = one.querySelector('select, input') as
                 HTMLSelectElement | HTMLInputElement;
               const visible = (selector: string): string[] =>
@@ -1562,6 +1717,222 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         { wide: false, besideField: true, inside: true },
       );
       assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app: an offer that came before the screen was opened changes nothing on the page; Install asks once however often it is clicked; on a yes the row goes, the keyboard is on the first control, and the connection is the same one',
+    async (t) => {
+      const l = await launched(t, chromium);
+      let sockets = 0;
+      l.page.on('websocket', () => (sockets += 1));
+      await l.page.addInitScript(installWorld, 'standalone');
+      await l.page.reload();
+      await connection(l.page, 'open');
+
+      assert.deepEqual(await offerInstall(l.page), { prevented: true, outside: 0 });
+      assert.equal(await prompts(l.page), 0, 'the page asks nothing by itself');
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, OFFERED);
+
+      // Two clicks in one turn of the page: the second finds the offer used.
+      await l.page.locator(APP_BUTTON).focus();
+      await l.page.evaluate((at) => {
+        const button = document.querySelector<HTMLElement>(at);
+        button?.click();
+        button?.click();
+      }, APP_BUTTON);
+      await appRowIs(l.page, ASKING);
+      assert.equal(await prompts(l.page), 1);
+      await answerInstall(l.page, 'accepted');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(await appRow(l.page), ASKING, 'a yes waits for the installation');
+      await l.page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      await appRowIs(l.page, null);
+      assert.equal(await onFirstControl(l.page), true);
+
+      // The row stays away in the app, also at the next opening.
+      await l.page.keyboard.press('Escape');
+      await closed(l.page);
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      assert.equal(await appRow(l.page), null);
+      assert.equal(sockets, 1, 'one connection through it all');
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app: Edge offers once per load, and an offer as early as the page’s load event is not missed',
+    async (t) => {
+      const l = await launched(t, chromium);
+      await l.page.addInitScript(installWorld, 'standalone');
+      await l.page.addInitScript(offerAtLoad);
+      await l.page.reload();
+      await connection(l.page, 'open');
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, OFFERED);
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app: a no, and a question Edge could not ask, leave the row without its button and the keyboard on the first control, until Edge offers again; Tab and Enter reach the button',
+    async (t) => {
+      const l = await inWindow(t, chromium, 'standalone');
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, NOT_OFFERED);
+      let asked = 0;
+      for (const outcome of ['dismissed', null] as const) {
+        assert.equal((await offerInstall(l.page)).outside, 0);
+        await appRowIs(l.page, OFFERED);
+        for (let i = 0; i < 40; i += 1) {
+          if (await readPage(l.page, (at) => document.activeElement?.matches(at), APP_BUTTON)) {
+            break;
+          }
+          await l.page.keyboard.press('Tab');
+        }
+        const reached = await readPage(
+          l.page,
+          (at) => {
+            const button = document.querySelector<HTMLElement>(at);
+            const { outlineStyle, outlineWidth } = getComputedStyle(button as HTMLElement);
+            const hint = document.getElementById(button?.getAttribute('aria-describedby') ?? '');
+            return { ring: `${outlineWidth} ${outlineStyle}`, described: hint?.textContent };
+          },
+          APP_BUTTON,
+        );
+        assert.deepEqual(reached, { ring: '2px solid', described: OWN_WINDOW });
+        await l.page.keyboard.press('Enter');
+        asked += 1;
+        await appRowIs(l.page, ASKING);
+        assert.equal(await prompts(l.page), asked);
+        await answerInstall(l.page, outcome);
+        await appRowIs(l.page, NOT_OFFERED);
+        assert.equal(await onFirstControl(l.page), true);
+      }
+      // An offer that comes while a question is open is not lost with that question's no.
+      await offerInstall(l.page);
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, ASKING);
+      await offerInstall(l.page);
+      await answerInstall(l.page, 'dismissed');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(await appRow(l.page), OFFERED);
+      // Taken up while the question before it is open: that one's no leaves this one's waiting.
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, ASKING);
+      await offerInstall(l.page);
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, ASKING);
+      assert.equal(await prompts(l.page), asked + 3);
+      await answerInstall(l.page, 'dismissed', -2);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(await appRow(l.page), ASKING);
+      await answerInstall(l.page, 'dismissed');
+      await appRowIs(l.page, NOT_OFFERED);
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app: Installed in a plain window, with other words while window.appId is "off"; no row while the title bar is the app’s own',
+    async (t) => {
+      const l = await inWindow(t, chromium, 'standalone');
+      const local = join(l.d.cDrive, 'Users', 'me', 'AppData', 'Local');
+      mkdirSync(join(local, 'Microsoft', 'Edge'), { recursive: true });
+      const profile = join(local, 'skydeck', 'edge-profile', 'Default');
+      const id = edgeAppId(l.server.port);
+      mkdirSync(join(profile, 'Web Applications', 'Manifest Resources', id, 'Icons'), {
+        recursive: true,
+      });
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, { control: 'Installed', hint: 'skydeck window opens it.' });
+      await l.page.keyboard.press('Escape');
+      await closed(l.page);
+
+      const config = configOf(l);
+      const window = { ...(config['window'] as Record<string, unknown>), appId: 'off' };
+      writeFileSync(l.d.deck.places.configPath, JSON.stringify({ ...config, window }));
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, {
+        control: 'Installed',
+        hint: 'window.appId is "off": skydeck window opens the plain window.',
+      });
+
+      const mode = (to: string): Promise<void> =>
+        l.page.evaluate((detail) => {
+          globalThis.dispatchEvent(new CustomEvent('test-display-mode', { detail }));
+        }, to);
+      await mode('window-controls-overlay');
+      await appRowIs(l.page, null);
+      await mode('standalone');
+      await until(async () => (await appRow(l.page))?.control === 'Installed', 'the row is back');
+      assert.deepEqual(l.problems, []);
+
+      const app = await inWindow(t, chromium, 'window-controls-overlay');
+      await app.page.locator('#settings-button').click();
+      await opened(app.page);
+      assert.equal(await appRow(app.page), null);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app, in a browser’s tab: no offer is taken, the row says where to install it',
+    async (t) => {
+      const l = await inWindow(t, chromium, 'browser');
+      assert.deepEqual(await offerInstall(l.page), { prevented: false, outside: 0 });
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, {
+        control: 'Not from this tab',
+        hint: 'Run skydeck window and install it there.',
+      });
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app: while the settings are awaited, and when they cannot be read, there is no group The window, whatever Edge offers',
+    async (t) => {
+      const page = await newPage(t, chromium);
+      await page.addInitScript(installWorld, 'standalone');
+      const w = await editWorld(
+        t,
+        page,
+        scriptedList([{ id: S1, terminal: null, slot: null, title: 'a session' }], []),
+      );
+      await offerInstall(page);
+      const groups = (): Promise<string[]> =>
+        readPage(
+          page,
+          () =>
+            [...document.querySelectorAll<HTMLElement>('#settings .settings-short-group')]
+              .filter((one) => one.checkVisibility())
+              .map((one) => one.dataset['group'] ?? ''),
+          null,
+        );
+      await page.locator('#settings-button').click();
+      const asked = async (): Promise<Record<string, unknown>> => {
+        let found: Record<string, unknown> | undefined;
+        await until(() => {
+          found = w.acts().find((act) => act['kind'] === 'settings');
+          return Promise.resolve(found !== undefined);
+        }, 'the page asks for the settings');
+        return found ?? {};
+      };
+      const act = await asked();
+      assert.deepEqual(await groups(), ['appearance', 'updates']);
+      assert.equal(await appRow(page), null);
+      w.answer(act, { ok: false, error: 'the settings cannot be read' });
+      await showsText(page, '#settings .settings-status', /^the settings cannot be read$/);
+      assert.deepEqual(await groups(), ['appearance', 'updates']);
+      assert.equal(await appRow(page), null);
     },
   );
 });

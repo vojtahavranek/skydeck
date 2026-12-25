@@ -5,7 +5,7 @@
 // program (test/helpers/window.ts); stand-in servers come from helpers/shell.ts.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
@@ -16,6 +16,7 @@ import { procStartOf, sleep, stillRuns, until } from '../test/helpers/keeper.ts'
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { startTestServer } from '../test/helpers/window.ts';
 import type { ServerSandbox } from '../test/helpers/window.ts';
+import { putShortcut, shortcutPath } from '../test/helpers/window-shortcut.ts';
 import { browser } from './helpers/browser.ts';
 import {
   active,
@@ -77,6 +78,8 @@ const WSL_EXE = '/mnt/c/Windows/System32/wsl.exe';
 
 const GONE =
   /^skydeck's server is not answering \(since \d\d:\d\d:\d\d\)\. Sessions in the window keep running unless WSL has stopped\. To get back, open a WSL terminal and run: skydeck window$/;
+const GONE_WITH_SHORTCUT =
+  /^skydeck's server is not answering \(since \d\d:\d\d:\d\d\)\. Sessions in the window keep running unless WSL has stopped\. To get back, click skydeck in the Windows Start menu, or open a WSL terminal and run: skydeck window$/;
 const WSL_RESTARTED =
   /^WSL has restarted since \d\d:\d\d:\d\d: the sessions that were running have ended\.$/;
 const STALE =
@@ -478,6 +481,28 @@ test('the page shell', async (t) => {
         l.problems.filter((p) => !/ERR_CONNECTION_REFUSED|WebSocket/.test(p)),
         [],
       );
+    },
+  );
+
+  await t.test(
+    'skydeck is in the Start menu when the server starts → the bar names it too; gone at the next start → the bar as it always was',
+    async (t) => {
+      const l = await launched(t, chromium, {
+        env: { WSL_DISTRO_NAME: 'Test' },
+        server: (d) => {
+          putShortcut(d);
+          return {};
+        },
+      });
+      const port = l.server.port;
+      await l.server.stop('the test stops it');
+      await showsText(l.page, '#gone-text', GONE_WITH_SHORTCUT, 4000);
+
+      rmSync(shortcutPath(l.d));
+      const next = await l.d.start({ port });
+      await connection(l.page, 'open');
+      await next.server.stop('the test stops it');
+      await showsText(l.page, '#gone-text', GONE, 4000);
     },
   );
 
