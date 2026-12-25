@@ -291,13 +291,18 @@ test('panels and the keyboard', async (t) => {
       await focusIs(page, 'terminal');
       await page.keyboard.type('x'.repeat(80), { delay: 110 });
       await page.waitForTimeout(500);
-      await page.keyboard.type('end');
-      await until(() => l.typed().endsWith('end'), `${name}: the terminal has the keyboard`);
-      lost[name] = 83 - l.typed().length;
+      // Typed again until it is there: a taking can cost a letter of it too.
+      const whole = async (): Promise<boolean> => {
+        await page.keyboard.type('end');
+        await page.waitForTimeout(200);
+        return l.typed().endsWith('end');
+      };
+      await until(whole, `${name}: the terminal has the keyboard`);
+      lost[name] = 80 - (/^x*/.exec(l.typed())?.[0].length ?? 0);
       // How often it took the keyboard while the letters came.
       const takings = name === 'every 700 ms' ? 13 : name === 'busy' ? 6 : 1;
       assert.ok(lost[name] <= 2 * takings, JSON.stringify(lost));
-      assert.match(l.typed(), /^x+end$/);
+      assert.match(l.typed(), /^x+[end]*end$/);
       assert.equal(await selectedRow(page), S1);
       assert.deepEqual(l.d.edgeCalls(), []);
       assert.deepEqual(l.problems, [], name);
