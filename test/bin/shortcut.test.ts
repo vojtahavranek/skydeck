@@ -31,6 +31,9 @@ const PROFILE = 'C:\\Users\\me\\AppData\\Local\\skydeck\\edge-profile';
 const BY_HAND = 'Open a WSL terminal and run: skydeck window';
 const ENTER = 'Press Enter to close this window.';
 const FAILED = 'skydeck did not open its window. The lines above say why.';
+/** What `skydeck window` prints when it opens no window, and what the script then says. */
+const ALREADY_OPEN = 'skydeck window: a window is already open';
+const LOOK = 'skydeck is already open. Look for it on the taskbar. This window closes by itself.';
 
 type Shell = 'bash' | 'zsh' | 'fish';
 /**
@@ -179,6 +182,7 @@ function checkout(t: TestContext, login: string, env: Record<string, string> = {
     [
       '#!/bin/sh',
       ': >"$HOME/ran"',
+      'if [ -n "${FAKE_SAYS-}" ]; then echo "$FAKE_SAYS"; exit "${FAKE_CODE:-0}"; fi',
       'echo "got: $*"',
       'echo "from the startup file: ${FROM_RC-nothing}"',
       'echo "left: ${SKYDECK_SHORTCUT-nothing}"',
@@ -201,6 +205,50 @@ function checkout(t: TestContext, login: string, env: Record<string, string> = {
       ...env,
     }),
   };
+}
+
+interface Pause {
+  /** The script's PATH, with a `sleep` in front that takes until `end`, not the time it is given. */
+  path: string;
+  /** What each `sleep` so far was asked for. */
+  asked(): string[];
+  end(): void;
+}
+
+function heldPause(s: Sandbox): Pause {
+  const dir = join(s.root, 'pause');
+  mkdirSync(dir);
+  const asked = join(dir, 'asked');
+  const over = join(dir, 'over');
+  writeFileSync(
+    join(dir, 'sleep'),
+    `#!/bin/sh\necho "$*" >>'${asked}'\nwhile [ ! -e '${over}' ]; do /bin/sleep 0.05; done\n`,
+    { mode: 0o755 },
+  );
+  return {
+    path: `${dir}:/usr/bin:/bin`,
+    asked: () => (existsSync(asked) ? readFileSync(asked, 'utf8').split('\n').slice(0, -1) : []),
+    end: () => {
+      writeFileSync(over, '');
+    },
+  };
+}
+
+/** The terminal says that skydeck is already open, stays for its 3 seconds, and goes by itself. */
+async function saysAlreadyOpen(c: Click, pause: Pause): Promise<void> {
+  await until(
+    () =>
+      (pause.asked().length > 0 && c.screen().includes(`${LOOK}\n`)) ||
+      !c.open() ||
+      c.screen().includes(ENTER),
+    'the pause began',
+    WAIT_MS,
+  );
+  assert.ok(c.screen().endsWith(`\n${ALREADY_OPEN}\n\n${LOOK}\n`), c.screen());
+  assert.deepEqual(pause.asked(), ['3']);
+  assert.ok(c.open(), 'the terminal stays for the pause');
+  pause.end();
+  await goesByItself(c);
 }
 
 /**
@@ -226,6 +274,7 @@ for (const shell of ['bash', 'zsh', 'fish'] as const) {
       const c = click(t, script, env);
 
       await goesByItself(c);
+      assert.ok(!c.screen().includes(LOOK), c.screen());
       const lines = c.screen().split('\n');
       assert.equal(
         lines[0],
@@ -287,18 +336,38 @@ test('with bash the screen of a failure is these lines and no others', async (t)
   await c.shows(ENTER);
   assert.deepEqual(c.screen().split('\n'), [
     `skydeck is starting. It first reads the startup files of your login shell (${login}).`,
+    'skydeck: the reason', // at once; the result, on standard output, once the command ended
     'got: window',
     'from the startup file: yes',
     'left: nothing',
     `in: ${s.home}`,
     'input: /dev/null',
-    'skydeck: the reason',
     '',
     FAILED,
     '',
     ENTER,
     '',
   ]);
+});
+
+test('a window is already open: the terminal says where to look, for 3 seconds, then goes by itself', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { s, script, env } = checkout(t, login, { FAKE_SAYS: ALREADY_OPEN });
+  const pause = heldPause(s);
+
+  await saysAlreadyOpen(click(t, script, { ...env, PATH: pause.path }), pause);
+});
+
+test('the same words from a skydeck window that failed: the terminal stays as for any failure', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { script, env } = checkout(t, login, { FAKE_SAYS: ALREADY_OPEN, FAKE_CODE: '1' });
+
+  const c = click(t, script, env);
+
+  await staysWith(c, FAILED);
+  assert.ok(c.screen().includes(`\n${ALREADY_OPEN}\n`), c.screen());
 });
 
 test("a question of zsh's startup file is on the screen, and its answer lets the start go on", async (t) => {
@@ -501,7 +570,12 @@ test('two clicks at once, down to the server: one server with the startup files 
   const { d, env, edges } = realWindow(t, login);
   startupFile(d.s, 'bash', STARTUP.bash.exported);
 
-  await goesByItself(click(t, SCRIPT, env), click(t, SCRIPT, env));
+  // One of them may find the other's window open already: no need to wait for its pause here.
+  const pause = heldPause(d.s);
+  pause.end();
+  const clicked = { ...env, PATH: pause.path };
+
+  await goesByItself(click(t, SCRIPT, clicked), click(t, SCRIPT, clicked));
   const json = readServerJson(d.platform.files, d.files.serverJson);
   assert.ok(json !== null, 'a server runs');
   const environment = readFileSync(`/proc/${json.pid}/environ`, 'utf8').split('\0');
@@ -510,4 +584,29 @@ test('two clicks at once, down to the server: one server with the startup files 
   const starts = d.serverLog().filter((line) => line.includes('listening on'));
   assert.equal(starts.length, 1, 'one server');
   assert.equal(edges().length, 1, 'one Edge start');
+});
+
+// The first click hangs when the server or Edge, which go on running, hold the output the script
+// reads; the second one finds no words it knows when those of src/cli/commands/window.ts change.
+test('a click that opens the window goes at once while the server and Edge run on; the next one says that skydeck is already open', async (t) => {
+  const login = realShell(t, 'bash');
+  if (login === null) return;
+  const { d, env, edges } = realWindow(t, login);
+  const pause = heldPause(d.s);
+  const clicked = { ...env, PATH: pause.path };
+
+  const first = click(t, SCRIPT, clicked);
+  await goesByItself(first);
+  assert.match(
+    first.screen(),
+    /\nskydeck window: http:\/\/127\.0\.0\.1:\d+\/ \(server pid \d+\)\n$/,
+  );
+  assert.deepEqual(pause.asked(), []);
+  const json = readServerJson(d.platform.files, d.files.serverJson);
+  assert.ok(json !== null && procStartOf(json.pid) !== null, 'the server runs on');
+  const [edge] = edges();
+  assert.ok(edge !== undefined && procStartOf(edge) !== null, 'Edge runs on');
+
+  await saysAlreadyOpen(click(t, SCRIPT, clicked), pause);
+  assert.equal(edges().length, 1, 'no second Edge start');
 });

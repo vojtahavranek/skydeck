@@ -150,6 +150,9 @@ export const command: Command = {
   },
 };
 
+/** The result line when no window had to be opened; bin/skydeck-shortcut knows these words (S2 5.6). */
+const ALREADY_OPEN = 'skydeck window: a window is already open';
+
 /** S2 5.1, the steps for the options given. */
 async function openWindow(
   ctx: Context,
@@ -242,7 +245,7 @@ async function useServer(
     !options.newWindow &&
     (await pageWithin(platform, client, comeBack ? times.reconnectMs : 0))
   ) {
-    say('skydeck window: a window is already open');
+    say(ALREADY_OPEN);
     return EXIT.ok;
   }
   const launched = await launchWindow(
@@ -257,7 +260,7 @@ async function useServer(
     },
   );
   if (launched === 'came-back') {
-    say('skydeck window: a window is already open');
+    say(ALREADY_OPEN);
     return EXIT.ok;
   }
   say(`skydeck window: http://127.0.0.1:${ping.port}/ (server pid ${ping.pid})`);

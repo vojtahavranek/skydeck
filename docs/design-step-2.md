@@ -181,7 +181,7 @@ Design 3's words keep their meaning. New:
 | a keeper, one per terminal | the server, detached in a session of its own | until its program has ended and the end was read (7.8) | `bin/skydeck-keeper` (python3) |
 | the program (`claude`) | its keeper, as the pty's child | until it exits | — |
 | the keep-alive: `wsl.exe` on Windows and the `sh` it runs in WSL | the server, through interop | while the server or any keeper lives (6.1) | `bin/skydeck-keepalive` (sh) |
-| the shortcut's script: a `sh` in a terminal of Windows, and in it the user's login shell with `skydeck window` | a click on the shortcut (5.6), through `wsl.exe` | until `skydeck window` is done; after a failure until Enter | `bin/skydeck-shortcut` (sh) |
+| the shortcut's script: a `sh` in a terminal of Windows, and in it the user's login shell with `skydeck window` | a click on the shortcut (5.6), through `wsl.exe` | until `skydeck window` is done, 3 seconds longer when a window was already open; after a failure until Enter | `bin/skydeck-shortcut` (sh) |
 | Edge (`msedge.exe`) | `skydeck window`, through interop | until the user closes the window; outlives WSL | — |
 | a link's opener: `rundll32.exe`, or Edge with `window.links` `"edge"` (9.6) | the server, through interop, when the page asks to open a link | not waited for | — |
 
@@ -905,11 +905,18 @@ interactive login shell, and in it plain `skydeck window`:
 - Only a shell whose base name is exactly `bash`, `zsh` or `fish` is started (`doctor`'s rule,
   15.5). Its command is a constant; the script's own path travels in a variable, so no path is
   quoted into a shell.
-- When `skydeck window` did its work the terminal closes. Else it stays until Enter, with skydeck's
-  own lines and one of the script's (keys pressed before that line are dropped, so that an early
-  Enter does not close it): that skydeck did not open its window; that the login shell
-  ended before it could start skydeck (a startup file that stops, or hands over to another shell); a
-  login shell of another kind; no `setsid -w`. Each but the first names what to do.
+- When `skydeck window` opened a window the terminal closes at once. When it says `a window is
+  already open` (5.1; also for one that came back) the terminal stays 3 seconds with `skydeck is
+  already open. Look for it on the taskbar. This window closes by itself.`, or the click would seem
+  to have done nothing; then it closes too. The script knows this by the command's result line, which
+  it reads from its standard output and shows once the command has ended. So nothing the command
+  leaves running may hold that output, or the click would hang: the server writes to its log, and
+  Edge gets `/dev/null`. The window is not brought to the front.
+- After anything else the terminal stays until Enter, with skydeck's own lines and one of the
+  script's (keys pressed before that line are dropped, so that an early Enter does not close it):
+  that skydeck did not open its window; that the login shell ended before it could start skydeck (a
+  startup file that stops, or hands over to another shell); a login shell of another kind; no
+  `setsid -w`. Each but the first names what to do.
 - Closing the terminal early ends nothing: the start goes on in a session of its own. Two clicks at
   once are two `skydeck window` at once (5.1): one server, one window.
 - `skydeck window`'s one line about a differing environment (5.1) can be spent on a terminal that
@@ -7449,10 +7456,12 @@ atomically. `wsl.exe` is replaced by running the script directly.
 but for `wsl.exe`: with the real `bash`, `zsh` and `fish` and the sandbox's home, never the user's
 startup files. A shell that is not installed is skipped, and fails on CI, whose `unit` job installs
 `zsh` and `fish`. A success closes the terminal and a failure keeps it until Enter, each with its
-words; what a startup file sets reaches skydeck; and two clicks at once, down to a real server and
-the fake Edge, give one server and one window. The sandbox's `.zshenv` keeps Ubuntu's
-`/etc/zsh/zshrc` from running `compinit`, whose question depends on the machine's folders. The
-shortcut file itself is compared with bytes
+words; a window already open closes it after its line and a pause, a `sleep` the test holds; what a
+startup file sets reaches skydeck; a click that leaves a real server and the fake Edge running ends,
+and the next one, by the real command's words, says that skydeck is open; and two clicks at once,
+down to a real server and the fake Edge, give one server and one window. The sandbox's `.zshenv`
+keeps Ubuntu's `/etc/zsh/zshrc` from running `compinit`, whose question depends on the machine's
+folders. The shortcut file itself is compared with bytes
 written out by hand from the specification, never with the writer's own parts; that Windows takes it
 is W62. Everything on the Windows side is a folder of the sandbox (`SKYDECK_TEST_MNT_C`), so no test
 writes under `/mnt/c`.
@@ -7966,7 +7975,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W59 | **Real claude**, throwaway sessions (issue #236): with the older `SessionStart` entry `doctor` has its `info` line and a session in the window is told nothing; `skydeck install` asks `Replace it?`, a no keeps the entry and the install succeeds, a yes leaves one entry per event; then a session in the window is told the sentence at a first start, after a resume, after `/clear` and after a compaction, nothing new shows in its normal view, and the session and its shell have `SKYDECK_WINDOW=1`; a session in a plain terminal is told nothing; with the setting off a new session is told nothing and has `quiet`, a running one keeps `1`; `hook.log` gains no line (manual-checks.md, "What a session in the window is told"). | #236 | 7.4, 16.4; design.md 5.1, 14 |
 | W60 | **Real login shell**, a throwaway session (issue #235): a server started from a terminal without a variable; a terminal that has it gets `doctor`'s `this terminal has 1 variable …` line and `skydeck window`'s line once, a second run silent; a variable added to the startup file is named inside the window by `doctor`'s `a fresh shell has …` line within 10 s, from a session and from its shell, whose terminal keeps its foreground; a startup file that waits gives the names or the "did not finish" line, never a hang, and leaves no process; `server.log` holds no value; after the startup file is restored and the server restarted, no line (manual-checks.md, "The variables the window's server lacks"). | #235 | 5.1, 5.2, 15.5, 16.3 |
 | W61 | The owner's own login shell in a throwaway session's shell (9.6): a link whose text differs printed on the terminal's first row; its first Ctrl+click shows the bar over it with `Open` before the ×, in the look of the page's other buttons, and the bar no higher than before; a click on Open opens the link once where links open (W12), the bar goes and the keyboard stays in the shell; the next Ctrl+click shows the bar again; with two links, Open opens the one the bar names; the × opens nothing (manual-checks.md, "A link's bar and its Open"). | the link's Open | 9.6, 12.6 |
-| W62 | The app and the shortcut (5.3, 5.6): Windows takes the shortcut file skydeck writes, and a click opens the window and leaves no terminal; a pinned shortcut brings an open window back after `--stop`, with no second one; the same with WSL off; an app removed at `edge://apps` leaves no folder behind, and the plain window opens at once; what Edge offers after a no; whether an update of skydeck makes Edge ask about the icon; whether Edge started from the shortcut runs elevated (issue #175). | — | 5.3, 5.6, 12.12, 12.13 |
+| W62 | The app and the shortcut (5.3, 5.6): Windows takes the shortcut file skydeck writes, and a click opens the window and leaves no terminal, and with a window open says so for 3 seconds; a pinned shortcut brings an open window back after `--stop`, with no second one; the same with WSL off; an app removed at `edge://apps` leaves no folder behind, and the plain window opens at once; what Edge offers after a no; whether an update of skydeck makes Edge ask about the icon; whether Edge started from the shortcut runs elevated (issue #175). | — | 5.3, 5.6, 12.12, 12.13 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's

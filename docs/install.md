@@ -1027,7 +1027,8 @@ on the Windows side.
 
 A click does what `skydeck window` does in a terminal, also when WSL is off or the server does not
 run: a small terminal window shows for some seconds, then it closes and the window is there. With a
-window open already, nothing new opens. When something goes wrong the terminal stays, says what and
+window open already, nothing new opens: the terminal says `skydeck is already open. Look for it on
+the taskbar. This window closes by itself.` for 3 seconds. When something goes wrong the terminal stays, says what and
 what to do, and closes when you press Enter.
 
 - **The pin and the window are two buttons on the taskbar.** That is on purpose: a click on the pin

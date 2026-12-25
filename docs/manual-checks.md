@@ -4201,7 +4201,9 @@ In a WSL terminal of your own, unless a step says otherwise.
 1. **Windows takes the file.** `skydeck window --shortcut`. Expect: the two paths, and what a click
    runs. Then Start, type `skydeck`. Expect: skydeck with its own icon. Click it with no window
    open. Expect: a terminal with `skydeck is starting. …`, then the window, and the terminal gone.
-   With a window open: the terminal comes and goes, and no second window opens.
+   Click it again with the window open. Expect: the terminal says `skydeck is already open. Look for
+   it on the taskbar. This window closes by itself.`, closes after about 3 seconds, and no second
+   window opens.
 2. **The pin.** In Start, right-click skydeck, Pin to taskbar. Leave the window open and visible,
    run `skydeck window --stop`, and look at the bar in the window. (When the server started after
    step 1's command it names the Start menu.) Click the pin. Expect: the server starts and the open

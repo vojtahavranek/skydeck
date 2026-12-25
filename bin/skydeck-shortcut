@@ -6,7 +6,9 @@
 # which starts WSL when it is off. It runs `skydeck window` of its own folder with the environment
 # a terminal of the user's gives it: inside the account's login shell, started as an interactive
 # login shell, so that its startup files are read. Then:
-#   - skydeck window did its work: exit 0, and the terminal window closes;
+#   - skydeck window opened a window: exit 0, and the terminal window closes;
+#   - it said that a window is already open: a line that says where to look stays for 3 seconds, or
+#     the click would seem to have done nothing; then exit 0;
 #   - anything else: what went wrong and what to do stays on the screen until Enter, then exit 0
 #     (another code would keep some terminals open with a line of their own).
 #
@@ -26,9 +28,16 @@
 if [ "${1-}" = inside ]; then
   exec 2>&1
   unset SKYDECK_SHORTCUT
-  # Two codes a shell that stops by itself does not use, so that the part outside can tell.
-  if "${0%/*}/skydeck" window; then exit 70; fi
-  exit 71
+  # Its standard output is its one result line, read here and then shown. This waits until nobody
+  # holds that output any more: the server and Edge, which go on running, must not (they get none).
+  said=$("${0%/*}/skydeck" window)
+  code=$?
+  [ -z "$said" ] || printf '%s\n' "$said"
+  # Codes a shell that stops by itself does not use, so that the part outside can tell.
+  [ "$code" = 0 ] || exit 71
+  # The words of ALREADY_OPEN in src/cli/commands/window.ts.
+  [ "$said" != 'skydeck window: a window is already open' ] || exit 72
+  exit 70
 fi
 
 # Shows the line $1 and keeps the terminal window until Enter. What was typed while skydeck started
@@ -73,6 +82,11 @@ setsid -w "$login" -l -i -c 'exec /bin/sh "$SKYDECK_SHORTCUT" inside' </dev/null
 code=$?
 case $code in
   70) exit 0 ;;
+  72)
+    printf '\n%s\n' 'skydeck is already open. Look for it on the taskbar. This window closes by itself.'
+    sleep 3
+    exit 0
+    ;;
   71) stay 'skydeck did not open its window. The lines above say why.' ;;
   *) stay "Your login shell ($login) ended (exit $code) before it could start skydeck: a startup file stops, or hands over to another shell. $by_hand" ;;
 esac
