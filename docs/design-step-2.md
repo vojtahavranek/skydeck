@@ -239,6 +239,7 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
+| `web/panels.js`, `web/panels-text.js`, `web/panel-width.js` | The panels in the page (12.1, 12.6, 15.6): the button and its list, the open panel and its frame, the check of what the frame posts; their words and rules, without a page; the panel's width. | — |
 | `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
@@ -3610,6 +3611,17 @@ says whether its panel is open; the panel has the button's name, and a line's do
 page asks for the last answers (`buttons`, 8.2.3) every 3 seconds, and only while the list's
 `statusButtons` is above 0; a list with none stops the asking and takes the buttons away.
 
+**Panels** (7.12, `web/panels.js`): a button before the status buttons, shown only while there is a
+panel (`list.panels`). A click opens a list in the look of a status button's panel: a click
+elsewhere, one into a panel's frame (the page sees only its `blur`) or Esc closes it. It has a row per
+panel, by name: the title, the name and its state (`new · off`, `off`, `off: it changed`, `on`,
+`open`). A row that is on opens or closes the panel at a click and has `Turn off`. A row that is not
+on says, with no further click, what it means to turn it on: `Runs` (its program as a command line,
+words quoted where they need it, control characters written out), `In` (its folder), `From`
+(`owner/repo at 1a2b3c4`, or `this folder; skydeck did not fetch it`) and `It runs with your
+rights.`; then `Turn on and open`. A problem of the folder stands in place of the button. The page
+asks for the panels (`act panels`) each time it shows the list.
+
 **Update available** (follow-up F38, 16.5): right before `Switch…` and the gear, on every page, shown exactly while the server's last look says that a newer skydeck is known
 (`update`, 8.2.3: `check.state` is `available`, also after a check whose fetch failed) and hidden
 otherwise. A click, through the gate of a window chord (12.9), opens a dialog of stage D's kind
@@ -4846,6 +4858,29 @@ nothing; `ls` is unchanged.
   side, and the line goes while it is shown. With sessions, nothing shown on the right still shows
   nothing (12.9).
 
+- **An open panel** (7.12, 15.6; `web/panels.js`) stands to the right of the whole right side, as a
+  third column of the window with a bar of 6 px before it, whatever the right side shows. The
+  terminal, its shell, the header and the cards get narrower by themselves. Without an open panel
+  there is no column and nothing changes. It has a head (the title, `Reload`, `×`), a line for one
+  note at a time, and the frame. Opening it moves no keyboard.
+  *The width* is 40 % of the window less the list until the bar is dragged, then kept in the page's
+  localStorage (`skydeck-panel-width`) as the list's width is (12.1), with a double click back to the
+  first; it leaves the right side 320 px and is at least 240 px, so in a narrow window the right side
+  gives way below 320. While something is dragged the frame takes no pointer, so that the drag
+  crosses it.
+  *Notes.* What was left out (7.12, 15.6), an error of the panel's own scripts, or how the program
+  ended, with its last lines and `Start again`: that one stays until the panel is opened anew.
+  `Start again` and `Reload` are one thing: the files are read again, a new frame, a new run of the
+  program. When the panel is not on any more (its program was changed), the list under `Panels` opens
+  at it instead.
+  *A link* the panel offers (`skydeck.open`) shows in a line of its own above the note: the address
+  as text, cut in its middle but never in its host, whole in the tooltip, with `Open` and `×`. A
+  newer address takes its place, at most once a second. `Open` opens the shown address as any link
+  (9.6) and does nothing in the first 500 ms after the address changed, so that a swap under the
+  pointer opens nothing.
+  *A lost connection* ends the program at the server. The panel stays with `not connected`, and is
+  opened anew at the next connection.
+
 ### 12.7 The restore banner
 
 At the top of the list while design 7.8's default set is not empty and the user has not dismissed
@@ -5788,13 +5823,14 @@ button show it, and whether it is sharp there, is check W3. Low priority: stage 
 
 - The bar takes the area Edge gives (`env(titlebar-area-x | width | height)`), beside the window's
   buttons.
-- The bar moves the window (`app-region: drag`) by all of it but its buttons and the status
-  buttons' panel. Chromium's drag regions win over what is drawn on top of them, so every layer over
+- The bar moves the window (`app-region: drag`) by all of it but its buttons, the status
+  buttons' panel and the list of the panels. Chromium's drag regions win over what is drawn on top of them, so every layer over
   the page that takes a click (dialogs, the switcher, the key help, the tour, the toast, and their
   scrims) is `no-drag`: while a scrim covers the window, the bar does not move it.
 - Every control stays inside the area, in a window of 560 px or more with up to 230 px taken by
   Edge's buttons and with the most status buttons the configuration allows, and at least 40 px stay
-  empty to drag by. What gives way, in this order: the counts and the notices, to an ellipsis; the
+  empty to drag by. With `Panels` there (12.1) each status button's least width is smaller, which
+  makes its room. What gives way, in this order: the counts and the notices, to an ellipsis; the
   keys in `Switch…`; the name; the labels, each control down to a part that can be told. The gear
   stays whole. It is done by CSS alone, nothing is measured. In a window of 780 px or less the
   parts also stand closer.
@@ -6702,6 +6738,15 @@ packets, and sees the same counters count with either policy taken away
 it needs before the panel's scripts run, listens first, and posts messages without a prototype. The
 first `load` of an opening brings a random word that stays inside the script; the page believes what
 the frame says about the keyboard only with that word. A second `load` is not read.
+
+**What the page does with a panel's words.** It listens to the frame only, and checks each message
+before anything goes on, since one the server refuses would close the window's connection (8.2.3).
+`skydeck.send` passes a value on as JSON of at most 16 KiB, at most 50 in a second; the rest is left
+out and said. `skydeck.open` never opens anything: it offers an `https` address without a user name,
+at most 2,048 characters, in skydeck's own line outside the frame, and only the user's click on `Open`
+there opens it (12.6). No word of the frame about what the user did is believed for that, since the
+panel shares the frame. A frame that says `boot` a second time, because the panel says so or loaded
+its document again, is given nothing.
 
 The fence protects skydeck's page and its sessions, and a page that shows foreign text. It does not
 protect from a hostile author.

@@ -98,6 +98,7 @@ async function world(
   chromium: Browser,
   mode: Mode,
   views: ButtonView[] = [],
+  panels = 0,
 ): Promise<World> {
   const page = await newPage(t, chromium);
   await page.addInitScript(displayMode, mode);
@@ -112,6 +113,7 @@ async function world(
       [{ id: TERM_A, slot: 1, sessionId: S1 }],
     ),
     statusButtons: views.length,
+    panels,
   });
   let done = 0;
   const pump = setInterval(() => {
@@ -250,6 +252,7 @@ const part = (bar: Bar, name: string): Part => {
 };
 const CONTROLS = [
   'status-button',
+  'panels-button',
   'notify-on',
   'update-button',
   'switch-button',
@@ -295,11 +298,12 @@ test('one title bar', async (t) => {
     });
   }
 
-  await t.test(
-    'every control stays inside the room Edge gives, can be clicked and keeps a part of itself; 40 px stay empty',
-    async (t) => {
+  for (const panels of [0, 1]) {
+    const what = panels === 0 ? 'without' : 'with';
+    const title = `every control stays inside the room Edge gives, can be clicked and keeps a part of itself; 40 px stay empty: ${what} panels`;
+    await t.test(title, async (t) => {
       assert.equal(MOST.length, MAX_BUTTONS, 'the most status buttons the configuration allows');
-      const w = await world(t, chromium, 'window-controls-overlay', MOST);
+      const w = await world(t, chromium, 'window-controls-overlay', MOST, panels);
       for (const [taken, left] of [
         [138, 0],
         [230, 0],
@@ -319,7 +323,7 @@ test('one title bar', async (t) => {
             assert.notEqual(bar.keys, 'a part', said);
             assert.ok(bar.spacer >= 40, said);
             const controls = bar.parts.filter(isControl);
-            assert.equal(controls.length, MOST.length + (all ? 4 : 2), said);
+            assert.equal(controls.length, MOST.length + (all ? 4 : 2) + panels, said);
             let from: number = left;
             for (const one of bar.parts) {
               assert.ok(one.left >= from - 0.01, `${one.name} lies on another part, ${said}`);
@@ -335,8 +339,8 @@ test('one title bar', async (t) => {
           }
         }
       }
-    },
-  );
+    });
+  }
 
   await t.test(
     'what gives way, in order: the counts and the notices, then the keys in Switch, then the labels',

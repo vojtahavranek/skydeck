@@ -71,6 +71,9 @@
 // this page shows it; the session terminals' exits and re-attach queue stay their own. The split
 // of the terminal area between the two, its bar and the remembered height are web/shell-panel.js's.
 //
+// The panels (S2 7.12, 12.6) are web/panels.js's: this file gives them the list's count, the
+// server's `panel` messages, the connection's state and the colours.
+//
 // Order at load (S2 8.2.2): the launch token leaves the address first, before anything can open a
 // connection; then the stored key is read; then the connection opens.
 
@@ -97,6 +100,8 @@ import { holdsNoSession } from './list-text.js';
 import { createListWidth } from './list-width.js';
 import { newFormDefaults } from './new-form-text.js';
 import { createNotifications } from './notify.js';
+import { createPanels } from './panels.js';
+import { createPanelWidth } from './panel-width.js';
 import { blockInfo, movedMru, movedWith, paneFor, sessionRow } from './pane.js';
 import { createRestartDialog } from './restart-dialog.js';
 import { ACTION_LOST, noRestartText, offersRestart } from './restart-text.js';
@@ -477,6 +482,26 @@ const statusButtons = createStatusButtons(dom.switchButton, {
   act: (action) => act(action),
   tell: (text) => toast.show(text, null),
 });
+// The panels (S2 7.12, 12.6): the title bar's `Panels`, its list, and the one open panel.
+const panels = createPanels(
+  {
+    button: byId('panels-button'),
+    main: /** @type {HTMLElement} */ (document.querySelector('.main')),
+    bar: byId('panel-bar'),
+    panel: byId('panel'),
+  },
+  {
+    act: (action) => act(action),
+    send: (message) => send(message),
+    openLink: (url) => viewDeps.openLink(url),
+    dark: () => getComputedStyle(document.documentElement).colorScheme === 'dark',
+  },
+);
+createPanelWidth(byId('panel-bar'), {
+  panel: byId('panel'),
+  list: dom.listZone,
+  blocked: () => modal(),
+});
 const editor = createEditor(dom.editor, {
   act: (action) => act(action),
   toast: (text, undo) => toast.show(text, undo),
@@ -534,6 +559,7 @@ const restarter = createRestartDialog(dom.restartDialog, {
 const pageTheme = createTheme({
   changed: () => {
     send({ t: 'theme', theme: theme() });
+    panels.theme();
   },
 });
 // F36: the settings screen (web/settings.js).
@@ -2435,6 +2461,7 @@ function welcomed(welcome, change, lostSince) {
   state.welcomed = true;
   sendView();
   sendFocus(true); // the selection the page had, reported again: its own (S2 12.4)
+  panels.connected();
 }
 
 /** @param {ServerMessage} message */
@@ -2444,6 +2471,7 @@ function received(message) {
       const before = state.list;
       state.list = message;
       statusButtons.configured(message.statusButtons ?? 0);
+      panels.count(message.panels ?? 0);
       // F40 (S2 12.9): the selection follows the terminal that showed it to its new session (after
       // `/clear`), so that the same terminal stays shown under the new session's header.
       const followed = state.caption === null ? movedWith(before, message, state.selected) : null;
@@ -2571,6 +2599,9 @@ function received(message) {
     case 'env-hint':
       // Issue #234: the bar of a changed startup file, or null.
       showEnvHint(message.hint);
+      return;
+    case 'panel':
+      panels.message(message);
       return;
     case 'notify':
       // S2 13, B15: none for the session that is selected while this page has focus.
@@ -4065,6 +4096,7 @@ async function start() {
       lost: (since) => {
         dropPending();
         state.bringing = null; // the resume's terminal is no longer the page's own news (Z1)
+        panels.lost();
         // F38: told that an update runs, the bar names its log first; the lock is lifted.
         const applying = state.updateApplying;
         liftUpdateLock();

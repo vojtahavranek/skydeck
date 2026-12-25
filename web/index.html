@@ -24,7 +24,9 @@
      tour of the window (`#tour`, web/tour.js) over everything, with its style sheet; issue #192's
      classic script that applies the stored width of the list before the first paint
      (web/list-width-early.js), and the handle on the border between the list and the right side
-     (`#list-handle`, web/list-width.js). -->
+     (`#list-handle`, web/list-width.js); the panels: the button `Panels` with its list, and the one
+     open panel beside the right side, with the bar between the two (`#panels-button`, `#panel`,
+     `#panel-bar`, web/panels.js). -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -51,6 +53,7 @@
     <link rel="stylesheet" href="/assets/__VERSION__/web/update.css" />
     <link rel="stylesheet" href="/assets/__VERSION__/web/tour.css" />
     <link rel="stylesheet" href="/assets/__VERSION__/web/buttons.css" />
+    <link rel="stylesheet" href="/assets/__VERSION__/web/panels.css" />
     <script type="module" src="/assets/__VERSION__/web/app.js"></script>
   </head>
   <body>
@@ -64,6 +67,9 @@
         <button class="notify-on" id="notify-on" type="button" hidden>Turn on notifications</button>
         <button class="update-button" id="update-button" type="button" hidden>
           Update available
+        </button>
+        <button class="switch-button panels-button" id="panels-button" type="button" hidden>
+          Panels
         </button>
         <button class="switch-button" id="switch-button" type="button">
           ⌕ Switch… <kbd>Ctrl+Shift+P</kbd>
@@ -111,6 +117,8 @@
           <div class="shell-bar" id="shell-bar" aria-hidden="true" hidden></div>
           <div class="shell" id="shell" hidden></div>
         </section>
+        <div class="panel-bar" id="panel-bar" aria-hidden="true" hidden></div>
+        <section class="zone panel" id="panel" hidden></section>
         <div class="list-handle" id="list-handle" aria-hidden="true"></div>
       </main>
       <footer class="keybar">
