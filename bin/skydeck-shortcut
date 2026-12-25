@@ -11,7 +11,10 @@
 #     (another code would keep some terminals open with a line of their own).
 #
 # The login shell gets a session of its own (setsid) and /dev/null as its input, so that nothing
-# it or skydeck starts holds or stops this terminal and closing the window early ends nothing. Its
+# it or skydeck starts stops this terminal and closing the window early ends nothing. A question in
+# a startup file finds no input there and no /dev/tty, so it gets no answer and the file goes on.
+# But zsh's `read -q`, `read -k` and line editor read the terminal it writes to: such a question
+# is on the screen, waits for its key, and the start goes on with the answer. The shell's
 # command is a constant: this script's path travels in SKYDECK_SHORTCUT and is quoted into no
 # shell. Its standard error is dropped, because an interactive bash without a terminal prints two
 # lines there that would stand above a failure as if they were its reason; the part that runs

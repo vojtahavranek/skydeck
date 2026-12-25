@@ -1035,8 +1035,10 @@ what to do, and closes when you press Enter.
 - **The environment.** The click starts your login shell (bash, zsh or fish) with its startup files,
   so the server it starts gets what a terminal of yours has. One limit: there is no terminal behind
   the startup files then, so what one of them sets only when it runs in a terminal (`[ -t 0 ]`,
-  `tty -s`) is missing, and none can ask you anything. If a session lacks something, start the
-  server from a terminal: `skydeck window --restart`.
+  `tty -s`) is missing, and a question in one gets no answer: the file goes on without it. Only
+  zsh can still ask, with `read -q` for one (`compinit`'s question about insecure directories does):
+  the question is in the small terminal window, and the start waits for your key there. If a session
+  lacks something, start the server from a terminal: `skydeck window --restart`.
 - **After you moved skydeck's folder**, or renamed the distribution, run `skydeck window --shortcut`
   again: it renews its own shortcut. Unpin the old pin and pin the shortcut anew.
 - **Several distributions or checkouts** share your one Start menu, so there is one shortcut: the

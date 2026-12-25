@@ -148,6 +148,15 @@ async function goesByItself(...clicks: Click[]): Promise<void> {
   for (const c of clicks) assert.equal(await c.ended, 0, screens);
 }
 
+/** Keeps the machine's own startup files (/etc) from changing what a test sees. */
+function quietHome(home: string): void {
+  // They may print a hint or the message of the day.
+  writeFileSync(join(home, '.hushlogin'), '');
+  // Ubuntu's /etc/zsh/zshrc runs compinit, which asks a question and waits for its answer where a
+  // folder of the system's fpath can be written by others, as on a CI runner.
+  writeFileSync(join(home, '.zshenv'), 'skip_global_compinit=1\n');
+}
+
 interface Checkout {
   s: Sandbox;
   script: string;
@@ -181,8 +190,7 @@ function checkout(t: TestContext, login: string, env: Record<string, string> = {
     ].join('\n'),
     { mode: 0o755 },
   );
-  // Without it the machine's own startup files may print a hint or the message of the day.
-  writeFileSync(join(s.home, '.hushlogin'), '');
+  quietHome(s.home);
   return {
     s,
     script,
@@ -291,6 +299,22 @@ test('with bash the screen of a failure is these lines and no others', async (t)
     ENTER,
     '',
   ]);
+});
+
+test("a question of zsh's startup file is on the screen, and its answer lets the start go on", async (t) => {
+  const login = realShell(t, 'zsh');
+  if (login === null) return;
+  const { s, script, env } = checkout(t, login);
+  startupFile(s, 'zsh', 'read -q "?Go on [y/n]? " && export FROM_RC=yes');
+
+  const c = click(t, script, env);
+  await c.shows('Go on [y/n]? ');
+  await delay(300);
+  assert.ok(c.open() && !c.screen().includes('got:'), c.screen());
+  c.types('y');
+
+  await goesByItself(c);
+  assert.ok(c.screen().includes('from the startup file: yes\n'), c.screen());
 });
 
 for (const [key, typed] of [
@@ -433,7 +457,7 @@ function realWindow(t: TestContext, login: string): RealWindow {
           .map((line) => JSON.parse(line) as { run: string; argv?: string[] })
           .filter((entry) => entry.argv !== undefined)
           .map((entry) => Number(entry.run));
-  writeFileSync(join(d.s.home, '.hushlogin'), '');
+  quietHome(d.s.home);
   return {
     d,
     edges,

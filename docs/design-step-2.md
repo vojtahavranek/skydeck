@@ -896,8 +896,12 @@ interactive login shell, and in it plain `skydeck window`:
 
 - So the server, when this starts it, gets the environment the startup files give, on top of what
   WSL gave the session, as from a terminal of the user's own (5.2). The limit: there is no terminal
-  behind the startup files (`setsid`, input `/dev/null`), so what one sets only under `[ -t 0 ]` or
-  `tty -s` is missing, and none can ask anything.
+  behind the startup files' input (`setsid`, input `/dev/null`), so what one sets only under
+  `[ -t 0 ]` or `tty -s` is missing, and a question in one (`read` in bash, zsh or fish, also from
+  `/dev/tty`, which cannot be opened) gets no answer: the file goes on at once. The exception is what
+  reads the terminal through its output: zsh's `read -q`, `read -k`, `select` and `vared`, so also
+  `compinit`'s question about insecure directories. Such a question is on the screen and waits for a
+  key, and the start goes on with the answer; that is right as it is.
 - Only a shell whose base name is exactly `bash`, `zsh` or `fish` is started (`doctor`'s rule,
   15.5). Its command is a constant; the script's own path travels in a variable, so no path is
   quoted into a shell.
@@ -7446,7 +7450,9 @@ but for `wsl.exe`: with the real `bash`, `zsh` and `fish` and the sandbox's home
 startup files. A shell that is not installed is skipped, and fails on CI, whose `unit` job installs
 `zsh` and `fish`. A success closes the terminal and a failure keeps it until Enter, each with its
 words; what a startup file sets reaches skydeck; and two clicks at once, down to a real server and
-the fake Edge, give one server and one window. The shortcut file itself is compared with bytes
+the fake Edge, give one server and one window. The sandbox's `.zshenv` keeps Ubuntu's
+`/etc/zsh/zshrc` from running `compinit`, whose question depends on the machine's folders. The
+shortcut file itself is compared with bytes
 written out by hand from the specification, never with the writer's own parts; that Windows takes it
 is W62. Everything on the Windows side is a folder of the sandbox (`SKYDECK_TEST_MNT_C`), so no test
 writes under `/mnt/c`.
@@ -8145,4 +8151,4 @@ tracks of 2026-11-13; their prototypes and evidence are kept with the research n
 | A shortcut file may have no item id list; with `PreferEnvironmentPath` the target is the path of its environment block. | documentation ([MS-SHLLINK] 2.1.1, 2.5.4); that the Start menu takes such a file: W62 |
 | Windows with the same AppUserModelID share a button on the taskbar. | documentation (Application User Model IDs); what a click on skydeck's pin does: W62 |
 | `wsl.exe -d <distribution> -u <user> --exec <program> <arguments>` takes the first two as one word without quotes, splits what follows `--exec` as any Windows program's arguments, and hands it to no shell. | WSL's source (`WslClient.cpp`, `helpers.cpp`) |
-| `setsid -w <shell> -l -i -c …` with input `/dev/null`: bash, zsh and fish read their startup files and run the command; an `exec` of another shell in one ends it with that shell's code; bash prints two lines about job control on standard error. | verified on a pseudo-terminal (bash 5.2, zsh 5.9, fish 3.7) |
+| `setsid -w <shell> -l -i -c …` with input `/dev/null`: bash, zsh and fish read their startup files and run the command; an `exec` of another shell in one ends it with that shell's code; `read` in one fails at once, from `/dev/tty` too, but zsh's `read -q`, `read -k`, `select` and `vared` read the terminal that is its output, and wait for a key; bash prints two lines about job control on standard error. | verified on a pseudo-terminal (bash 5.2, zsh 5.9, fish 3.7) |
