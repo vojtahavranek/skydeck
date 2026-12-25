@@ -553,12 +553,12 @@ when you leave the field, if you changed it; Esc closes Settings without saving 
 window** — `Keep WSL running` (`window.keepAlive`; it counts `after a restart`,
 `skydeck window --restart`), `Typed commands start sessions in` (`terminal`), `Copy on select` (`window.copyOnSelect`, "Keys" in "Using
 the window"), `One-line header` (`window.oneLineHeader`), `Shell startup file hint` (`window.envHint`, "When a shell startup file changed"
-below) and `Tell sessions about skydeck doctor` (`window.sessionHint`) — and **Updates** —
-`Check for updates` (`window.updateCheck`: `Off`, `Every 15
-minutes`, `Every hour`, `Every day`), with the last check and `Check now` under it ("The window says when there
-is one", in "Updating"). A value the file's rules refuse is refused beside it in their words
-(`"ticketUrl" must be null or an http or https address with {key} once, after its host`), and the
-file stays as it was.
+below), `Tell sessions about skydeck doctor` (`window.sessionHint`) and, no setting, the row
+`skydeck as an app` (under that heading below) — and **Updates** — `Check for updates`
+(`window.updateCheck`: `Off`, `Every 15 minutes`, `Every hour`, `Every day`), with the last check
+and `Check now` under it ("The window says when there is one", in "Updating"). A value the file's
+rules refuse is refused beside it in their words (`"ticketUrl" must be null or an http or https
+address with {key} once, after its host`), and the file stays as it was.
 
 Every other key is under **Advanced (16 more settings)**, closed until you open it: there each key
 shows its value, its default and whether the file sets it. The keys marked `change` below are
@@ -730,7 +730,8 @@ is.
   three Windows programs, and only these, through interop: `msedge.exe` (the window),
   `rundll32.exe` (the links the window opens: it hands them to your default browser; with
   `window.links` `"edge"` they open with `msedge.exe` instead) and `wsl.exe` (the keep-alive). It
-  writes nothing on the Windows side; Edge writes its profile folder (below).
+  writes nothing on the Windows side unless you ask for the shortcut ("Start it from Windows"
+  below); Edge writes its profile folder (below).
 
 - **tmux 3.2 or newer**, optional: only to watch a session that runs in a tmux pane.
 
@@ -917,10 +918,13 @@ Limits:
 | `--restart` | Stops the server and starts a new one; also a server of another checkout, or one that does not answer. Sessions keep running, and open windows reconnect by themselves: `skydeck's server restarted; your sessions kept running`. |
 | `--stop` | Stops the server and starts nothing: `stopped skydeck's window server; 2 terminals in the window keep running` (or `the window's server is not running`). Sessions keep running in their keepers; a watch of a session in tmux ends (`--restart` keeps it); open windows say that the server is not answering. |
 | `--new-secret` | Replaces skydeck's key, then opens a window as without options. Windows opened before cannot connect any more and say so: close them. For when skydeck says that its key may be known to another program (below). |
+| `--shortcut` | Writes (or renews) a shortcut to skydeck in the Windows Start menu, and starts nothing ("Start it from Windows" below). |
+| `--remove-shortcut` | Takes that shortcut away again. |
 
-`--stop` goes with no other option, and `--print-url` not with `--new-window`: either is a usage
-error (exit 2). Exit codes: 0, 1 (a failure; the line says what), 2 (usage). Standard output carries
-only the one result line; every other line goes to standard error, with the `skydeck: ` prefix.
+`--stop`, `--shortcut` and `--remove-shortcut` go with no other option, and `--print-url` not with
+`--new-window`: each is a usage error (exit 2). Exit codes: 0, 1 (a failure; the line says what), 2
+(usage). Standard output carries only the one result line (`--shortcut` and `--remove-shortcut`
+print what they did); every other line goes to standard error, with the `skydeck: ` prefix.
 
 Closing the window (its ×, Alt+F4) ends nothing: the server and every session keep running, and
 `skydeck window` opens a new window onto them. The server runs until `skydeck window --stop` or
@@ -930,7 +934,10 @@ Closing the window (its ×, Alt+F4) ends nothing: the server and every session k
 skydeck's server is not answering (since 14:02:11). Sessions in the window keep running unless WSL has stopped. To get back, open a WSL terminal and run: skydeck window
 ```
 
-and connects again by itself once a server runs.
+and connects again by itself once a server runs. With the shortcut in your Start menu ("Start it
+from Windows" below) it says `To get back, click skydeck in the Windows Start menu, or open a WSL
+terminal and run: skydeck window`; one made while the server ran is named after the server's next
+start.
 
 ### The profile folder
 
@@ -951,51 +958,32 @@ that cannot be read out. `skydeck doctor` prints the folder:
 ok       the window's Edge profile folder: C:\Users\you\AppData\Local\skydeck\edge-profile (derived)
 ```
 
-### One title bar: skydeck as an Edge app
+### skydeck as an app
 
-Edge draws its own title bar above the window's, and gives the page that place only when skydeck
-is installed as an app. You do this once. `skydeck window` must have opened the window at least once
-before, so that the profile folder exists and holds the window's key.
+Optional: the window works the same without it. Edge draws its own title bar above the window's, and
+gives the page that place only when skydeck is installed as an app. Then there is one bar at the top
+instead of two: skydeck's, with the window's buttons at its right end.
 
-1. **Find the profile folder.** Run `skydeck doctor`: its line `the window's Edge profile folder: …`
-   ends with it (without the `(derived)`), a path like
-   `C:\Users\you\AppData\Local\skydeck\edge-profile`. It is `<profile folder>` below.
-2. **Close every skydeck window** (its ×; your sessions keep running, and so does the server, which
-   the next steps need). An Edge that still runs on this folder would take over the next step.
-3. **Open skydeck in a tab of that profile.** Press Win+R, enter this with your folder in the
-   quotes (and your port, if you set `window.port`), and press Enter:
+1. In the window, open Settings (the gear). The last row of the group **The window** is `skydeck as
+   an app`: click `Install`.
+2. Edge asks; confirm. The open window becomes the app at once, with everything in it going on, and
+   the row goes. (Edge may offer to pin the app to the taskbar or the Start menu. A pin of Edge's
+   opens the app only while skydeck's server runs; the shortcut below also starts it.)
 
-   ```
-   msedge --user-data-dir="<profile folder>" --new-window http://127.0.0.1:47613/
-   ```
+From then on `skydeck window` finds the app by itself and opens it. Nothing is configured, and
+nobody else's window changes.
 
-   If Edge asks about an instance with elevated privileges, answer Yes (below). The tab shows your
-   sessions. If it says `this window has no key`, the folder is not the window's: go back to step 1.
-4. **Look at the folder of installed apps before you install.** In the Windows Explorer's address
-   bar, open `<profile folder>\Default\Web Applications\Manifest Resources`. Note the folders in
-   it. It may be empty or not exist yet.
-5. **Install.** In the tab, open Edge's `⋯` menu, then Apps, then Install this site as an app (in
-   the Edge tried here, Apps is under More tools), and confirm. Edge may open the app at once, in a
-   window of its own.
-6. **Take the app's id.** The folder that is new in step 4's place is named by it: 32 letters from a
-   to p.
-7. **Name it in the configuration.** Open `~/.config/skydeck/config.json` in WSL ("Configuration"
-   above; create it when there is none) and add `appId` to its `window`, beside the keys that are
-   there:
+**The row has no `Install`?** It then says what holds:
 
-   ```json
-   {
-     "window": {
-       "appId": "abcdefghijklmnopabcdefghijklmnop"
-     }
-   }
-   ```
-
-8. **Close every skydeck window and tab again**, step 3's tab and the app Edge opened too. Each of
-   them is a window to skydeck: while one is open, `skydeck window` only says
-   `a window is already open` and does not open the app.
-9. Run `skydeck window`. It opens the app, with one bar at the top: skydeck's, with the window's
-   buttons at its right end.
+- `Installed`: skydeck is installed in this profile, and this window is a plain one. Close it and
+  run `skydeck window`.
+- `Not from this tab`: the page is in a browser tab. Install it from the window that `skydeck
+  window` opens: an app installed from a tab lands in your own Edge profile, where the page has no
+  key and `skydeck window` never looks.
+- `Not offered now`: Edge offers it once per page load, and not again right after a no. Press F5 and
+  look again. If it stays so, use Edge's own menu in the window: `…`, then More tools, Apps, Install
+  this site as an app. If that is missing or grey too, your company's policy may forbid installing
+  apps: the plain window stays, and nothing else is lost.
 
 **Two bars still show?** Edge lets you turn the app's own title bar off and on, with a small arrow
 in that bar, left of the window's buttons. Click it once to hide the bar; Edge should remember it.
@@ -1006,12 +994,61 @@ The empty part of the bar, the name, the counts and the notices move the window;
 not. In a narrow window the counts and notices are cut short first, then the keys in `Switch…`, then
 the labels; every button stays, and a button cut short says itself whole in its tooltip.
 
-The app must be in the window's profile, not your own: in your profile the page has no key, and
-your extensions would run on it. When Edge says an existing instance runs with elevated
-privileges, answer Yes: the window's Edge restarts, and the sessions keep running. To go back, or
-when you removed the app from Edge, set `window.appId` to `null`. What Edge does with the id of a
-removed app was not tried; when no window comes, `skydeck window` says so after 30 seconds and names
-`window.appId`.
+**To take it away again**, press Win+R and enter
+`msedge --user-data-dir="<profile folder>" --new-window about:blank` with the folder `skydeck
+doctor` prints (without the `(derived)`), then open `edge://apps` in that Edge and remove skydeck
+there. When Edge says an existing instance runs with elevated privileges, answer Yes: the window's
+Edge restarts, and the sessions keep running. `skydeck window` then opens the plain window at once.
+To keep the app and open the plain window all the same, set `window.appId` to `"off"`.
+
+If you followed the older steps here and set `window.appId` to an id, it goes on working; you can
+take the key out, since the app is found without it.
+
+### Start it from Windows: a shortcut
+
+Optional too. In a WSL terminal of your own:
+
+```sh
+skydeck window --shortcut
+```
+
+It writes a shortcut named `skydeck` into your Start menu, starts nothing now, and says what it did:
+
+```
+wrote C:\Users\you\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\skydeck.lnk
+wrote C:\Users\you\AppData\Local\skydeck\skydeck-shortcut.ico
+A click on the shortcut runs: %windir%\System32\wsl.exe -d Ubuntu -u you --exec /bin/sh "/home/you/skydeck/bin/skydeck-shortcut"
+It starts WSL and the window's server when they do not run, and opens the window.
+To keep it on the taskbar: open Start, type skydeck, right-click it, Pin to taskbar. To take it away: skydeck window --remove-shortcut
+```
+
+These two files (and the folder of the second, when it is not there yet) are all skydeck ever writes
+on the Windows side.
+
+A click does what `skydeck window` does in a terminal, also when WSL is off or the server does not
+run: a small terminal window shows for some seconds, then it closes and the window is there. With a
+window open already, nothing new opens. When something goes wrong the terminal stays, says what and
+what to do, and closes when you press Enter.
+
+- **The pin and the window are two buttons on the taskbar.** That is on purpose: a click on the pin
+  always runs `skydeck window`, so it also brings back a window whose server was gone.
+- **The environment.** The click starts your login shell (bash, zsh or fish) with its startup files,
+  so the server it starts gets what a terminal of yours has. One limit: there is no terminal behind
+  the startup files then, so what one of them sets only when it runs in a terminal (`[ -t 0 ]`,
+  `tty -s`) is missing, and none can ask you anything. If a session lacks something, start the
+  server from a terminal: `skydeck window --restart`.
+- **After you moved skydeck's folder**, or renamed the distribution, run `skydeck window --shortcut`
+  again: it renews its own shortcut. Unpin the old pin and pin the shortcut anew.
+- **Several distributions or checkouts** share your one Start menu, so there is one shortcut: the
+  last `--shortcut` wins, and says what the shortcut started before. A file named `skydeck.lnk` that
+  skydeck did not write is never replaced: the command names it and stops.
+- **When Windows programs cannot be started from your WSL** (interop is off), the shortcut is
+  written all the same, but a click can only start the server, and the terminal says that Edge could
+  not be started. Open the window with `skydeck window --print-url` then.
+
+`skydeck window --remove-shortcut` takes both files away again, and so does `skydeck uninstall`. A
+pin on the taskbar is Windows' own copy: unpin it yourself. The bar of a window whose server is gone
+names the shortcut when it was there as the server started.
 
 ### The `window` keys
 
@@ -1022,7 +1059,7 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.port` | `47613` | shown | after the window restarts | The server's port on `127.0.0.1`: a whole number from 1 to 65535. Keep it unchanged once windows were opened: a window keeps its key per port, so after a change the old windows cannot connect (close them) and `skydeck window` opens a new one. |
 | `window.edge` | `"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"` | shown | after the window restarts | The Edge program: an absolute path in WSL. With `window.links` `"edge"` the links the window opens open with it too, in your own Edge profile. |
 | `window.profileDir` | `null` | shown | `skydeck window`, at its next run | The window's Edge profile folder: an absolute Windows path (`C:\…`, every backslash doubled in JSON). `null`: found as above. |
-| `window.appId` | `null` | shown | `skydeck window`, at its next run | The id of skydeck installed as an Edge app in the window's profile ("One title bar" above): 32 letters from a to p. `skydeck window` then opens that app, which draws one title bar. `null`: the plain window. |
+| `window.appId` | `null` | shown | `skydeck window`, at its next run | Which installed app `skydeck window` opens ("skydeck as an app" above). `null`: skydeck's own when you installed it, found by itself, else the plain window. `"off"`: always the plain window. An Edge app id (32 letters from a to p): that app; when it is not in the window's profile, the plain window opens and a line says so. Anything else: `<file>: "window.appId" must be an Edge app id (32 letters a to p), "off" or null`. |
 | `window.keepAlive` | `"wsl"` | change, first | after the window restarts | `"wsl"`: the server keeps WSL running while the window has anything running (below). `"off"`: it does not; for use with `instanceIdleTimeout=-1`: without it, WSL stops 15 seconds after its last Windows terminal closes, ending every session in the window. |
 | `window.links` | `"default"` | change, first | at once | Where the links the window opens go — a Ctrl+click on an address in a terminal, a pull request in the list or the header, the ticket chip. `"default"`: your Windows default browser, where you are logged in (skydeck runs `rundll32.exe url.dll,FileProtocolHandler <address>`). `"edge"`: your own Edge profile (`window.edge`). Anything else: `<file>: "window.links" must be "default" or "edge"`. When `rundll32.exe` cannot be started from WSL at all (the file is missing, interop is off), the key bar says `the link could not be opened: the default browser could not be started (window.links "edge" opens links in Edge)`; when Windows stops it afterwards (privilege management), nothing opens and nothing is said: then set `"edge"`. With `"default"` each link is one start of `rundll32.exe url.dll,FileProtocolHandler`, which a managed PC's security monitoring may record; with `"edge"` skydeck starts Edge itself and does not use that program. |
 | `window.updateCheck` | `"hourly"` | change, first | at once | How often the window's server looks for a newer skydeck by itself, with a `git fetch` of skydeck's own checkout; the title bar says `Update available` while one is known ("Updating" below), and nothing is applied without a click. `"hourly"`: when it starts, then an hour after its last check; `"15min"`: every 15 minutes; `"daily"`: once a day (each also an hour after a check that failed, 15 minutes with `"15min"`). `"off"`: it does not look by itself; Check now in Settings still does. A file that says `"daily"` or `"off"` keeps it. Anything else: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
@@ -2360,9 +2397,8 @@ colour shows around it). Its `favicon.ico` holds the picture drawn for every siz
 taskbar button and its title bar show at a scaling of 100 % to 250 % in steps of 25 % (16 to 64
 pixels), the lines bolder at the two smallest; manual check W3 says whether Edge shows it there and
 whether it is sharp.
-The page also has a manifest, for the icon: Edge's menu may offer to install the page as an app.
-Do not: the window is opened by `skydeck window`, and the page is built not to be installable (its
-manifest names no start address).
+The page also has a manifest, for the icon and so that Edge can install skydeck as an app ("skydeck
+as an app" above).
 
 #### Colours
 
@@ -2612,6 +2648,8 @@ an installation that uses only the commands is judged as before.
 | the C: drive | It is not mounted at `/mnt/c`. |
 | Edge | `window.edge` does not exist or is not a file. |
 | profile folder | It cannot be found and `window.profileDir` is not set. |
+| app | Never a problem: whether skydeck is installed as an app in the window's profile, and whether `skydeck window` opens it or the plain window. |
+| shortcut | The shortcut in the Start menu starts a skydeck of this distribution whose folder is gone: `skydeck window --shortcut` renews it. Else `ok` with its path, or `info`: there is none, its icon is missing, it starts another skydeck, or skydeck did not write it. |
 | runtime directory | The directory of the server's and the keepers' sockets is not yours or not mode 700, or a socket path in it would be 108 bytes or longer. `info` when `XDG_RUNTIME_DIR` is passed over because you do not linger (`loginctl enable-linger <you>` makes it usable). |
 | vendored files | A file of `vendor/MANIFEST.json` is missing or changed: a broken checkout (`git status`). |
 | keepers | Never a problem: how many terminals run, and one line each. A shell opened under a session's terminal is held the same way and counted with them; its line says `a session's shell` after its keeper version. |
@@ -3178,7 +3216,12 @@ does and says `stopped skydeck's window server; <n> terminals in the window keep
 sessions in the window and their keepers are never stopped), and when the window's Edge profile
 folder exists it names it: `the window's Edge profile is in
 C:\Users\you\AppData\Local\skydeck\edge-profile; Edge wrote it and skydeck leaves it (delete it
-yourself)`. Then it undoes the install, in this order:
+yourself)`. While skydeck is installed there as an app the line goes on `; remove skydeck at
+edge://apps first` ("skydeck as an app" above): do that before you delete the folder, or Windows
+keeps the app's entry. The shortcut in the Start menu goes with its icon when it starts this skydeck
+(`removed …\skydeck.lnk`); one that starts another skydeck, or that skydeck did not write, is left
+and named (`left … alone: …`). A pin on the taskbar is yours to unpin. Then it undoes the install,
+in this order:
 
 1. **Settings.** When the settings file is still exactly what install wrote, and the backup install
    made still exists and holds no hook entry of skydeck's, the file is replaced by that backup
@@ -3289,7 +3332,10 @@ file.
 | `skydeck doctor` in the window says `a fresh login shell (<path>) did not finish within 10 s and was stopped, …` (or `printed no environment`) | A startup file of your login shell waits for something, stops halfway, or hands over to another shell (`exec zsh`) when it runs with no input. Run `skydeck doctor` in a terminal of your own to compare that terminal instead. |
 | `skydeck: the window's server is not started from inside a Claude Code session: …` | `skydeck window` was run as a `!` command of a Claude Code session, or from a shell that inherited `CLAUDECODE`. Run it in a WSL terminal of your own. |
 | `skydeck: Edge was not found at <path>; set window.edge in <config path>, or open the window in any browser with skydeck window --print-url` | Edge is not at the default place: set `window.edge`. The server keeps running. |
-| `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. With `window.appId` set the line also says `(window.appId is set; if that app is not in the profile any more, null opens the plain window)`: when skydeck is no longer installed as an app in the window's profile, set the key to `null` ("One title bar" above). |
+| `skydeck: Edge was started, but no window connected within 30 seconds; open the window in any browser with skydeck window --print-url` | Edge did not open the page in time (a slow cold start, a blocked start: write down what Windows showed, manual check W20). Run `skydeck window` again, or use `--print-url`. When the line says `(skydeck's installed app was started; …)`, skydeck found itself installed as an app: if you removed that app from Edge, set `window.appId` to `"off"` for the plain window. |
+| Settings says `skydeck as an app: Not offered now`, also after F5 | Edge does not offer the installation: use its menu, or a company's policy forbids it ("skydeck as an app"). The plain window works the same. |
+| After a click on the shortcut the terminal stays and says why | Read the line above `Press Enter to close this window.`: `skydeck did not open its window` has skydeck's own line above it, which this table explains; `Your login shell … ended … before it could start skydeck` means that a startup file stops or hands over to another shell (`exec zsh`) when it runs without a terminal: make your login shell the one you use (`chsh`), or guard that line with `[ -t 0 ]`. `skydeck window` in a WSL terminal always works. |
+| After a click on the shortcut the terminal closes at once and no window comes | The distribution or skydeck's folder the shortcut names is gone (moved, renamed, removed). Run `skydeck window --shortcut` in the skydeck you use now, and pin the shortcut anew; `skydeck doctor` says what the shortcut starts. |
 | `skydeck: port <n> on 127.0.0.1 is used by another program; set window.port in <config path>` | Another program inside WSL holds the port: stop it, or set `window.port`. |
 | `skydeck: the window's server runs from <checkout>; run skydeck window there, or skydeck window --restart here to replace it` | A server of another checkout runs. |
 | `skydeck: the window's server (pid <n>) does not answer; skydeck window --restart stops it` | The server hangs. `--restart` stops it (only that process, after checking it is the server); the sessions keep running. `<stateDir>/server.log` may say why. |
