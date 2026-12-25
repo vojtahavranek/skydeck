@@ -104,12 +104,14 @@ Design 2 still holds, with these amendments. Each is a change to design 2 made b
   follow-up F40 the bar of 12.6 copies the fields the user ticks from the session `/clear` started
   out of to the new one, each time it is answered, and the old session keeps all of them (design
   7.1).
-- **Principle 8 (local only)**: the server listens on the loopback interface only (15). Its one
-  network use is the check for a newer skydeck: `git fetch` of skydeck's own checkout when it
+- **Principle 8 (local only)**: the server listens on the loopback interface only (15). The one
+  network use of its own is the check for a newer skydeck: `git fetch` of skydeck's own checkout when it
   starts and then every hour, or every 15 minutes or every day, as the setting
   `window.updateCheck` says, which also turns it off; nothing is applied without a click (16.5; the
   owner's decisions of 2026-11-21, issue #163, and of 2026-11-24 for how often). The other network uses
-  are design.md's: `gh`, the ticket-status programs and `skydeck update`'s `git fetch`.
+  are design.md's: `gh`, the ticket-status programs and the programs of panels that are turned on
+  (7.12), which the server runs for the user; the `git clone` of `skydeck panel add` and `update`
+  (design 7.5); and `skydeck update`'s `git fetch`.
 - **Windows programs.** Step 2 is the first time skydeck starts Windows programs by itself, through
   WSL interop. It starts exactly three, and only these: `msedge.exe` (the window, 5.3, and the
   links the window opens when `window.links` is `"edge"`, 9.6), `rundll32.exe` (the links the
@@ -180,6 +182,7 @@ Design 3's words keep their meaning. New:
 | the server, `skydeck serve` | `skydeck window` only (5.2), detached in a session of its own | until `skydeck window --stop` or `--restart`, `uninstall`, a crash, or WSL stopping | `src/window/` |
 | a keeper, one per terminal | the server, detached in a session of its own | until its program has ended and the end was read (7.8) | `bin/skydeck-keeper` (python3) |
 | the program (`claude`) | its keeper, as the pty's child | until it exits | — |
+| a panel's program, one per page that has the panel open (7.12) | the server, with pipes | until the panel is closed, its page goes, the panel is no longer on, it ends, or the server stops | the user's |
 | the keep-alive: `wsl.exe` on Windows and the `sh` it runs in WSL | the server, through interop | while the server or any keeper lives (6.1) | `bin/skydeck-keepalive` (sh) |
 | the shortcut's script: a `sh` in a terminal of Windows, and in it the user's login shell with `skydeck window` | a click on the shortcut (5.6), through `wsl.exe` | until `skydeck window` is done, 3 seconds longer when a window was already open; after a failure until Enter | `bin/skydeck-shortcut` (sh) |
 | Edge (`msedge.exe`) | `skydeck window`, through interop | until the user closes the window; outlives WSL | — |
@@ -237,6 +240,8 @@ Added to design 11:
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
+| `src/window/panels.ts` | The panels while the server runs (7.12): the list, turning one on and off, the program of each open one and its lines to and from the page. | panels, platform, store, `src/text/`, `protocol.ts`'s types |
+| `src/window/panel-frame.ts` | The answer to `/panel-frame` (15.6): the boot script inline, and the two policies. | — |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/sessions/starting-row.ts` | The row of a new session whose program runs in the window and has not reported yet (7.5), the same for the window's list and for `ls`. Pure. | platform (types), text, `src/sessions/list.ts` |
 | `src/window/lead.ts` | 11.4: a session of the window that starts other sessions — the caller found from its process, who leads whom (`window_led_sessions`, 10.2), the limits and their words, the reservation of a start that has not settled. | platform (types), store, sessions, text, `src/claude/launch.ts` (`ledFlagsRefusal`), `hub.ts`'s types, `mapping.ts` (`holderPlace`), `launches.ts`'s types |
@@ -252,6 +257,8 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
+| `web/panels.js`, `web/panels-text.js`, `web/panel-width.js` | The panels in the page (12.1, 12.6, 15.6): the button and its list, the open panel and its frame, the check of what the frame posts; their words and rules, without a page; the panel's width. | — |
+| `web/panel-frame.js` | The boot script in a panel's frame (15.6): the fence's part inside the frame, the panel's page put in and started, `skydeck.on`, `send` and `open`, the window's keys. No file of the page imports it. | — |
 | `web/install.js`, `web/install-text.js` | The settings row `skydeck as an app` (12.13): Edge's offer and the click; the row's words for each state, pure. | — |
 | `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
@@ -289,8 +296,17 @@ group (accepted: the group is still the child's, its number not yet reaped). A
 process's parent pid is read from `/proc/<pid>/stat` (`Proc.stat`) by a pure helper of
 `src/claude/`. Design 11's rule stands, widened: nothing outside `src/platform/` starts a
 program, signals another process, opens a socket, reads `/proc` or the process's environment, or
-draws randomness. A long-lived child with pipes is not built in stage A, where nothing needs one
-(the keeper, `serve`, Edge and `wsl.exe` are all detached); the stage that needs it adds it.
+draws randomness.
+
+**A program with pipes** (`Platform.pipes`), for a panel's program: a child that goes on running and
+talks in lines over its stdin and stdout. It is started without a shell and leads a session and
+process group of its own. Its stdout is cut into lines over bytes; a line over the caller's limit is
+dropped up to its end and told once. The caller can pause it, and the program then waits at its full
+pipe. A write is refused while more than 1 MiB waits for a program that does not read. `kill` sends
+SIGKILL to the whole group. When the program ends by itself, SIGKILL goes to what is left of its
+group at once (the number is safe: while a member is left, the kernel gives it to nobody), and its
+output is read for at most 100 ms more. Limit: what the program starts in a session of its own
+(`setsid`) is not reached.
 
 ### 4.4 Changes to step 1's code
 
@@ -318,6 +334,8 @@ command's restore follows it too.
 | `src/cli/commands/ls.ts`, `src/cli/starting.ts`, `src/sessions/list.ts` | Sessions that lead other sessions: `ls` asks the window's server for the new sessions that have not reported (7.5, 8.3) and lists them (design 7.2, 7.4, 7.5); a list row can say `starting`, which only `ls` sets. | lead |
 | `src/cli/commands/new.ts`, `src/cli/window-requests.ts` | Sessions that lead other sessions: `new` with the window prints the new session's id and label, and inside Claude Code whether it is ready (11.4). | lead |
 | `src/claude/launch.ts`, `src/sessions/launch.ts`, `src/sessions/resume.ts`, `src/sessions/memory.ts`, `src/sessions/restore.ts`, `src/cli/commands/new.ts`, `src/cli/commands/resume.ts` | Sessions that lead other sessions, the limits (11.4): the allow list of flags; a failed start that offers no command to run by hand; restore's memory rule in a file of its own, used by both; `new` inside Claude Code only with the window, and naming its own process; `resume` there without `--` (design 7.6). | lead |
+| `src/platform/` | Panels: `Platform.pipes`, a program that goes on running with its three streams as pipes (4.3). | panels |
+| `src/panels/`, `src/cli/commands/panel.ts`, `src/cli/purge.ts` | Panels: the folders, the record, and `skydeck panel` (design 7.5, 9.1, 10.2 here); `--purge` keeps them (16.2). | panels |
 | `package.json`, `.prettierignore`, `tsconfig.json` | Development dependencies: `playwright`, `ws`, and the `@xterm/*` packages of 16.6 (exact versions); scripts `vendor`, `test:page`, `check` (17.5); `vendor/` added to `.prettierignore`, so that the vendored files are kept byte for byte; `web/tsconfig.json` beside the root one. | A |
 | `.github/workflows/ci.yml` | 17.5: `shellcheck` by name, the jobs `lint`, `unit (i/n)` and `page (i/n)` side by side with Node's `--test-shard`, the page suite on the newest leg only, on a runner pin of its own, the time limits. | A |
 
@@ -847,7 +865,8 @@ icon is kept (5.6), which is the one reason skydeck may make that folder.
 
 ### 5.5 Stopping the server
 
-On `POST /shutdown` (8.3), SIGTERM or SIGINT the server, in this order: stops its tick; closes
+On `POST /shutdown` (8.3), SIGTERM or SIGINT the server, in this order: ends the programs of the
+status buttons (12.1) and of the panels (7.12); stops its tick; closes
 `server.sock` (no command reaches a server that is stopping; the file goes with it); sends every
 page `bye` with the reason and then closes the port — after `bye` an upgrade with the right `Host`
 is answered 503 (8.2.1); parks a snapshot in every keeper (7.3) and closes its keeper connections
@@ -2184,6 +2203,36 @@ on that pane's window.
   watch goes on running, and the next server finds it again; without one it ends with its tmux
   session, or by `tmux kill-session -t skydeck-watch-<id>`.
 
+### 7.12 A panel's program
+
+A panel is a page of the user's beside the terminal, and, if it needs data, a program (design 9.1).
+The window's server runs the program (`src/window/panels.ts`) for the **page** that opened the
+panel: a page has at most one open, and two windows with the same panel have two programs.
+
+- **When it runs.** Only for a panel that is turned on (10.2) and has no problem, when a page opens
+  it: at the user's click, or again after a reload or a lost connection. The server reads the folder and `panel.json` then; the act names the panel only. The
+  program is started without a shell, in the panel's folder, with the server's environment (as a
+  status button's), its three streams as pipes (4.3).
+- **To the program**, one JSON line each: `{"type":"session","session":…}` first and at each change
+  of the session the page shows, null for none; `{"type":"message","message":…}` for each
+  `skydeck.send`. The session is `id`, `title`, `folder`, `group`, `state` (`working`, `waiting`,
+  `running`, `starting`, `not-running`) and `prs` (`url`, `number`, `title`, `state`: the word of
+  its chip), with no times, so that it changes only when something did. A program that does not read
+  loses messages, which is said; the newest session is kept for it.
+- **From the program**, one JSON value a line, passed on as text and never kept or logged. The page
+  answers a message once its frame has handled it; only then the next goes, at most one in 50 ms, and
+  what came meanwhile goes together, up to 256 KiB as it is sent. Above that the server stops reading,
+  so a busy program waits. An empty line is skipped; a line that is not JSON or is longer than 256 KiB
+  is left out, and the first of each kind is said in the panel.
+- **Its end.** The panel says how it ended (its status or signal, or why it could not start), with
+  the last 10 lines of its stderr, and stays. The server ends the program with SIGKILL to its process
+  group: when the panel is closed or another one is opened in its place, when the page's connection
+  ends (a reload too), when the panel is turned off, and when the server stops. After each refresh
+  (every 2 s) it looks at the folders again and ends one that is no longer on, has a problem now or is
+  gone.
+- **Limits.** What the program starts in a session of its own (`setsid`) is not ended. A server that
+  crashes ends nothing: its programs' stdin closes, and one that ignores that stays.
+
 ## 8. Protocols
 
 ### 8.1 Server and keeper
@@ -2232,27 +2281,31 @@ for its default port (and the upgrade's `Origin` is then `http://127.0.0.1`).
 | Request | Answer |
 |---|---|
 | `GET /` | `web/index.html`, with the asset version put into its asset URLs by the server when it reads the file at start (there is no build step). No secret needed: the page holds no secret of its own. |
-| `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json` and `web/index.html` (served as `/` only), and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
+| `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json`, `web/index.html` (served as `/` only) and `web/panel-frame.js`, and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
 | `GET /manifest.webmanifest`, `GET /favicon.ico` | The page's manifest and icon (12.12): `web/manifest.webmanifest` with the asset version put into its icons' URLs as into `index.html`'s, `application/manifest+json`; and `web/icons/favicon.ico`'s bytes, `image/x-icon` (the same file is also served under the versioned path, which is the one `index.html` names). |
+| `GET /panel-frame` | The one document of a panel's frame (15.6): `web/panel-frame.js`, inline, and nothing of any panel. The script has no address of its own. |
 | `GET /ws` with `Upgrade: websocket` | 8.2.2. |
 | `OPTIONS` | 403. |
 | any other method but `GET` (`HEAD` included) | 405 with `Allow: GET`. |
 | any other `GET` | 404. |
 
 A query string is ignored and never used: `/?x` is `/`. Every path outside `/assets/` (`/`, the
-manifest and the icon) and every refusal (404, 405, 421, 403) carry
+manifest, the icon and the panel's frame) and every refusal (404, 405, 421, 403) carry
 `Cache-Control: no-store`, so that a page reloading after a server restart always gets the new
 asset version.
 
 The server reads every file it serves into memory when it starts, and its build (16.5) is the hash
 of exactly those bytes: it serves what it hashed, never a file a `git pull` changed under it. It
 does not start when a vendored file differs from the manifest (also one that changed between its
-reads), or when `bin/skydeck-keeper` is missing or not UTF-8.
+reads), when `bin/skydeck-keeper` is missing or not UTF-8, or when `web/panel-frame.js` cannot
+stand inline byte for byte (it is not UTF-8, or holds `</script`, `<!--`, a carriage return or a
+NUL).
 
-Every answer carries `Content-Security-Policy: default-src 'none'; script-src 'self';
+Every answer but the panel's frame (its headers are in 15.6) carries `Content-Security-Policy:
+default-src 'none'; script-src 'self';
 style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; manifest-src 'self';
-connect-src 'self' ws://127.0.0.1:<port>; base-uri 'none'; form-action 'none'; frame-ancestors
-'none'`,
+connect-src 'self' ws://127.0.0.1:<port>; frame-src http://127.0.0.1:<port>/panel-frame; base-uri
+'none'; form-action 'none'; frame-ancestors 'none'`,
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and
 no CORS header ever. `OPTIONS` is answered 403, any other method but `GET` 405. Nothing on the
 TCP port acts on anything: the static files are not secret, and every action goes through the
@@ -2470,6 +2523,8 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `input` | `term`, `data` | Typed text (UTF-8) for the terminal; `binary: true` when `data` is a byte string from xterm.js's binary channel (mouse reports). Makes this page the size owner. |
 | `resize` | `term`, `cols`, `rows` | The page's fitted size (8.2.6). |
 | `theme` | `theme` (`fg`, `bg`: each a text, checked exactly as `start.theme`, 8.2.2) | From follow-up F13: the page's colours changed while it is open — a pick of Mode or Colour theme in the settings screen's Appearance (from follow-up F39; before it the title bar's two switches), the same choice made in another window of the profile, or the system's scheme while the page follows it (12.1). The server keeps them for the page's next `focus`, and answers OSC 10 and 11 from them at once while the page is the one that had focus last (7.2); from issue #205 their word goes to the theme file then (7.2). |
+| `panel-in` | `run`, `line` (the text of one JSON value, at most 16 KiB) | 7.12: a `skydeck.send` of the page's open panel, for its program. No answer. |
+| `panel-got` | `run` | 7.12: the panel's frame has handled a `panel` message with a session or lines. No answer. |
 | `act` | `id`, `kind`, and the fields of the next table | An action (11, 12). The server answers `result` with the same `id`. |
 
 | `act` kind | Fields | Effect |
@@ -2509,6 +2564,11 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `unwatch` | `term` | 7.11: ends that watch; `ok` also for an id that is no watch. |
 | `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last texts to tell (`notices`, oldest first, at most 4 and none older than 5 minutes; `seq` counts up over all buttons of a server) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
 | `button-action` | `index`, `action` | Starts the action `action` of the button at `index`: its program is run with `action <action>` (at most 180 s), then `status` again; answered at once, refused for an unknown button or action, or while the button runs one. |
+| `panels` | — | 7.12: the panels, answered `ok` with `panels`, by name: each its `name`, `title`, `state` (`new`, `off`, `on`, or `changed`: turned on once, as something else), `rev` (10.2), `program` (its words, a control character written out as `\u{1b}`, or null), `folder` (`~/…`), `from` (`owner/repo at 1a2b3c4`, or null for a folder skydeck did not fetch) and `problem` (why it cannot be turned on, or null). |
+| `panel-on` | `name`, `rev` | 7.12: turns the panel on as it was shown; refused with `this panel changed since it was shown; look again` when `rev` is not today's. |
+| `panel-off` | `name` | 7.12: turns it off and ends it in every page. |
+| `panel-open` | `name`, `run` (a number of the page's own for this opening) | 7.12: ends the page's open panel, starts this one's program and answers `ok` with `panel`: `html`, its page, and `title`, both just read. A panel that is not on is refused with `panelOff` true beside the words. A program that cannot start is told as one that ended. |
+| `panel-close` | `run` | 7.12: ends that opening; `ok` also when it is gone. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and
@@ -2550,12 +2610,13 @@ Server → page:
 | `snap` | `term`, `ch` (the channel number for its output), `cols`, `rows`, `data` (the snapshot). |
 | `size` | `term`, `cols`, `rows`, `owner` (this page or another): the terminal's size changed, in stream order. |
 | `exit` | `term`, `code`, `signal`, `atNs`, `lost`, `notStarted` (null, or the reason the program was never started, 8.1). |
-| `result` | `id`, `ok`, `lines` (what the command line would print, design 7.6), `error`, `sessionId` (the session a successful `resume` or `new` started, so that the page can select its row, 11.3; from issue #166 also `restart`; else null); `ended`, for `end-session` (above) and from issue #166 for `restart` once its program was hung up (absent for a refusal); from follow-up F36, for `settings`, `setting-set` and `setting-default` only, `settings`: the settings screen as below; from follow-up F38, for `update-check`, `update-look`, `update-apply` (also with a refusal) and `update-seen` only, `update`: the check's state as below. |
+| `result` | `id`, `ok`, `lines` (what the command line would print, design 7.6), `error`, `sessionId` (the session a successful `resume` or `new` started, so that the page can select its row, 11.3; from issue #166 also `restart`; else null); `ended`, for `end-session` (above) and from issue #166 for `restart` once its program was hung up (absent for a refusal); `panels`, `panel` and `panelOff` (7.12, above); from follow-up F36, for `settings`, `setting-set` and `setting-default` only, `settings`: the settings screen as below; from follow-up F38, for `update-check`, `update-look`, `update-apply` (also with a refusal) and `update-seen` only, `update`: the check's state as below. |
 | `settings` | Follow-up F36, 12.13: `settings`, the settings screen, to every page after a change: `path` (the file's), `backup` (where its copy goes), `exists`, `problem` (why the window changes nothing in the file until it is mended by hand, or null) and `settings`, in the server's table's order, each with `key`, `group`, `meaning`, `kind` (`change` or `show`), `names` (`program`, `folder` or `port` for a shown one, else null), `control` (`number`, `text` or `choice`), `choices`, `nullable`, `applies` (`now`, `restart`, `commands` or `install`), `default` and `defaultText`, `inFile`, `value` (exact) and `valueText`, `pending` (the running server uses another value) and `runningText`; and `app`, for the row of 12.13: `installed` (whether the app `skydeck window` would look for is in the window's profile, 5.3: `window.appId`'s when it names one, else the calculated one; null when it cannot be told) and `off` (the file's `window.appId` is `"off"`), read afresh for each answer; it carries no id and no path, and no message of a page changes it. Every text but `value` is sanitised. |
 | `update` | Follow-up F38, 16.5: `update`, the check for a newer skydeck, to a page right after its `start` and to every page on each change: `checking` (one runs), `check` (null: this server's own first check or look has not ended — it sends no stored outcome before), `checkedAtNs` (when the last check ended, whatever it found, or null), `fetchedAtNs` (when the last fetch that worked ended, or null) and `failure` (`{ atNs, line }` when the last check failed — its fetch, a git call of its look, or the check itself —, else null). `check` is `{ state: 'cannot', summary }` (the look could not tell: its line), `{ state: 'current', summary }` (`skydeck is up to date (<branch> at <version>, <id>, as <upstream>)`, or `nothing new on <upstream>: this checkout has <n> commits that it does not have`) or `{ state: 'available', summary, from, to, versions, upstream, notes, moreNotes, others, otherCount, upgradesDatabase, blocked }` (`<n> new commits on <upstream>`; `from` and `to` HEAD's and the new commit's full ids; `versions` their versions as the server writes them, `0.9.16 → 0.9.19` (one not known: its short id), or null when neither is known; `upstream` its short name; `notes` the notes of what is new the update brings, newest first, at most 20, each `{ title, paragraphs }` in runs `{ text, code }` cut by the server at the backticks, and `moreNotes` how many more; `others` the subjects of the newest commits that add none, at most 20, and `otherCount` how many there are; `upgradesDatabase` whether it changes the database's upgrade steps; `blocked` why it cannot be applied as it is, or null; 16.5 "What an update brings"). Milestone 2's three fields: `applying` (`{ to, sinceNs, name }` while an update started from a window runs — the commit's full id, since when, and how the running form names it, its version or else its short id —, else null), `log` (`<stateDir>/update.log`, what the page names while the server is away, 6.3) and `result` (`{ ok, text }`: how the last update from the window ended, `updated to <version>` or why not, until a page sends `update-seen`; else null). `version`: the version of the server's checkout (`0.9.16`, or `0.9.16+2`; 16.5 "The window's check"), read at the server's first tick and then from each look that gets as far as HEAD (a check, the dialog's look: a tag a check's fetch brought shows at once), for the settings screen; null until then, and when it has none. Every text sanitised and clipped to 300 characters (`result`'s to 600). |
 | `env-hint` | Issue #234, 5.2: `hint`, the bar of a changed startup file, to a page right after its `start` (after `update`) and to every page on each change: `{ file, takenAtNs }` — the startup file modified most recently after the server's environment was taken, `~/…` under the home and sanitised, and when that environment was taken (`envOrigin.atNs`) —, or null for no bar (sent at the `start` too, so that a page that reconnects to a server with a fresh environment loses a bar it still shows). |
 | `notify` | `sessionId`, `title` (the row's, sanitised), `reason` (the kind: `asks`, `ended` or `finished`, 12.4; the page writes the words), `detail` (the row's attention detail, else null) (13). |
 | `notice` | `kind` (`keepalive-lost`, `keepalive-back`, `gap`, `newer-keeper`, `input-full`, `tick-failed`, `restore-progress`), `term` (the terminal a `gap`, `newer-keeper` or `input-full` notice concerns; null for the others), `text`. `tick-failed` ("skydeck could not refresh the list: <reason>; it tries again") is sent once when a tick fails (10.1) and not again until a tick has succeeded. `restore-progress`: one report line of a restore, sanitised, to every page, whoever asked for the restore (11.3, 12.7; stage C). |
+| `panel` | 7.12: `run`, and any of `session` (null for none), `lines` (texts of one JSON value each), `note` (something was left out: one sentence) and `ended` (`text`, and `lines`, the last of its stderr). |
 | `bye` | `reason` (5.5). |
 
 From follow-up F40, `list.selected` has the member `carryOver` exactly when the selected session
@@ -2570,6 +2631,10 @@ offered), `done` (`{ ticked }`, the starting tick of `mark the old one done`, or
 not offered) and `rev` (16 lower-case hexadecimal digits: what the offer was computed from, which
 `act carry-over` sends back). The note's text is not sent. A failure to compute the offer costs the
 list nothing: it goes without `carryOver`, and the server logs one line by the failure's kind.
+
+`list.panels` is how many panels there are (7.12), absent when there is none.
+`list.switcher.panels` is the panels the command `> panel <name>` offers (12.8), each its `name` and
+`title`; absent when it offers none.
 
 Output is sent in binary frames: one byte 1, the channel number as a 4-byte big-endian integer,
 then the bytes of one record. The channel number is the one `snap` gave; a page attached to
@@ -2779,7 +2844,7 @@ every key in this table, and the page does what the table says:
 | Ctrl+V | leaves the key to the browser, which pastes; the page takes the paste before xterm.js does (in the capture phase of the terminal's element), cancels the browser's own action, takes every ESC out of the text and hands the rest to xterm.js's paste, which sends it as a bracketed paste (section 21: xterm.js 6.0.0 neither cancels a paste, so the text would stay in its hidden textarea, nor filters it, so a pasted `ESC [ 2 0 1 ~` would end its own bracketed paste) | Pasting text, as in the developer's terminal. No `\x16` is sent (a page test checks it, 17.4). |
 | Ctrl+Shift+V | sends `\x16` (a raw Ctrl+V) and cancels the key | Claude Code's own image paste: on WSL it reads the Windows clipboard itself (6.4); the browser's clipboard is not involved. |
 | Ctrl+Shift+C | copies the selection to the clipboard and cancels the key | Copy. With `window.copyOnSelect` on (issue #184, 9.5) a selection made with the mouse is copied at its release already; Ctrl+Shift+C copies it again, the same text by the same function, with the setting on or off. |
-| the window's own chords (12.9; from issue #199 Ctrl+Shift+S, the session's shell, among them) | acts on them and cancels the key | xterm.js would send nothing for them anyway, so the window takes nothing from Claude Code. |
+| the window's own chords (12.9; from issue #199 Ctrl+Shift+S, the session's shell, among them, and Ctrl+Shift+B while there is a panel) | acts on them and cancels the key | xterm.js would send nothing for them anyway, so the window takes nothing from Claude Code. |
 | Alt+F4 | nothing: neither sent nor cancelled | The window closes with it (12.9). |
 
 Every other key goes to xterm.js as it is: the bytes it sends, and the cancelling it does, are
@@ -3220,6 +3285,7 @@ compares every value.
 | `window_carry_over_since` | Follow-up F40 (design 7.1): the server's clock at its first start with F40 on this store, a decimal number of nanoseconds (canonical: no sign, no leading zero). Written at the server's start, before its first tick, in one transaction that writes only when there is no usable entry; when that write fails, the tick tries again once a second until it works. A usable entry is never changed or removed. Without one, and with a damaged one (replaced by the next try's time), no `clear` link makes an offer. |
 | `window_carry_over:<session id>` | Follow-up F40: `carried` or `dismissed`, the answer to the offer of that new session; its existence alone ends the offer (a damaged value reads as answered). Removed at the server's start, after its first tick, for a session that has a row, does not run and that the list would not show even with done sessions shown; an entry whose session has no row is left. |
 | `window_carry_over_ticks` | Follow-up F40: the ticks of the last `carry-over` that was written, a JSON object of booleans `label`, `group`, `ticket`, `note`, `prs`, `done`, the starting ticks of the next offer. Each member is read alone: anything but a boolean is that member's default (label, group, ticket and done ticked, note and pull requests not). A carry over writes the act's ticks over the offered checkboxes and keeps the stored ones of the others. Never removed. |
+| `panels` | Which panels are turned on, and where the fetched ones came from: a JSON object by the folder's name, `{ "on": <rev> or null, "from": { "repo", "commit", "atNs", "ino" } or null }`; absent while there is none. `rev` is the first 16 hex digits of the SHA-256 of the program's words, the repository, the commit and the inode of the folder. A panel is on only while the stored `rev` is the one computed now: another program in `panel.json`, another commit or another folder turns it off by itself; a changed page, title or program file does not. `from` counts only while the folder has the inode it was fetched into, and is kept here since a repository could ship a false one in the folder. A malformed entry is read as none. Limit: a folder deleted and made again by hand can get its old inode; with the same program words it is then still on, unless the server looked in between and forgot it. |
 
 ### 10.3 When a turn ends
 
@@ -3766,6 +3832,17 @@ For a screen reader the button is named by its name, label, colour and the actio
 says whether its panel is open; the panel has the button's name, and a line's dot its colour. The
 page asks for the last answers (`buttons`, 8.2.3) every 3 seconds, and only while the list's
 `statusButtons` is above 0; a list with none stops the asking and takes the buttons away.
+
+**Panels** (7.12, `web/panels.js`): a button before the status buttons, shown only while there is a
+panel (`list.panels`). A click opens a list in the look of a status button's panel: a click
+elsewhere, one into a panel's frame (the page sees only its `blur`) or Esc closes it. It has a row per
+panel, by name: the title, the name and its state (`new · off`, `off`, `off: it changed`, `on`,
+`open`). A row that is on opens or closes the panel at a click and has `Turn off`. A row that is not
+on says, with no further click, what it means to turn it on: `Runs` (its program as a command line,
+words quoted where they need it, control characters written out), `In` (its folder), `From`
+(`owner/repo at 1a2b3c4`, or `this folder; skydeck did not fetch it`) and `It runs with your
+rights.`; then `Turn on and open`. A problem of the folder stands in place of the button. The page
+asks for the panels (`act panels`) each time it shows the list.
 
 **Update available** (follow-up F38, 16.5): right before `Switch…` and the gear, on every page, shown exactly while the server's last look says that a newer skydeck is known
 (`update`, 8.2.3: `check.state` is `available`, also after a check whose fetch failed) and hidden
@@ -5008,6 +5085,38 @@ nothing; `ls` is unchanged.
   side, and the line goes while it is shown. With sessions, nothing shown on the right still shows
   nothing (12.9).
 
+- **An open panel** (7.12, 15.6; `web/panels.js`) stands to the right of the whole right side, as a
+  third column of the window with a bar of 6 px before it, whatever the right side shows. The
+  terminal, its shell, the header and the cards get narrower by themselves. Without an open panel
+  there is no column and nothing changes. It has a head (the title, `Reload`, `×`), a line for one
+  note at a time, and the frame. Opening it moves no keyboard.
+  *The width* is 40 % of the window less the list until the bar is dragged, then kept in the page's
+  localStorage (`skydeck-panel-width`) as the list's width is (12.1), with a double click back to the
+  first; it leaves the right side 320 px and is at least 240 px, so in a narrow window the right side
+  gives way below 320. While something is dragged the frame takes no pointer, so that the drag
+  crosses it.
+  *Notes.* What was left out (7.12, 15.6), an error of the panel's own scripts, or how the program
+  ended, with its last lines and `Start again`: that one stays until the panel is opened anew.
+  `Start again` and `Reload` are one thing: the files are read again, a new frame, a new run of the
+  program. When the panel is not on any more (its program was changed), the list under `Panels` opens
+  at it instead.
+  *A link* the panel offers (`skydeck.open`) shows in a line of its own above the note: the address
+  as text, cut in its middle but never in its host, whole in the tooltip, with `Open` and `×`. A
+  newer address takes its place, at most once a second. `Open` opens the shown address as any link
+  (9.6) and does nothing in the first 500 ms after the address changed, so that a swap under the
+  pointer opens nothing.
+  *The next start.* The open panel's name is kept in the localStorage (`skydeck-panel`) until the
+  user closes it, and the last one used (`skydeck-panel-last`, 12.9). At the first list of a page the
+  kept one is opened again when it is still on. A panel whose script never ends can stall the whole
+  window, which would then stall at every start: so before that opening the page takes a Web Lock of
+  its own and keeps a mark, `skydeck-panel-trying`, both given up 5 s after the panel's scripts ran,
+  when it is closed or refused, and when the page goes, which a stalled page never notices. A page
+  that finds a mark whose window holds its lock no more, or that is 15 s old, removes it, opens
+  nothing this once and says `the panel "tests" did not finish opening last time; open it from
+  Panels`. A mark of a window that is opening its panel right now stops nobody.
+  *A lost connection* ends the program at the server. The panel stays with `not connected`, and is
+  opened anew at the next connection.
+
 ### 12.7 The restore banner
 
 At the top of the list while design 7.8's default set is not empty and the user has not dismissed
@@ -5081,7 +5190,10 @@ form has a second command, `> settings` (12.13), and from follow-up F41 a third,
 each offered when what follows the `>`, trimmed and lower-cased, is a start of its name of at least
 one letter — the server's answer, never the page's (`settingsCommand`, `tourCommand`,
 `src/window/view/search/switcher.ts`) —, and each starts nothing, so a click on its line acts as
-Enter does.
+Enter does. The panels add one command each, `> panel <name>` (7.12), by the same rule (`>p` offers all
+that have no problem, `> panel te` those that start so, at most 20; `panelCommands`), its line `Panel: Tests (tests)`:
+Enter or a click does what a click on the panel in the list under `Panels` does (12.1), and opens that
+list at a panel that is not on, so it runs only what the user turned on.
 
 ### 12.8 Search
 
@@ -5257,6 +5369,7 @@ keeps Edge's default: in the list zone Ctrl+W closes the window, which ends no s
 | Ctrl+Shift+C / Ctrl+Shift+V | copy the selection / send a raw Ctrl+V (image paste) |
 | Ctrl+Shift+H | the key help (under its title, `Take the tour`: 12.14) |
 | Ctrl+Shift+S | the session's shell (issue #199, below): opens it, shows it, gives it the keyboard or hides it |
+| Ctrl+Shift+B | the panel used last, "beside the terminal" (below): opens it, or closes the open one |
 | Ctrl+V, Shift+Enter, Ctrl+click | paste text, newline, open a link (9) |
 
 Letters are matched by the character the key types (Claude Code's own rule). A digit is matched by
@@ -5331,6 +5444,39 @@ Ctrl+Shift+S), the ✎ beside the group (an icon), every button of a dialog and 
 of the page have none. So that every key stands in its label, Park took `k` and Unread `e` (they
 were `w` and `u`, which now do nothing), and no letter moves the selection or a session any more:
 ↑ ↓ and Shift+↑ Shift+↓ do.
+
+**Panels** (7.12, 12.6). **Ctrl+Shift+B** closes the open panel, or opens the one used last. With none
+used yet, or one that is not on any more, it opens the list under `Panels` (12.1) at it, which then
+has the keyboard and gives it back when Esc closes it. While there is no panel, and none is open any
+more (one stays open when its folder is gone, until it is closed), the key is left alone as before
+there were any, and the key help does not name it.
+
+*The window's keys inside a panel.* The keyboard in the frame never reaches the page, so the boot
+script (15.6) listens first there. It cancels the keys of the window's own, keeps them from the
+panel, and tells the page, a held key once: Ctrl+Shift with a digit or a letter the window takes
+(the page hands it the letters, so `web/keys.js` stays the one table), Ctrl+Tab, and every reload
+key, which would load the frame again. The page then acts as for a key of its own, with the same
+gates. Ctrl+Shift+L and find go to the terminal; copy and the raw paste, which act on the terminal's
+view, do nothing, and Ctrl+Shift+V is left to the browser, whose plain paste it is in a field. When
+such a key took the keyboard to a terminal, the rest of its press reaches no program, as for any key
+pressed outside it. The bare modifier keys do reach the panel.
+
+*Who has the keyboard.* While a panel has it the key bar says `Focus: panel` and the coloured edge
+is the panel's. It is reached by a click in it, and left by Ctrl+Shift+L, a click elsewhere or its
+close, which gives it to the zone's holder. Opening a panel gives it no keyboard. A terminal that
+only a list brings does not take the keyboard from a panel; the user's own resume does. A panel
+opened anew at a new connection keeps a keyboard it had; a refused one gives it to the zone's holder. The switcher
+gives it back to the panel (the page is inert under it, so the panel's own field is no longer its
+active element).
+
+*A panel does not take the keyboard by itself*, though `focus()` in a frame does that without a
+click: letters meant for the terminal would go there. When the frame becomes the page's active
+element, the panel keeps the keyboard only if the page put it there, or if the boot script says
+within 200 ms, with its secret, that a press of the mouse less than 500 ms ago came with it. Else what
+had it last gets it back, a dialog's field too. Coming back to the window changes no active element,
+so it is no taking. The rule is `keyboardRule` in `web/panels-text.js`; the page never gives the
+keyboard back from inside the event that says it moved, where the active element looks right while
+the keys go on into the frame. What is left is in 15.6.
 
 **Marking unread** (12.4). In the list zone `e` marks the selected session unread, or read while
 it has a mark seeing clears (ended, finished, unread), as the header's `Unread` / `Read` does
@@ -5950,13 +6096,14 @@ button show it, and whether it is sharp there, is check W3. Low priority: stage 
 
 - The bar takes the area Edge gives (`env(titlebar-area-x | width | height)`), beside the window's
   buttons.
-- The bar moves the window (`app-region: drag`) by all of it but its buttons and the status
-  buttons' panel. Chromium's drag regions win over what is drawn on top of them, so every layer over
+- The bar moves the window (`app-region: drag`) by all of it but its buttons, the status
+  buttons' panel and the list of the panels. Chromium's drag regions win over what is drawn on top of them, so every layer over
   the page that takes a click (dialogs, the switcher, the key help, the tour, the toast, and their
   scrims) is `no-drag`: while a scrim covers the window, the bar does not move it.
 - Every control stays inside the area, in a window of 560 px or more with up to 230 px taken by
   Edge's buttons and with the most status buttons the configuration allows, and at least 40 px stay
-  empty to drag by. What gives way, in this order: the counts and the notices, to an ellipsis; the
+  empty to drag by. With `Panels` there (12.1) each status button's least width is smaller, which
+  makes its room. What gives way, in this order: the counts and the notices, to an ellipsis; the
   keys in `Switch…`; the name; the labels, each control down to a part that can be told. The gear
   stays whole. It is done by CSS alone, nothing is measured. In a window of 780 px or less the
   parts also stand closer.
@@ -6632,7 +6779,10 @@ Every request the command line makes goes over a unix socket instead (8.3). `POS
   - DNS rebinding (a page whose own host name is made to point at `127.0.0.1`): its requests carry
     its own host name in `Host`, which is refused (421); only `Host: 127.0.0.1:<port>` is served
     (for port 80 also `127.0.0.1`, 8.2.1).
-  - Framing (clickjacking): `frame-ancestors 'none'` and `X-Frame-Options: DENY`.
+  - Framing (clickjacking): `frame-ancestors 'none'` and `X-Frame-Options: DENY`; for the panel's
+    frame, which holds nothing, `frame-ancestors 'self'` (15.6).
+- **A panel's page.** Code of the user's own or of somebody they trust, fed perhaps with text of
+  others. It is fenced into a frame that reaches neither skydeck's page nor the network (15.6).
 - **Other local processes.** The WebSocket needs the proof, checked in constant time, and the proof
   shows nothing of the secret, so watching loopback traffic does not reveal it. `server.sock` and
   the keeper sockets are in directories of mode 700 and are mode 600, and keepers also accept only a
@@ -6673,6 +6823,11 @@ Every request the command line makes goes over a unix socket instead (8.3). `POS
   that session; tmux is the one on the server's `PATH`, and the pane, the arguments, the
   environment and the first size are the server's. It shows a proven connection a tmux window it
   could show itself from any session; `act unwatch` names a watch and ends nothing else.
+  From the panels (7.12) a page can name a panel to turn on or off, open or close; what runs is the
+  program in that panel's `panel.json`, and only once it was turned on as what the page showed
+  (`rev`). A proven connection can turn one on without the user, as it can type into any session. And a
+  page's words can go to one more place: the stdin of an open panel's program, as one JSON line,
+  never as a word of a command.
   From issue #234 `act env-hint-seen` (8.2.3, 5.2) closes the bar of a changed startup file: it
   names nothing (no path, no time), and what it stores is the time the server itself read.
   From follow-up F36 a proven connection can also change skydeck's own
@@ -6849,6 +7004,73 @@ it starts one more process, detached: its own checkout's launcher, `<checkout>/b
 <program>` (never one on `PATH`) when the user's core limit is to be given back first —, each with
 an argument list, the server's own environment, stdin `/dev/null` and the update's log as output.
 
+The server also runs the program of an open panel (7.12): the words of its `panel.json`, never a
+shell's text, with the user's rights and the server's environment. The window shows the words, the
+folder and where it was fetched from before the user turns it on; other words, another commit or
+another folder turn it off by themselves (10.2).
+
+### 15.6 What a panel's page can do
+
+A panel's page runs script skydeck did not write, beside the terminals. It stands in a sandboxed
+frame of its own origin. The frame loads one constant document, `/panel-frame` (8.2.1): skydeck's
+boot script and nothing of the panel, since an HTTP answer needs no login. The panel's page comes
+over the page's proven connection, and the page hands it to the frame with `postMessage`. The boot
+script parses it without running it, puts it in as the document, and starts each inline script as a
+`blob:` script, in order; a script with `src` is not started and is said so. Scripts without a type
+and those of type `text/javascript` or `module` run; one of another type that names a program
+(`application/javascript`, `text/babel`) does not and is said so, and any other type is a data block.
+
+The document has headers of its own: `nosniff`, `no-referrer`, no `X-Frame-Options` (`DENY` would
+keep skydeck's page out), and **two** policies, which must both allow a thing:
+
+1. `sandbox allow-scripts; default-src 'none'; script-src 'sha256-<the boot script>'
+   'strict-dynamic'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-src 'none';
+   base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
+2. `default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data:;
+   font-src data:`
+
+- **Why the first.** No policy covers WebRTC, which can send packets to any address. The boot script
+  removes it from its window, but a frame nested in the panel has a fresh one, and `frame-src
+  'none'` does not stop a `srcdoc` frame: no policy is asked for it. Such a frame inherits these
+  policies, and the first lets nothing run there but the boot script itself, which removes WebRTC.
+- **Why the second.** `'strict-dynamic'` lets an allowed script load others from any address, and
+  that load is a request. The second allows inline and `blob:` scripts only.
+- **What follows for a panel.** `onclick="…"` attributes, `javascript:` addresses and `eval` do not
+  run. So foreign text put in with `innerHTML` runs no script either.
+- **Navigation.** skydeck's own policy names `/panel-frame` as the only address of a frame, so the
+  frame cannot leave for another; the sandbox refuses windows, forms and a change of the top page.
+
+A test tries every way out it knows on the real page, against counters for requests, connections and
+packets, and sees the same counters count with either policy taken away
+(`test-page/panel-fence.test.ts`). It is proven in Chromium; Edge is a check by hand. Name lookups
+(`dns-prefetch`) cannot be measured in the tests, where an unfenced page shows none either.
+
+**The boot script shares the frame with the panel**, which can change every global. So it takes what
+it needs before the panel's scripts run, listens first, and posts messages without a prototype. The
+first `load` of an opening brings a random word that stays inside the script; the page believes what
+the frame says about the keyboard only with that word. A second `load` is not read.
+
+**What the page does with a panel's words.** It listens to the frame only, and checks each message
+before anything goes on, since one the server refuses would close the window's connection (8.2.3).
+`skydeck.send` passes a value on as JSON of at most 16 KiB, at most 50 in a second; the rest is left
+out and said. `skydeck.open` never opens anything: it offers an `https` address without a user name,
+at most 2,048 characters, in skydeck's own line outside the frame, and only the user's click on `Open`
+there opens it (12.6). No word of the frame about what the user did is believed for that, since the
+panel shares the frame. A frame that says `boot` a second time, because the panel says so or loaded
+its document again, is given nothing.
+
+**What a panel's `focus()` costs** (12.9). The page hears of it only afterwards, so a letter typed in
+the instant a panel takes the focus can land in the panel, also with an honest one, such as a panel
+that focuses its field when an answer comes.
+
+**What a hostile panel can still do to the keyboard.** When it takes the keyboard, a letter or
+two typed until it is given back can go to it; and it can claim the press of a real click in it for
+half a second. The secret keeps it from more: it cannot say the boot script's words, so it cannot
+press a key of the window's.
+
+The fence protects skydeck's page and its sessions, and a page that shows foreign text. It does not
+protect from a hostile author.
+
 ## 16. Install, uninstall, doctor, configuration, updating
 
 ### 16.1 Install
@@ -6910,7 +7132,8 @@ holds is `RUNTIME_DIR` in `src/cli/purge.ts`. What `<stateDir>` may hold is that
 `stateDirSpec`: from follow-up F38 the update's log (4.2) is among it — `update.log`, `update.log.1`
 and `.update.log.1.tmp` go as the server's logs do; any other name (`update.log.2`) is not
 skydeck's and leaves the directory alone. From issue #205 the theme file (4.2), `theme`, and the
-temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too.
+temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too. The user's panels,
+`<configDir>/panels`, are kept (design 8).
 
 ### 16.3 Doctor
 
@@ -7873,6 +8096,15 @@ values that are none, the bar's 6 px against the style sheet). The header's `She
 stand-in views (`test-page/fixtures/*-view.js`) record only for `#terminal`, so that the second
 view leaves their globals the first view's.
 
+Panels (7.12, 15.6): the fence, every way out tried against counters on the real page, with either
+policy taken away as the control (`test-page/panel-fence.test.ts`); the list, the notes, the links
+and the width (`test-page/panels.test.ts`); the keys and who has the keyboard, judged by the letters
+the stand-in program received (`test-page/panels-keys.test.ts`); the guide's example, taken out of
+[panels.md](panels.md) as it stands there (`test-page/panels-example.test.ts`; its numbers and words
+in `test/panels/guide.test.ts`). `skydeck panel` runs the real git on bare repositories in the
+sandbox, which git's own `url.<base>.insteadOf` puts in GitHub's place
+(`test/cli/commands/panel.test.ts`).
+
 No test shows a desktop notification or asks for a permission (stage B, plan B17), whatever a
 server sends: every browser context of the suite is made by `newContext` of
 `test-page/helpers/browser.ts` (and `newPage` with it), which gives its pages an inert
@@ -8065,6 +8297,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W61 | The owner's own login shell in a throwaway session's shell (9.6): a link whose text differs printed on the terminal's first row; its first Ctrl+click shows the bar over it with `Open` before the ×, in the look of the page's other buttons, and the bar no higher than before; a click on Open opens the link once where links open (W12), the bar goes and the keyboard stays in the shell; the next Ctrl+click shows the bar again; with two links, Open opens the one the bar names; the × opens nothing (manual-checks.md, "A link's bar and its Open"). | the link's Open | 9.6, 12.6 |
 | W62 | The app and the shortcut (5.3, 5.6): Windows takes the shortcut file skydeck writes, and a click opens the window and leaves no terminal, and with a window open says so for 3 seconds; a pinned shortcut brings an open window back after `--stop`, with no second one; the same with WSL off; an app removed at `edge://apps` leaves no folder behind, and the plain window opens at once; what Edge offers after a no; whether an update of skydeck makes Edge ask about the icon; whether Edge started from the shortcut runs elevated (issue #175). | — | 5.3, 5.6, 12.12, 12.13 |
 | W63 | **Real claude**, a throwaway session that leads others: what it is told in a trusted and in an untrusted folder, a child at a permission prompt, each refusal, also after `/clear` and a Restart; whether `!` sets `CLAUDECODE`; a `/clear` of the leader while a child works; how many notifications and leader wake-ups one job makes, and whose; whether a child pushes on its leader's word; real start times against the 20 s of 7.5 (manual-checks.md, "A session that leads others"). | lead | 7.5, 11.4, 12.4, 13 |
+| W64 | A panel in the owner's Edge (7.12, 15.6), with throwaway sessions: the guide's example made by Claude, `Turn on and open` naming its program, live data that follows the selection; Ctrl+Shift+J, P, L, B and F5 from inside it, also after a minute without a key, and typing that goes to the terminal afterwards; Alt+Tab and back leaves the panel its keyboard; the bar dragged; the program gone once the window is closed; the fence: a nested frame says nothing, and a server of the owner's own sees no request; a panel that takes the keyboard and offers links from a timer while the owner types: nothing opens, a letter or two are missing at most, and `Open` opens the address it shows; a panel that loops for 10 seconds: whether the terminal goes on (manual-checks.md, "Panels"). | panels | 7.12, 12.6, 12.9, 15.6 |
 
 Checked by tests rather than by hand (17.4): that xterm.js 6.0.0 sends nothing for a
 Ctrl+Shift+letter, that a paste with Ctrl+V gives a bracketed paste and no `\x16`, that the page's
@@ -8177,6 +8410,11 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
   mark or a notification when a command in a hidden shell ends; changing the shell's height by
   keys; restoring a shell after WSL stopped; a command of the command line for it; an act that ends
   a shell (only `exit` and its session's end do); a setting for which shell runs.
+- **More of panels** (7.12): a ready-made panel or a catalogue of them; a panel that types into a
+  session, sends it a message or answers its question; a session that opens a panel by itself (a
+  panel runs a program, so the user's click opens it); several panels at once, or one pinned to a
+  session; one program shared by two windows; panels from anywhere but GitHub; a command that lists
+  or opens them; a panel that gets the keyboard without a click in it.
 - **Rotating the secret by itself** (`--new-secret` does it on request).
 - **More of the shortcut** (5.6): one on the desktop, a pin made by skydeck, one button on the
   taskbar for the pin and the window, a start without a terminal in sight (no documented way hides

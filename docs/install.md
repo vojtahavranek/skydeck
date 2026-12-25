@@ -2378,6 +2378,26 @@ commands.) Every other text lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
 never one Enter away.
 
+#### Panels
+
+A panel is a small page to the right of the terminal that you, Claude or somebody on GitHub wrote.
+[panels.md](panels.md) says how to make and fetch one. skydeck comes with none, and without one the
+window shows nothing of this.
+
+- **`Panels`** in the title bar lists them. One that is off shows the program it will run, its folder
+  and where it came from; `Turn on and open` starts it. The program runs with your rights: turn on
+  only what you trust. A click on one that is on opens or closes it, and `Turn off` ends it. When its
+  program changes in `panel.json`, or `skydeck panel update` brought another version, it is off again.
+- **Ctrl+Shift+B** closes the open panel, or opens the one you used last. The quick switcher opens one
+  too: `> panel` and the start of its name.
+- One panel is open at a time in a window. It stays when you select another session, and follows it.
+  Drag the bar at its left edge to change its width; a double click brings the first width back. The
+  panel you left open is opened again when the window starts.
+- Click in a panel to give it the keyboard (`Focus: panel`); Ctrl+Shift+L or a click elsewhere takes
+  it back. The window's other shortcuts work from inside it too.
+- `Reload` at its top reads its files again. When its program ends, the panel says how, with its last
+  lines, and offers `Start again`. A link a panel offers opens only when you click `Open` beside it.
+
 #### A selected session the list does not show (stage E)
 
 When the list stops showing the selected session — the filter or a chip hides it, done sessions
@@ -3271,7 +3291,8 @@ skydeck uninstall --purge
 does the same and then removes the data, state and configuration folders (`<dataDir>`, `<stateDir>`,
 `<configDir>`): from each only what skydeck writes there — the database and its copies, the spool, `hook.log`,
 `config.json` and its copy, the window's logs, its `theme` file and runtime folder, a link inside them that `uninstall` left alone —
-and then the folder. It cannot be undone. A folder that holds anything else (a file of yours, an
+and then the folder. It cannot be undone. Your panels stay: `<configDir>/panels` is kept and named
+(`kept …/panels: your panels`), and after a new install they are all off. A folder that holds anything else (a file of yours, an
 editor's backup), is a symbolic link, is another user's or cannot be read is left alone, whole; the
 others are still purged, and the last line says which folder stayed and why (`skydeck is
 uninstalled, but --purge did not remove …`, exit 1). It refuses, changing nothing, while `HOME`,
@@ -3306,6 +3327,7 @@ kept the backup /home/you/.claude/settings.json.skydeck-backup-20261113T090105Z
 | The hook's own errors | `<stateDir>/hook.log` |
 | The settings file and its backups | `<claudeHome>/settings.json`, `<claudeHome>/settings.json.skydeck-backup-*` |
 | Claude Code's global config file and the backup of it | `~/.claude.json`, `~/.claude.json.skydeck-backup-*` (inside a named `claudeHome`, see "Places") |
+| Your panels, and in `.previous/` what an update replaced or you removed ("Panels") | `<configDir>/panels/` |
 | The compile cache | `~/.cache/skydeck/compile-cache` (see "Environment variables") |
 | The window's server and keepers: their own diagnostics, never conversation content | `<stateDir>/server.log`, `<stateDir>/keepers.log` (at 1 MiB copied to `.1` and emptied) |
 | What an update started from the window printed (`Update now`) | `<stateDir>/update.log` (at 1 MiB copied to `.1` and emptied) |

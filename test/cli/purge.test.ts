@@ -230,6 +230,44 @@ describe("purgeDir: the window's light or dark (issue #205)", () => {
   });
 });
 
+describe('purgeDir: panels/, which is the user’s', () => {
+  /** A configuration directory with skydeck's own file, and `make` of `panels`. */
+  const purged = (t: TestContext, make: (panels: string, root: string) => void) => {
+    const { platform, root } = platformOf(t);
+    const dir = join(root, 'config');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'config.json'), '{}');
+    make(join(dir, 'panels'), root);
+    return { dir, outcome: purgeDir(platform, dir, CONFIG_DIR) };
+  };
+
+  test('a folder with anything in it, or a link, stays alone', (t) => {
+    const folder = purged(t, (panels) => {
+      mkdirSync(join(panels, '.previous'), { recursive: true });
+    });
+    assert.deepEqual(folder.outcome, { kind: 'kept', names: ['panels'] });
+    assert.deepEqual(readdirSync(folder.dir), ['panels']);
+    assert.deepEqual(readdirSync(join(folder.dir, 'panels')), ['.previous']);
+
+    const link = purged(t, (panels, root) => symlinkSync(join(root, 'elsewhere'), panels));
+    assert.deepEqual(link.outcome, { kind: 'kept', names: ['panels'] });
+    assert.deepEqual(readdirSync(link.dir), ['panels']);
+  });
+
+  test('an empty one goes; a file of that name is not skydeck’s', (t) => {
+    const empty = purged(t, (panels) => mkdirSync(panels));
+    assert.deepEqual(empty.outcome, { kind: 'removed' });
+    assert.equal(existsSync(empty.dir), false);
+
+    const file = purged(t, (panels) => writeFileSync(panels, 'mine'));
+    assert.deepEqual(file.outcome, {
+      kind: 'left',
+      why: 'holds panels, which skydeck did not write',
+    });
+    assert.ok(existsSync(join(file.dir, 'config.json')));
+  });
+});
+
 describe('purgeDir: a link to a directory is never followed', () => {
   for (const [name, { spec }] of Object.entries(EVERYTHING)) {
     for (const suffix of ['', '/', '//']) {

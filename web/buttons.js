@@ -11,6 +11,21 @@ const EDGE = 8;
 const TOLD = 'skydeck-buttons-told';
 
 /**
+ * Shows `panel` under `button`: right edges aligned, but held inside the window, as a button far to
+ * the left has no room for it.
+ * @param {HTMLElement} button
+ * @param {HTMLElement} panel
+ */
+export function placeUnder(button, panel) {
+  const rect = button.getBoundingClientRect();
+  panel.style.top = `${Math.round(rect.bottom + 4)}px`;
+  panel.hidden = false; // shown first: a hidden panel has no width
+  const width = panel.ownerDocument.documentElement.clientWidth;
+  const right = Math.min(width - rect.right, width - panel.offsetWidth - EDGE);
+  panel.style.right = `${Math.round(Math.max(EDGE, right))}px`;
+}
+
+/**
  * @param {HTMLElement} before the title bar's element the buttons go before
  * @param {{ act: (action: Record<string, unknown> & { kind: string }) => Promise<ResultMessage>,
  *   tell: (text: string) => void }} deps
@@ -97,13 +112,7 @@ export function createStatusButtons(before, deps) {
     });
     panel.replaceChildren(head, list, actions);
     if (button.nextElementSibling !== panel) button.after(panel); // Tab goes from the button into it
-    const rect = button.getBoundingClientRect();
-    panel.style.top = `${Math.round(rect.bottom + 4)}px`;
-    panel.hidden = false; // shown first: a hidden panel has no width
-    // Right edges aligned, but held inside the window: a button far to the left has no room for it.
-    const width = doc.documentElement.clientWidth;
-    const right = Math.min(width - rect.right, width - panel.offsetWidth - EDGE);
-    panel.style.right = `${Math.round(Math.max(EDGE, right))}px`;
+    placeUnder(button, panel);
     if (focused !== null) {
       const same = [...actions.children].find(
         (node) => node instanceof HTMLElement && node.dataset['action'] === focusedId,
@@ -206,6 +215,12 @@ export function createStatusButtons(before, deps) {
     },
     true,
   );
+  // A click into a panel's frame gives the page no mousedown, only a `blur`.
+  addEventListener('blur', () => {
+    if (open === null) return;
+    open = null;
+    drawPanel();
+  });
   return {
     /** The server the page is connected to: `seq` counts from 1 again in each. */
     server(id) {

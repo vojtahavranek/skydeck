@@ -29,6 +29,8 @@ interface Entry {
   name: string | RegExp;
   kinds: readonly Kind[];
   inside?: Spec;
+  /** The user's own: never looked into nor removed, and the directory stays for it. */
+  keep?: true;
 }
 export type Spec = readonly Entry[];
 
@@ -120,7 +122,8 @@ export function stateDirSpec(storeId: string): Spec {
 
 /**
  * `<configDir>`: config.json (the user writes it, or the window's settings screen one key at a
- * time, F36), that screen's copy of it (src/window/settings.ts) and the temporaries of its writes.
+ * time, F36), that screen's copy of it (src/window/settings.ts) and the temporaries of its writes;
+ * and panels/, whose panels are the user's files and stay (S2 16.2).
  */
 export const CONFIG_DIR: Spec = [
   { name: 'config.json', kinds: ['file'] },
@@ -129,6 +132,7 @@ export const CONFIG_DIR: Spec = [
     name: new RegExp(`^\\.config\\.json(?:\\.skydeck-backup)?\\.${HEX12}\\.tmp$`),
     kinds: ['file'],
   },
+  { name: 'panels', kinds: ['dir', 'symlink'], keep: true },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -137,6 +141,8 @@ export const CONFIG_DIR: Spec = [
 export type Purged =
   | { kind: 'removed' }
   | { kind: 'absent' }
+  /** Everything of skydeck's is removed; the directory stays with what the spec keeps in it. */
+  | { kind: 'kept'; names: string[] }
   /** Left alone on purpose: not skydeck's to remove. `why` follows "it". */
   | { kind: 'left'; why: string }
   /** Could not be judged or removed. `why` follows "it". */
@@ -154,7 +160,7 @@ function ruleFor(spec: Spec, name: string): Entry | undefined {
  * one `spec` allows, of its kind, each directory the user's: first those entries, then each
  * directory once it is empty. Otherwise nothing of it is removed: 'left', with why. A look that
  * fails is 'failed'; so is a removal that fails, and an entry that appeared while it was purged (it
- * stays, and so does the directory holding it).
+ * stays, and so does the directory holding it). What `spec` keeps stays too: 'kept' names it.
  */
 export function purgeDir(platform: Platform, given: string, spec: Spec): Purged {
   const { files } = platform;
@@ -175,13 +181,15 @@ export function purgeDir(platform: Platform, given: string, spec: Spec): Purged 
   if (why !== null) return { kind: 'left', why };
   try {
     removeEntries(files, dir, spec, '');
-    const [late] = files.list(dir);
+    const left = files.list(dir);
+    const late = left.find((name) => ruleFor(spec, name)?.keep !== true);
     if (late !== undefined) {
       return {
         kind: 'failed',
         why: `still holds ${late}: something came into it while it was purged`,
       };
     }
+    if (left.length > 0) return { kind: 'kept', names: left };
     files.rmdir(dir); // rmdir(2): refuses a link, never follows one, and nothing else can go with it
   } catch (error) {
     if (error instanceof RemovalFailed) {
@@ -215,7 +223,7 @@ function foreignIn(platform: Platform, dir: string, spec: Spec, prefix: string):
     const info = files.lstat(join(dir, name));
     if (info === null) continue; // gone meanwhile
     if (!rule.kinds.includes(info.kind)) return `holds ${path}, which skydeck did not write`;
-    if (info.kind === 'dir') {
+    if (rule.keep !== true && info.kind === 'dir') {
       if (info.uid !== platform.uid) return `holds ${path}, which belongs to uid ${info.uid}`;
       const inner = foreignIn(platform, join(dir, name), rule.inside ?? [], `${path}/`);
       if (inner !== null) return inner;
@@ -235,7 +243,12 @@ function removeEntries(files: Files, dir: string, spec: Spec, prefix: string): v
     const info = files.lstat(path);
     const rule = ruleFor(spec, name);
     if (info === null || rule === undefined || !rule.kinds.includes(info.kind)) continue;
-    if (info.kind === 'dir') {
+    if (rule.keep === true) {
+      // Empty, it is nobody's work.
+      if (info.kind === 'dir' && files.list(path).length === 0) {
+        removing(entry, () => files.rmdir(path));
+      }
+    } else if (info.kind === 'dir') {
       removeEntries(files, path, rule.inside ?? [], `${entry}/`);
       if (files.list(path).length === 0) removing(entry, () => files.rmdir(path));
     } else {

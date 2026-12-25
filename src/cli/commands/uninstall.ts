@@ -61,7 +61,8 @@ const SPEC: ArgSpec = {
     '\n' +
     '  --purge  also remove what skydeck wrote into the data, state, configuration and\n' +
     '           runtime directories, then those directories; one holding anything else is\n' +
-    '           left alone. Refused while a terminal of the window may still run, and while\n' +
+    '           left alone, and your panels (panels/ in the configuration directory)\n' +
+    '           stay. Refused while a terminal of the window may still run, and while\n' +
     '           HOME, SKYDECK_HOME or an XDG_* variable is set but empty or relative\n',
   flags: { purge: { type: 'boolean' } },
   min: 0,
@@ -146,6 +147,11 @@ export const command: Command = {
       for (const [dir, spec] of [...specs].sort(([a], [b]) => b.length - a.length)) {
         const purged = purgeDir(platform, dir, spec);
         if (purged.kind === 'removed') ctx.io.stdout(`removed ${sanitize(dir)}\n`);
+        if (purged.kind === 'kept') {
+          for (const name of purged.names) {
+            ctx.io.stdout(`kept ${sanitize(join(dir, name))}: your ${name}\n`);
+          }
+        }
         if (purged.kind === 'left' || purged.kind === 'failed') {
           notRemoved.push(sanitize(`${dir}: it ${purged.why}`)); // a name may hold a line break
         }

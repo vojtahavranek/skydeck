@@ -6,7 +6,7 @@ import type { Env } from './types.ts';
 export interface Places {
   dataDir: string; // skydeck.db, the node and skydeck-hook links
   stateDir: string; // spool/, locks/, hook.log
-  configDir: string; // config.json
+  configDir: string; // config.json, panels/
   claudeHome: string;
   /**
    * Claude Code's global config file (follow-up F11): `<homeDir>/.claude.json`, beside the default
@@ -22,6 +22,7 @@ export interface Places {
   locksDir: string; // <stateDir>/locks
   hookLog: string; // <stateDir>/hook.log
   configPath: string; // <configDir>/config.json
+  panelsDir: string; // <configDir>/panels
   binLink: string; // <homeDir>/.local/bin/skydeck
 }
 
@@ -97,6 +98,7 @@ export function resolvePlaces(
     locksDir: join(stateDir, 'locks'),
     hookLog: join(stateDir, 'hook.log'),
     configPath: join(configDir, 'config.json'),
+    panelsDir: join(configDir, 'panels'),
     binLink: join(homeDir, '.local', 'bin', 'skydeck'),
   };
 }

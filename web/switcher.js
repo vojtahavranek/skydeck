@@ -54,6 +54,8 @@ const ITEM_PX = 40;
  * @property {(sessionIds: string[]) => void} restore   Enter on the restore offer (E12)
  * @property {() => void} settings   Enter on (or a click on) the settings command (F36)
  * @property {() => void} tour   Enter on (or a click on) the tour command (F41)
+ * @property {(name: string, title: string) => void} panel   Enter on (or a click on) a panel's
+ *   command (S2 12.8)
  * @property {() => void} closed   once whenever it closes, whatever closed it
  * @property {() => string} now   the server's now (stage D's serverNow), for ages
  * @property {() => string} timeZone   the page's time zone, for the offer's time (stage C's)
@@ -62,7 +64,7 @@ const ITEM_PX = 40;
 /**
  * One entry of the panel: the offer, F36's settings command, F41's tour command or an item, and
  * its element.
- * @typedef {{ key: string, element: HTMLElement, offer: RestoreOffer | null, item: SwitchItem | null, settings?: true, tour?: true }} Entry
+ * @typedef {{ key: string, element: HTMLElement, offer: RestoreOffer | null, item: SwitchItem | null, settings?: true, tour?: true, panel?: { name: string, title: string } }} Entry
  */
 
 /**
@@ -207,6 +209,26 @@ export function createSwitcher(root, deps) {
       choose(entry);
     }
   });
+  /** The panels' commands by their entry's key, kept across the lists so that a click holds.
+   *  @type {Map<string, HTMLElement>} */
+  const panelLines = new Map();
+  /** As the other commands, a click acts as Enter does: it runs only what was turned on.
+   *  @param {string} key */
+  const makePanelLine = (key) => {
+    const line = element('switcher-offer', 'div');
+    line.dataset['offer'] = 'panel';
+    line.addEventListener('click', (event) => {
+      if (event.detail > 1 || !current()) {
+        return;
+      }
+      const entry = entries.find((candidate) => candidate.key === key);
+      if (entry !== undefined) {
+        choose(entry);
+      }
+    });
+    panelLines.set(key, line);
+    return line;
+  };
   const foot = element('switcher-foot', 'div');
   const keys = element('switcher-keys');
   const cut = element('switcher-cut');
@@ -261,6 +283,8 @@ export function createSwitcher(root, deps) {
       deps.settings();
     } else if (entry.tour === true) {
       deps.tour();
+    } else if (entry.panel !== undefined) {
+      deps.panel(entry.panel.name, entry.panel.title);
     } else if (entry.offer !== null) {
       deps.restore([...entry.offer.sessionIds]);
     } else if (entry.item !== null) {
@@ -295,11 +319,13 @@ export function createSwitcher(root, deps) {
         ? 'open the settings'
         : entry?.tour === true
           ? 'start the tour'
-          : entry?.offer != null
-            ? 'restore'
-            : entry?.item != null && pickResumes(entry.item.row)
-              ? 'resume here'
-              : 'switch';
+          : entry?.panel !== undefined
+            ? 'open or close the panel'
+            : entry?.offer != null
+              ? 'restore'
+              : entry?.item != null && pickResumes(entry.item.row)
+                ? 'resume here'
+                : 'switch';
     const more = connected && payload !== null && Number.isInteger(payload.more) ? payload.more : 0;
     setText(keys, switcherFooter(action, more));
   };
@@ -430,6 +456,13 @@ export function createSwitcher(root, deps) {
       if (payload.tour === true) {
         next.push({ key: 'tour', element: tourLine, offer: null, item: null, tour: true });
         children.push(tourLine);
+      }
+      for (const panel of payload.panels ?? []) {
+        const key = `panel ${panel.name}`;
+        const line = panelLines.get(key) ?? makePanelLine(key);
+        setText(line, `Panel: ${panel.title} (${panel.name})`);
+        next.push({ key, element: line, offer: null, item: null, panel });
+        children.push(line);
       }
       const listed = Array.isArray(payload.items) ? payload.items : [];
       /** @type {Set<string>} */

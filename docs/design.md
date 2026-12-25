@@ -67,8 +67,9 @@ section first.
 7. **Never resume one session twice.** Two processes on one session interleave one transcript.
 8. **Local only.** No network service, no account, no telemetry, and nothing is applied without
    a click. The network is used only by: the `gh` command line (the status of pull requests and
-   GitHub issues); the user's own ticket-status programs; `skydeck update`'s `git fetch`; and the
-   window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
+   GitHub issues); the user's own ticket-status programs; the programs of panels the user turned on;
+   the git clone of "skydeck panel add" and "update", typed by the user; `skydeck update`'s
+   `git fetch`; and the window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
    hour (a setting makes it every 15 minutes or every day, or turns it off) to say whether a newer
    skydeck is there (design-step-2.md 16.5). That last use is the owner's decision of 2026-11-21
    (issue #163); how often, of 2026-11-24.
@@ -749,7 +750,22 @@ The interactive list is built as two pure functions — `reduce(model, key)` and
 | `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window, printing its id and label (design-step-2.md 11.4). |
 | `skydeck resume <ref> [--here \| --tab \| --window] [-- <claude flags>]` | Resume one session (7.6); with `--`, with the flags after it in place of the recorded ones (7.6 "Other flags"); `--window` in the skydeck window (design-step-2.md 11.4). |
 | `skydeck restore [--all] [--dry-run] [--yes]` | Bring back what was open (7.8). |
+| `skydeck panel add <owner/repo> [--name <name>]` / `panel update <name>` / `panel remove <name>` | Panels of the window (9.1; design-step-2.md 12.6) from GitHub; below. |
 | `skydeck install` / `uninstall [--purge]` / `doctor` | Section 8. |
+
+**`skydeck panel`.** `add` runs `git clone --depth 1` of `https://github.com/<owner>/<repo>.git`, only
+of that form, with the terminal, so that git can ask for a login. The clone goes into a folder
+beside the panels whose name starts with `.` (an `add` that was cut off can leave one; the next
+clone after a day removes it), its `.git` is removed, and it is looked at by the rules of 9.1: a
+repository that breaks one is refused and nothing is left. Then it is renamed into its place and its
+origin written down (design-step-2.md 10.2), turned off. The panel's name is the repository's in
+small letters, or `--name`; one in use is refused. The command prints the program the panel will run.
+Nothing of a panel runs here: it is turned on in the window. `update` clones again, only a panel that
+was added so and is no symbolic link. The same commit changes nothing and leaves it on; another one
+replaces the folder and turns it off. `remove` takes any panel away, also one made by hand. What an
+update replaces and what is removed is moved to `panels/.previous/<name>`, where the one before it is
+deleted; of a panel whose folder is a symbolic link only the link is removed. A running window ends a
+panel that was updated or removed at its next look (design-step-2.md 7.12).
 
 **`<ref>`** is resolved in this order: a full session id; a unique id prefix of at least 4
 characters, searched among all known sessions; a label equal to the text, searched among the
@@ -1239,7 +1255,10 @@ could not be resumed; see above`).
   looked at, or holds anything else — `notes.txt`, an editor's backup, a directory where skydeck
   keeps a file — is left alone, whole; the others are still purged, and the command ends with
   `skydeck is uninstalled, but --purge did not remove <folder>: it <why>` (the entry in the way
-  when there is one) and exit 1. The window's runtime folders are purged the same way (S2 16.2). Before
+  when there is one) and exit 1. `panels/` in the configuration folder (9.1) holds the user's own
+  files: it and the folder stay, skydeck's files in that folder go, the command says `kept
+  <configDir>/panels: your panels`, and the exit code is 0; an empty one goes too. Which panels were
+  on goes with the database, so after a new install they are all off. The window's runtime folders are purged the same way (S2 16.2). Before
   anything is undone, `--purge` refuses (exit 1, nothing changed) while `SKYDECK_HOME`,
   `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` or `XDG_RUNTIME_DIR` is set but ignored by
   9.1's rule, or `HOME` is set but empty or relative (the home directory is `HOME` as it is, so
@@ -1335,7 +1354,7 @@ could not be resumed; see above`).
 |---|---|---|
 | `dataDir` | `${XDG_DATA_HOME:-~/.local/share}/skydeck` | `skydeck.db` and the copies kept before its migrations (9.2), the `node` and `skydeck-hook` links. |
 | `stateDir` | `${XDG_STATE_HOME:-~/.local/state}/skydeck` | `spool/`, `hook.log`; `locks/` is created but unused (resume locks are in the database, 7.6). Since step 2 also the window's logs (design-step-2.md 4.2), among them `update.log`, the log of an update started from the window (follow-up F38), and from issue #205 `theme`, the window's light or dark. |
-| `configDir` | `${XDG_CONFIG_HOME:-~/.config}/skydeck` | `config.json`. |
+| `configDir` | `${XDG_CONFIG_HOME:-~/.config}/skydeck` | `config.json`, and `panels/`, a folder for each panel of the window (below). |
 | `claudeHome` | the configuration key `claudeHome`, else `$CLAUDE_CONFIG_DIR`, else `~/.claude` | Claude Code's own files. |
 | `claudeGlobalConfig` | `<claudeHome>/.claude.json` when the configuration key or `$CLAUDE_CONFIG_DIR` names `claudeHome`, else `~/.claude.json`; also `~/.claude.json` when the configuration key is the default `~/.claude` written out (those sessions run without `CLAUDE_CONFIG_DIR`), unless `$CLAUDE_CONFIG_DIR` names that same directory, when it is `~/.claude/.claude.json` | Claude Code's global config file (follow-up F11). Claude Code keeps it in the home directory, and inside `CLAUDE_CONFIG_DIR` when that is set; a configured `claudeHome` stands for the `CLAUDE_CONFIG_DIR` Claude Code runs with, since only that variable moves Claude Code's home. |
 
@@ -1361,6 +1380,22 @@ design-step-2.md 16.4; default `here`), `wezterm.domain`, `groupPattern`, `first
 Unknown keys are an error. The file is the user's, written by hand, or from follow-up F36 by the
 window's settings screen one plain key at a time (design-step-2.md 12.13; `config.json.skydeck-backup`
 beside it is that screen's copy, kept the first time a server writes over the file); every command reads it at each run.
+
+**Panels.** Each folder of `<configDir>/panels/` is one panel of the window; the folder may be a
+symbolic link. Its name is the panel's: small letters, digits and `-`, at most 40. It holds
+`panel.html`, the page, at most 2 MB, and `panel.json`, at most 16 KB:
+
+| Key | Meaning |
+|---|---|
+| `title` | 1 to 60 characters, shown in the window. Required. |
+| `program` | The program and its arguments, a list of 1 to 32 words of at most 1,024 characters. Without it the panel is only a page. |
+
+Other keys are ignored: a later version may add some. Everything else in the folder is the panel's
+own. Both files must be plain files, no links; the folder and `panels/` must belong to the user and
+not be writable by every user, since the program of a panel that is turned on is run. A folder that
+breaks a rule is listed with the reason and cannot be turned on. At most 50 panels are read, by
+name; names that start with `.` are skipped (`.previous/`, 7.5). Whether a panel is turned on is not in the folder but
+in the database (9.2).
 
 ### 9.2 Database
 
@@ -1471,7 +1506,8 @@ adds migration 5 (the nullable column `parked_at_ns` of `session_meta`, the time
 and #207 migration 6 (the nullable column `uptime_cs` of `events`, 5.3 "Order"); the mark unread
 adds migration 7 (the nullable columns `unread_seq` and `unread_ns` of `attention`, the window's
 mark of design-step-2.md 12.4, set by the user). Their SQL is in
-design-step-2.md 10.2. A migration is never undone: a database migrated by a newer skydeck is
+design-step-2.md 10.2. Panels need no migration: which are turned on, and where the fetched ones
+came from, is the `kv` entry `panels` (design-step-2.md 10.2). A migration is never undone: a database migrated by a newer skydeck is
 refused by an older one at its open ("written by a newer skydeck").
 
 The way back is a copy (follow-up F21). Before the first migration an open runs on a database that
@@ -1529,6 +1565,7 @@ a copy back. No migration, setting or command comes with it.
 | `src/sessions/` | Ingest, reconcile, the transcript scan, derived state and marks (6), the list model, reference resolution, the resume guard and lock, restore planning and running. | platform, text, store, claude, github (its pure functions: the scan attaches pull requests by key, the list computes the chip), terminals (as an interface) |
 | `src/github.ts` | Pull-request keys, batched status, cache rules (7.3); from F19 also GitHub issues' keys and batched status, and which provider takes a ticket's address (`statusProvider`: a configured rule, else a GitHub issue). | platform, store |
 | `src/ticket-status.ts` | A ticket's status (F19, 7.3): the configured program and its answer, when a status is due, the fetch that saves it. | github, platform, sessions (the ticket's name), store, text |
+| `src/panels/` | The window's panels on disk (9.1), `folder.ts`, and which are turned on and where they came from, `record.ts`; `add.ts`, `skydeck panel` (7.5), runs git. Runs nothing of a panel. | platform, text, store, update (`git.ts`), sessions (`problems.ts`) |
 | `src/terminals/` | The terminal interface and its implementations: `here` (handoff file), `wezterm`. | platform, text |
 | `src/update/` | Follow-up F38 (design-step-2.md 16.5): the look for a newer skydeck, one copy for `skydeck update`, the window's server and `doctor` — how skydeck runs git on its own checkout and the window's fetch that never asks (`git.ts`, moved from `src/cli/update-git.ts`), the look in the command's and the window's order and `--check`'s lines (`look.ts`), the notes of what is new an update brings (`news.ts`, the files of `docs/news/`), the stored outcome (`record.ts`). | platform, text, store (types), the window's protocol types |
 | `src/cli/` | Arguments, commands, output formats, the interactive list. | everything above |

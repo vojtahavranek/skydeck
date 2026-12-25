@@ -8,6 +8,8 @@ import { extname } from 'node:path';
 import { SkydeckError } from '../platform/errors.ts';
 import type { Files } from '../platform/types.ts';
 import { readBuild } from './build.ts';
+import { panelFrame } from './panel-frame.ts';
+import type { PanelFrame } from './panel-frame.ts';
 import { readManifest, verifyVendored } from './vendor.ts';
 
 export interface Assets {
@@ -16,10 +18,18 @@ export interface Assets {
   keeperCode: string;
   /**
    * By the path of a request without its query: '/' (index.html with the build put in),
-   * '/manifest.webmanifest' (the manifest with the build put in), '/favicon.ico' or
-   * '/assets/<build>/<path in the checkout>'. null when the path is not on the list.
+   * '/manifest.webmanifest' (the manifest with the build put in), '/favicon.ico',
+   * '/panel-frame' (panel-frame.ts) or '/assets/<build>/<path in the checkout>'. null when the
+   * path is not on the list.
    */
-  get(path: string): { body: Uint8Array; type: string } | null;
+  get(path: string): Asset | null;
+}
+
+export interface Asset {
+  body: Uint8Array;
+  type: string;
+  /** In place of `securityHeaders`: the panel's frame has a policy of its own (S2 15.6). */
+  headers?: Record<string, string | string[]>;
 }
 
 const KEEPER = 'bin/skydeck-keeper';
@@ -28,13 +38,15 @@ const INDEX = 'web/index.html';
  *  to be confused with vendor/MANIFEST.json, the list of the vendored files. */
 const PAGE_MANIFEST = 'web/manifest.webmanifest';
 const FAVICON = 'web/icons/favicon.ico';
+/** The boot script of a panel's frame, served inside that frame's document only. */
+const PANEL_FRAME = 'web/panel-frame.js';
 /** The contract with web/index.html (task 26) and the page's manifest: every occurrence becomes
  *  `/assets/<build>/`. */
 const PLACEHOLDER = '/assets/__VERSION__/';
-/** Files of web/ not on the versioned list: the type checker's, and index.html and the page's
+/** Files of web/ not on the versioned list: the type checker's, index.html and the page's
  *  manifest, which are served with the build put in at their own paths (as they are on disk, they
- *  would name files of no build). */
-const NOT_SERVED = new Set(['web/tsconfig.json', INDEX, PAGE_MANIFEST]);
+ *  would name files of no build), and the panel frame's script. */
+const NOT_SERVED = new Set(['web/tsconfig.json', INDEX, PAGE_MANIFEST, PANEL_FRAME]);
 /** Vendored files the page loads: the bundles and the stylesheet (S2 16.6). */
 const LOADED_FROM_VENDOR = /\.(mjs|css)$/;
 
@@ -72,10 +84,10 @@ function withBuild(file: Uint8Array, build: string): Uint8Array {
  * manifest web/manifest.webmanifest as '/manifest.webmanifest' only, each with the build put in),
  * the vendored files of vendor/MANIFEST.json that the page loads (`vendor/xterm/**` .mjs and
  * .css) and bin/skydeck-keeper; web/icons/favicon.ico is also served as '/favicon.ico' (S2 8.2.1,
- * 12.12). Refuses (Error) when verifyVendored
- * reports a problem. A missing or empty web/ is no error (task 23's tests run before task 26
- * creates it): then `GET /` is 404, as are the page manifest's and the icon's paths for a checkout
- * without them.
+ * 12.12), and web/panel-frame.js only inside '/panel-frame' (S2 15.6). Refuses (Error) when
+ * verifyVendored reports a problem, or the panel frame's script cannot stand inline. A missing or
+ * empty web/ is no error (task 23's tests run before task 26 creates it): then `GET /` is 404, as
+ * are the page manifest's, the icon's and the panel frame's paths for a checkout without them.
  *
  * Every file is read once, by `readBuild`, and the build is the hash of exactly the bytes served
  * (S2 8.2.1). A served vendored file must have vendor/MANIFEST.json's hash in those bytes too, so
@@ -99,7 +111,7 @@ export function loadAssets(files: Files, appRoot: string): Assets {
     refuse(`${KEEPER} is not UTF-8`);
   }
 
-  const served = new Map<string, { body: Uint8Array; type: string }>();
+  const served = new Map<string, Asset>();
   const prefix = `/assets/${build}/`;
   for (const [path, body] of read) {
     if (path.startsWith('web/') && !NOT_SERVED.has(path)) {
@@ -131,16 +143,28 @@ export function loadAssets(files: Files, appRoot: string): Assets {
   if (favicon !== undefined) {
     served.set('/favicon.ico', { body: favicon, type: typeOf(FAVICON) });
   }
+  const panelScript = read.get(PANEL_FRAME);
+  if (panelScript !== undefined) {
+    let frame: PanelFrame;
+    try {
+      frame = panelFrame(panelScript);
+    } catch (error) {
+      refuse(`${PANEL_FRAME}: ${(error as Error).message}`);
+    }
+    served.set('/panel-frame', { ...frame, type: HTML });
+  }
   return { build, keeperCode, get: (path) => served.get(path) ?? null };
 }
 
-/** The headers every answer carries (the policy with the port, nosniff, DENY, no-referrer). */
+/** The headers every answer but the panel frame's carries (the policy with the port, nosniff, DENY,
+ *  no-referrer). */
 export function securityHeaders(port: number): Record<string, string> {
   return {
     'Content-Security-Policy':
       "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
       "img-src 'self' data:; font-src 'self'; manifest-src 'self'; " +
-      `connect-src 'self' ws://127.0.0.1:${port}; base-uri 'none'; form-action 'none'; ` +
+      `connect-src 'self' ws://127.0.0.1:${port}; ` +
+      `frame-src http://127.0.0.1:${port}/panel-frame; base-uri 'none'; form-action 'none'; ` +
       "frame-ancestors 'none'",
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
@@ -182,9 +206,10 @@ export function httpHandler(
       body: Uint8Array,
       cache: string,
       extra: Record<string, string> = {},
+      security: Record<string, string | string[]> = securityHeaders(bound),
     ): void => {
       res.writeHead(status, {
-        ...securityHeaders(bound),
+        ...security,
         'Content-Type': type,
         'Content-Length': String(body.byteLength),
         'Cache-Control': cache,
@@ -218,6 +243,6 @@ export function httpHandler(
     }
     // Immutable only under the versioned path: '/', the manifest and the icon keep their address.
     const cache = path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-store';
-    answer(200, asset.type, asset.body, cache);
+    answer(200, asset.type, asset.body, cache, {}, asset.headers);
   };
 }

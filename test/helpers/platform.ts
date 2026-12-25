@@ -9,6 +9,10 @@ import type {
   Detached,
   DetachedOptions,
   Ns,
+  Piped,
+  PipedEnd,
+  Pipes,
+  PipesOptions,
   Platform,
   Proc,
   Processes,
@@ -395,6 +399,115 @@ export function fakeProcesses(
   };
 }
 
+/** One program of `fakePipes`: what it was started with, and what a test makes it do. */
+export interface FakePiped {
+  command: string;
+  args: readonly string[];
+  options: PipesOptions;
+  /** Every line written to its stdin, in order. */
+  stdin: string[];
+  paused: boolean;
+  ended: boolean;
+  /** How often `kill` was called while it ran. */
+  kills: number;
+  /** While true a write answers `full`; `drain()` ends it and tells who asked. */
+  full: boolean;
+  drain(): void;
+  /** Lines of stdout; while paused they wait for the resume or the end. */
+  print(...lines: string[]): void;
+  printTooLong(): void;
+  /** It ends: by itself with status 0, or as `end` says. Nothing when it already has. */
+  end(end?: Partial<PipedEnd>): void;
+}
+
+export interface FakePipes extends Pipes {
+  /** Every program started, in order; one whose start was rejected too. */
+  programs: FakePiped[];
+}
+
+/**
+ * Pipes that start nothing. `answer` is awaited before a start resolves; what it throws or rejects
+ * with is the rejection. As with the real ones, `kill` ends the program a moment later with
+ * SIGKILL, and no line comes before `resume()` has returned.
+ */
+export function fakePipes(answer?: (program: FakePiped) => void | Promise<void>): FakePipes {
+  const programs: FakePiped[] = [];
+  let nextPid = 6000;
+  return {
+    programs,
+    async start(command, args, options) {
+      const waiting: (() => void)[] = [];
+      let wasFull = false;
+      let drained = (): void => {};
+      const flush = (): void => {
+        while (waiting.length > 0 && (!program.paused || program.ended)) waiting.shift()?.();
+      };
+      const program: FakePiped = {
+        command,
+        args,
+        options,
+        stdin: [],
+        paused: false,
+        ended: false,
+        kills: 0,
+        full: false,
+        drain() {
+          program.full = false;
+          if (wasFull) {
+            wasFull = false;
+            drained();
+          }
+        },
+        print(...lines) {
+          for (const line of lines) waiting.push(() => options.onLine(line));
+          flush();
+        },
+        printTooLong() {
+          waiting.push(options.onLongLine);
+          flush();
+        },
+        end(end = {}) {
+          if (program.ended) return;
+          program.ended = true;
+          flush();
+          const code = end.signal === undefined ? 0 : null;
+          options.onEnd({ code, signal: null, stderrTail: '', ...end });
+        },
+      };
+      programs.push(program);
+      await answer?.(program);
+      const piped: Piped = {
+        pid: ++nextPid,
+        write(line) {
+          if (program.ended) return 'ended';
+          if (program.full) {
+            wasFull = true;
+            return 'full';
+          }
+          program.stdin.push(line);
+          return 'ok';
+        },
+        onDrain(callback) {
+          drained = callback;
+        },
+        pause() {
+          program.paused = !program.ended;
+        },
+        resume() {
+          program.paused = false;
+          queueMicrotask(flush);
+        },
+        kill() {
+          if (program.ended) return;
+          program.kills++;
+          queueMicrotask(() => program.end({ signal: 'SIGKILL' }));
+        },
+      };
+      return piped;
+    },
+  };
+}
+
 export interface TestPlatformOptions {
   /** Passed to sandbox.env(); a function gets the sandbox first (for paths inside it). */
   env?: Record<string, string | undefined> | ((s: Sandbox) => Record<string, string | undefined>);
@@ -421,9 +534,10 @@ export interface TestPlatform<
   P extends Proc = FakeProc,
   R extends Runner = FakeRunner,
   X extends Processes = FakeProcesses,
+  I extends Pipes = FakePipes,
 > {
   /**
-   * testPlatform: real Files and net; fake clock, proc, runner and processes; env =
+   * testPlatform: real Files and net; fake clock, proc, runner, processes and pipes; env =
    * sandbox.env(options.env); homeDir and cwd = sandbox.home; uuid() returns
    * 00000000-0000-4000-8000-00000000000<n> (n = 1, 2, …); randomBytes 0, 1, 2, … across calls;
    * pid 4000, the real uid, userName 'tester'; loginShell the sandbox's stand-in shell
@@ -436,12 +550,13 @@ export interface TestPlatform<
   proc: P;
   runner: R;
   processes: X;
+  pipes: I;
   /** resolvePlaces(platform.env, sandbox.home, null) */
   places: Places;
 }
 
 /** realTestPlatform's: every part real. */
-export type RealTestPlatform = TestPlatform<Clock, Proc, Runner, Processes>;
+export type RealTestPlatform = TestPlatform<Clock, Proc, Runner, Processes, Pipes>;
 
 /**
  * The test platform for logic: fake clock, /proc, runner and processes (see TestPlatform). Pass
@@ -467,6 +582,7 @@ export function testPlatform(
   const real = realPlatform({ refuseWindows: true });
   const processes =
     options.realProcesses === true ? ownProcessesOnly(real.processes) : fakeProcesses();
+  const pipes = fakePipes();
   let uuids = 0;
   let randoms = 0;
   const platform: Platform = {
@@ -475,6 +591,7 @@ export function testPlatform(
     proc,
     runner,
     processes,
+    pipes,
     net: real.net,
     env,
     homeDir: s.home,
@@ -496,6 +613,7 @@ export function testPlatform(
     proc,
     runner,
     processes,
+    pipes,
     places: resolvePlaces(env, s.home, null),
   };
 }
@@ -546,9 +664,9 @@ const REAL_PROGRAMS = [
  * A platform for tests that start a keeper, the stand-in or a server, or judge a real process
  * alive (A36): the real clock, /proc (and so the boot id, unless `options.bootId` overrides what
  * bootId() reports), runner (a run without env or cwd gets the sandbox's environment and home),
- * processes, net and randomBytes; pid = process.pid, the real uid and
+ * processes, pipes, net and randomBytes; pid = process.pid, the real uid and
  * userName; loginShell the sandbox's stand-in shell; homeDir and cwd = the sandbox's home, appRoot = the repository, env =
- * sandbox.env(options.env). Its runner and processes refuse Windows programs always (A32), whatever
+ * sandbox.env(options.env). Its runner, processes and pipes refuse Windows programs always (A32), whatever
  * any environment says. python3, sh and the other programs of REAL_PROGRAMS are linked into the
  * sandbox's bin.
  */
@@ -584,6 +702,7 @@ export function realTestPlatform(
     proc,
     runner,
     processes: real.processes,
+    pipes: real.pipes,
     net: real.net,
     env,
     homeDir: s.home,
@@ -605,6 +724,7 @@ export function realTestPlatform(
     proc,
     runner,
     processes: real.processes,
+    pipes: real.pipes,
     places: resolvePlaces(env, s.home, null),
   };
 }

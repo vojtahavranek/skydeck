@@ -384,6 +384,10 @@ test('the status buttons', async (t) => {
     assert.equal(await panelShown(page), true);
     await page.click('#terminal');
     assert.equal(await panelShown(page), false, 'a click elsewhere closes it');
+    await page.click('.status-button');
+    assert.equal(await panelShown(page), true);
+    await page.evaluate(() => dispatchEvent(new Event('blur')));
+    assert.equal(await panelShown(page), false, 'a click into a panel’s frame closes it');
   });
 
   await t.test(
