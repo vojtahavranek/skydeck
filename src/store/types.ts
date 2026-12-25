@@ -253,6 +253,8 @@ export type KvKey =
   | 'window_carry_over_since'
   | `window_carry_over:${string}`
   | 'window_carry_over_ticks'
+  // The panels turned on and where the fetched ones came from (S2 10.2): a JSON object by name.
+  | 'panels'
   // A resume lock (design 7.6, D16): the decimal time in ns it was taken, then `:<id>` of the
   // session's latest event at that moment (0 when it had none; a bare time is a lock an earlier
   // version wrote); one per session id.

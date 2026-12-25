@@ -28,6 +28,7 @@ describe('resolvePlaces (home /h)', () => {
       locksDir: '/h/.local/state/skydeck/locks',
       hookLog: '/h/.local/state/skydeck/hook.log',
       configPath: '/h/.config/skydeck/config.json',
+      panelsDir: '/h/.config/skydeck/panels',
       binLink: '/h/.local/bin/skydeck',
     });
   });
