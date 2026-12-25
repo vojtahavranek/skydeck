@@ -81,6 +81,10 @@
 //                           the dependency throws (500); `answer:<JSON>`: that value as it is,
 //                           whatever its shape. Unset: no dependency, so the route is 404
 //                           `route: unknown`, as a server before it answers it
+// S2 7.11's route:
+//   FAKE_SERVE_END_WATCHES  `<n>`: `POST /end-watches` says that it ended n watches; `silent`: it is
+//                           never answered. Unset: no dependency, so the route is 404
+//                           `route: unknown`, as a server before it answers it
 // A value of these of another form ends the fake at once (exit 2), as for the timed options.
 // It writes one line to stdout and one to stderr at start (so that a test sees where they go)
 // and prints `ready` on stdout once server.json is written (idle: at once). It ends itself when
@@ -176,6 +180,7 @@ refuseMalformed('FAKE_SERVE_ENV_DIGEST', /^(copy:.*|throws|answer:.*)$/s, (text)
       ? isJson(text.slice('answer:'.length))
       : true,
 );
+refuseMalformed('FAKE_SERVE_END_WATCHES', /^(silent|0|[1-9][0-9]*)$/);
 
 const mode = env.FAKE_SERVE_MODE ?? 'serve';
 if (mode === 'exit') {
@@ -266,10 +271,20 @@ async function serve(silent: boolean): Promise<void> {
     },
     ...stageC(),
     ...envDigestOf(env.FAKE_SERVE_ENV_DIGEST),
+    ...(/^[0-9]/.test(env.FAKE_SERVE_END_WATCHES ?? '')
+      ? { endWatches: () => Number(env.FAKE_SERVE_END_WATCHES) }
+      : {}),
   });
   const listener = await platform.net.listenHttp(
     { path: files.serverSock },
-    { request: silent ? () => {} : withLaunchStatus(handler) },
+    {
+      request: silent
+        ? () => {}
+        : (req, res) => {
+            if (env.FAKE_SERVE_END_WATCHES === 'silent' && req.url === '/end-watches') return;
+            withLaunchStatus(handler)(req, res);
+          },
+    },
   );
   stop = async () => {
     platform.files.remove(files.serverJson);

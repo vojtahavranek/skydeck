@@ -47,6 +47,11 @@ export interface ControlClient {
   dropToken(id: string): Promise<void>;
   shutdown(): Promise<void>;
   /**
+   * S2 7.11: `POST /end-watches`, waiting `timeoutMs` for the answer: how many watches the server
+   * ended. Rejects as the others, also for the 404 of a server before the route.
+   */
+  endWatches(timeoutMs: number): Promise<number>;
+  /**
    * Issue #235: `POST /env-digest` with `key` (32 bytes, sent as base64url; a RangeError, and
    * nothing sent, for another length), waiting `timeoutMs` (5 s by default) for the answer.
    * 'unknown-route' for a 404 whose kind starts with `route` (a server before the route); rejects
@@ -250,6 +255,10 @@ export function controlClient(net: Net, sockPath: string, clock?: Clock): Contro
     },
     async shutdown() {
       await request({ method: 'POST', path: '/shutdown' }, readOk);
+    },
+    async endWatches(timeoutMs) {
+      const answer = await asked({ method: 'POST', path: '/end-watches' }, timeoutMs);
+      return readAnswer(answer, 'POST /end-watches', readEnded);
     },
     async envDigest(key, timeoutMs = REQUEST_TIMEOUT_MS) {
       if (!(key instanceof Uint8Array) || key.length !== ENV_KEY_BYTES) {
@@ -744,6 +753,12 @@ const readDropped: Reader<boolean> = (body) =>
   isObject(body) && typeof body['ok'] === 'boolean' ? body['ok'] : null;
 
 const readOk: Reader<true> = (body) => (isObject(body) && body['ok'] === true ? true : null);
+
+/** `POST /end-watches`'s answer: its `ended`, a whole number from 0. */
+const readEnded: Reader<number> = (body) => {
+  const ended = isObject(body) && body['ok'] === true ? body['ended'] : null;
+  return typeof ended === 'number' && Number.isSafeInteger(ended) && ended >= 0 ? ended : null;
+};
 
 /**
  * Issue #235: `POST /env-digest`'s answer: `variables` pairs of a name (not empty, each once) and

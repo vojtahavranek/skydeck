@@ -191,7 +191,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<runtimeDir>` | The server chooses it by the first rule that applies: `$SKYDECK_HOME/run` when `SKYDECK_HOME` counts (design 9.1: non-empty and absolute) — always, whatever `XDG_RUNTIME_DIR` says, so that a test or a trial installation never reaches the real server or the real keepers; else `$XDG_RUNTIME_DIR/skydeck-<store id>` when `XDG_RUNTIME_DIR` counts by the same rule, is a directory owned by the user and not readable by others, and systemd keeps it while the user has no login session (lingering: `/var/lib/systemd/linger/<user>` exists; without it, systemd removes the directory when the last terminal closes, and with it every keeper socket); else `<stateDir>/run-<store id>`. `<store id>` is the first 8 hex digits of the sha256 of the store's path, so two installations never share a runtime directory. The server records the directory it uses in the store (`kv` `window_runtime_dir`, 10.2) when it takes its lock, and leaves the record while any keeper lives. **A starting server follows the record first**: when it names a directory that exists and holds a keeper alive by its `.pid` line, the server uses that directory, whatever its own environment would give, so that it finds the keepers a server started with another environment left there; a record whose directory is missing or holds nothing alive is ignored, and the server chooses by the rule and replaces the record. **Commands follow the record**, not their own environment — a command run without `XDG_RUNTIME_DIR` (from cron, `wsl.exe --exec`, `sudo -u`) still finds the server and the keepers — and resolve the rule themselves only when there is no record. `uninstall --purge` looks in the recorded directory and in every directory the rule can give (16.2). The keep-alive script is given the directory as an argument (6.1). Created with mode 700. Holds `server.json`, `server.sock`, `server.pid`, `keeper-<build>.py`, `interop`, `keepalive.pid`, `keepalive.interop` and `terms/`. `XDG_RUNTIME_DIR` is emptied when WSL stops; the others are not, so the server treats anything there from another boot as stale (6.3, 7.8). A test asserts that with `SKYDECK_HOME` set nothing is created or opened outside it (17.3). |
 | `<runtimeDir>/server.json` | The running server: `pid`, `procStart`, `bootId`, `port`, `serverId` (random per start), `build` (16.5), `checkout` (its `appRoot`), `startedAt`, and where its environment came from (5.2). Mode 600. Written after the server listens, removed when it stops. |
 | `<runtimeDir>/server.sock` | The server's unix socket for the command line (8.3), mode 600. |
-| `<runtimeDir>/server.pid`, `keepalive.pid`, `terms/<terminal id>.pid` | One line each, `<pid> <process start> <boot id>`, for the server, the keep-alive script and each keeper: the keep-alive script reads them (it cannot read JSON), and every reader judges them by design 5.5's liveness rule (boot id, pid and process start), never by the pid alone. A reader that cannot tell — the boot id cannot be read, or reading `/proc` fails — counts the line as unknown, not dead: nothing is ever removed, ended or given up on an unknown line; only a dead one allows removing a socket or a `.pid` file. A keeper's line has two more fields, its keeper version and `started` (0 or 1), so that `doctor` and `uninstall` need not connect to it (16.2, 16.3); from keeper version 4 the line of a session's shell's keeper (7.10) has a sixth, the word `shell` (`<pid> <process start> <boot id> 4 1 shell`), and a session terminal's keeps five. A skydeck before shells reads three or five fields and nothing else, so to it a shell's keeper holds no line (7.7). The keep-alive script reads the first three fields of any form and ignores the rest, so a shell's keeper keeps WSL running too (6.1); its own comment still speaks of "a keeper's two extra fields", as the script is not edited for shells. Written through a temporary name and a rename; removed by their owner when it ends, and by the server together with a keeper's socket when it finds that keeper dead. |
+| `<runtimeDir>/server.pid`, `keepalive.pid`, `terms/<terminal id>.pid` | One line each, `<pid> <process start> <boot id>`, for the server, the keep-alive script and each keeper: the keep-alive script reads them (it cannot read JSON), and every reader judges them by design 5.5's liveness rule (boot id, pid and process start), never by the pid alone. A reader that cannot tell — the boot id cannot be read, or reading `/proc` fails — counts the line as unknown, not dead: nothing is ever removed, ended or given up on an unknown line; only a dead one allows removing a socket or a `.pid` file. A keeper's line has two more fields, its keeper version and `started` (0 or 1), so that `doctor` and `uninstall` need not connect to it (16.2, 16.3); from keeper version 4 the line of a session's shell's keeper (7.10), and from version 5 a watch's (7.11), has a sixth, the word `shell` (`<pid> <process start> <boot id> 5 1 shell`), and a session terminal's keeps five. A skydeck before shells reads three or five fields and nothing else, so to it a shell's keeper holds no line (7.7). The keep-alive script reads the first three fields of any form and ignores the rest, so a shell's keeper keeps WSL running too (6.1); its own comment still speaks of "a keeper's two extra fields", as the script is not edited for shells. Written through a temporary name and a rename; removed by their owner when it ends, and by the server together with a keeper's socket when it finds that keeper dead. |
 | `<runtimeDir>/keeper-<build>.py` | The keeper's code as the server read it at start (16.5): what new keepers run. Written by the server at start through a temporary name and a rename, mode 600. A running keeper has read its code when it started, so the server removes the files of other builds at start. |
 | `<runtimeDir>/keepalive.interop` | The keep-alive's `$WSL_INTEROP` (6.4). |
 | `<runtimeDir>/terms/<terminal id>.sock` | A keeper's unix socket, mode 600, in a directory of mode 700. |
@@ -230,6 +230,7 @@ Added to design 11:
 | `src/sessions/starting-row.ts` | The row of a new session whose program runs in the window and has not reported yet (7.5), the same for the window's list and for `ls`. Pure. | platform (types), text, `src/sessions/list.ts` |
 | `src/claude/lead-hints.ts` | The two hints `new --window` prints to a Claude Code session (11.4), which name Claude Code's own tools: constant texts. | — |
 | `src/cli/starting.ts` | What `ls` adds for those sessions (design 7.2): one `GET /status` (8.3) of at most 1 s, and the rows. | sessions, store, text, `src/window/`'s `client.ts`, `runtime.ts`, `protocol.ts`'s types and `MAY_START` |
+| `src/window/watches.ts` | 7.11: watching a session that runs in another terminal's tmux pane — the refusals and their words, the pane found from the session's terminal device (`paneOfTty`), the tmux client's arguments (`watchArgv`), the spec, the wait for its start, the end rule (`settle`). | platform, `env.ts`, `frames.ts`, `runtime.ts`, `shells.ts`, `terminals.ts` |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
 | `src/window/view/` | The page's view model as pure functions: sections, rows, the window's pull-request chip (12.3), attention, and through `search/` the blocks (the code's stacks), the switcher's ranking and the filter (12); from follow-up F37 the move of a session of Open by hand and the slots it gives out (`slot-moves.ts`, 12.9, 7.6); from follow-up F42 Open's order once a move made it the server's, the freeze and the places held after `/clear` (`open-sequence.ts`, 12.1); from follow-up F40 the parts of the offer to carry fields over after `/clear` (`carry-over.ts`, design 7.1: it imports no value). | sessions (types, the pure `isListed` of `src/sessions/list.ts`, and `startingRow`), text, and design 7.3's order of the pull-request states, `CHIP_ORDER` of `src/github.ts`, so that the order has one place (stage D, plan D4); design 7.4's `matchesFilter` stays for `ls` and the interactive list, and the window's filter is 12.8's (stage E, plan E1) |
@@ -239,6 +240,7 @@ Added to design 11:
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/buttons.js` | The status buttons and their panel (12.1): it draws the server's answers, sends an action and tells each text once in a window. | — |
+| `web/whole-texts.js` | One title bar (12.12): the whole text, as a tooltip, of each part of the title bar that `web/style.css` may cut short, only while the page's title bar takes the place of Edge's. | — |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
 | `vendor/xterm/` | The vendored xterm.js files (16.6). | — |
 
@@ -475,7 +477,9 @@ Options:
   the plan owner, follow-up "server-findable"). A `server.json` whose process cannot be judged (5.5's "unknown") stops the command
   with that error: nothing is signalled or given up on it. The server is skydeck's own process
   (2); keepers and their programs are never signalled and keep running.
-- `--stop`: stop the server the same way and start nothing. Sessions in the window keep running in
+- `--stop`: stop the server the same way and start nothing. A server that answers `GET /ping` is sent
+  `POST /end-watches` (7.11, 8.3) right before `POST /shutdown`; an error, the 404 of an older server
+  or no answer within 1 second is passed over. Sessions in the window keep running in
   their keepers; windows say that the server is gone (6.3).
 - `--new-secret`: stop the server (which forgets every token), replace the secret (15.2), clear the
   alarm (8.2.2), start a server and a window. Windows opened before cannot connect any more and say
@@ -755,6 +759,19 @@ directory, so no "UNC path" warning), and the arguments:
 --no-default-browser-check
 ```
 
+With configuration `window.appId` (an Edge app id, 32 letters a–p; default `null`) the first
+argument is two: `--app-id=<id>` and `--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:<port>/#t=<launch token>`.
+Edge then opens skydeck installed as an app in the window's profile, at the same address with the
+same token (seen with Edge started by hand with these arguments; a start by `skydeck window`, whose
+Edge is elevated, is W3's check), and only such an app gets the window controls overlay that lets the page's title bar
+take Edge's place (12.12); an `--app` window never does. The id is Edge's own and is not derived
+from the address, so it is configured, not computed; what Edge does with an id that is not
+installed in the profile was not tried (`skydeck window` then waits for a page as always, and with
+an id set its line about no window connecting names `window.appId`). An Edge
+on the same profile started with other rights (the window's Edge is started elevated, one from the
+Start menu or Win+R is not) makes Edge ask whether to restart the running one; Yes restarts it,
+and the sessions keep running, as they do whenever the window closes.
+
 `msedge.exe` hands off to an Edge that already runs on the same profile folder and exits at once
 (section 21), so its exit says nothing about the window; whether a page connected is what
 `skydeck window` waits for. It always passes the same port and profile folder.
@@ -1025,6 +1042,11 @@ lowercase hex): written only into the meta of the terminal a restart opens while
 replaces has a shell (11.2, 7.10). The hello echoes the fields of the meta's form. A shell's
 keeper writes its `.pid` line with the sixth field `shell` (4.2). Nothing else of the keeper
 changes: no frame, no timer, no signal.
+
+Keeper version 5 knows a third form, a **watch's** (7.11): its `meta` is `{ "kind": "watch",
+"sessionId": "<the watched session's id>", "target": "<its tmux pane, for the page>", "openedNs",
+"build", "dir" }`, exactly these six keys, and everything else is as a shell's: `file`, `argv` as
+given, a null `lock`, the sixth field of its `.pid` line.
 
 `openedNs` is the terminal's **opening stamp**: when the server opened it, the server's clock — but
 never a stamp that is not later than every opening stamp the server knows, those it gave and those
@@ -1610,7 +1632,7 @@ meanwhile, and the numbers need not ascend, until the next move or until a refre
 A session's shell (7.10) has no slot and is no candidate of #189's hand-out, of F44's withholding
 or of a move: each of those rules reads the listed terminals, and a shell is never listed. A
 shell's keeper that is still being found holds no number back either (above): its `.pid` line,
-read before its finding begins, says that it is a shell's. No
+read before its finding begins, says that it is a shell's. All of this holds for a watch (7.11) too. No
 shell is opened while a shell's keeper (or a `.pid` file of no form this build reads) may live
 that the server does not hold (7.10): it could be that terminal's own shell.
 
@@ -1653,6 +1675,18 @@ keeper's. An update and a switch back are tested both ways (17.2, 17.3):
   is gone and is ended although its session runs; and the keep-alive script of every build counts
   a shell's keeper (4.2), so WSL is kept running for it also where nothing shows it. Back on this
   build the shell is found again.
+
+Version 5 holds a watch (7.1, 7.11), within protocol 1: no frame is new or changed, and the specs,
+hellos and `.pid` lines of sessions' terminals and shells are as version 4's.
+
+- **This build and a version 4 keeper**: found, attached and ended as before; it holds no watch.
+- **A build that knows version 4 and a version 5 keeper of a session's terminal or shell**: as
+  usable to it as a version 4 one, since it asks only for the protocol and for version 3 or later
+  (its own tests of terminals and shells pass with this keeper file).
+- **That build and a watch's keeper**: named limit of a switch back. It refuses the hello
+  (`hello.meta.kind: wrong value`) and lists nothing for it, but the `.pid` line says `shell`, so it
+  opens no shell while the watch lives (7.10). `tmux kill-session -t skydeck-watch-<id>` ends it
+  (`tmux ls` names it). Back on this build the watch is found again.
 
 ### 7.8 When the program ends
 
@@ -1743,8 +1777,10 @@ process the window ends without being asked each time (design 2, principle 6).
 A session whose holder belongs to no terminal of the window runs in another terminal. The window
 lists it with the mark "running in another terminal" and, when selected, shows a card with the
 holder's pid, its terminal device (from `/proc/<pid>/fd/0`, when readable) and the project
-directory. It cannot be shown or typed into: the pty belongs to the other terminal, and taking it
-over would need `ptrace` or stealing input (section 21). It is never taken over. The resume guard
+directory. It cannot be typed into: the pty belongs to the other terminal, and taking it over would
+need `ptrace` or stealing input (section 21). It is never taken over. When that terminal is a tmux
+pane, the card's `Watch (read-only)` shows it in the window without typing into it (7.11); the
+button shows only for a terminal device (`/dev/pts/…`, `/dev/tty…`). The resume guard
 (design 7.6) is unchanged, so the window's Resume refuses it while it runs, with the guard's own
 message. Once it has ended it is a session like any other and can be resumed into the window.
 
@@ -1955,6 +1991,62 @@ nothing. Any keeper that may live unheld keeps a found shell whose owner is in d
 running for as long: nothing ends it, and each server start looks again. After WSL stops a shell is
 gone and is not restored. A switch back to a build before shells leaves them running and unseen
 (7.7).
+
+### 7.11 Watching a session in tmux
+
+A session started in a tmux pane outside the window can be watched in it. A **watch** is a third
+kind of keeper (`src/window/watches.ts`, keeper version 5): its program is a tmux client, read-only,
+on that pane's window.
+
+- **The pane.** `act watch` names the session only. The server takes the session's terminal device
+  from 7.9 and runs `tmux -N -u list-panes -a -F '#{pane_tty}:#{session_id}:#{window_id}:#{window_active}:#{window_index}:#{pane_index}:#{session_name}'`
+  (`:` parts the fields, as no session name holds one). Sessions named `skydeck-watch-…` are
+  skipped. Only the default tmux server is reached (the environment of 7.4, which drops `TMUX` and
+  `TMUX_PANE`), and none is ever started (`-N`).
+- **The refusals**, each in plain words with nothing started: the session does not run in another
+  terminal; no device; no tmux on `PATH`; not a pane of that server; tmux older than 3.2, with its
+  version (`tmux -V`, asked first; a version text that names no release is not refused for it); tmux silent for 3 seconds; and the pane, its window or the tmux server gone while the
+  watch was opening.
+- **The client.** `tmux -N -u has-session -t <$session_id>:<@window_id> ; new-session -t <$session_id> -s skydeck-watch-<id> -f read-only,ignore-size ; set-option -t =skydeck-watch-<id>: detach-on-destroy on ; set-option -t =skydeck-watch-<id>: destroy-unattached on ; select-window -t =skydeck-watch-<id>:<@window_id>`:
+  a session grouped with the pane's shares its windows but has its own current window, so the
+  user's clients stay on theirs. `has-session` stops the sequence when the session or the window is
+  gone, where `new-session` alone would make a session of its own; both are named by id, as a name
+  matches as a prefix and a window's number changes. `read-only` makes tmux ignore keys;
+  `detach-on-destroy` ends the client with its session also where the user's option says to show
+  another one; `destroy-unattached` removes the grouped session with the client; `-u` says that the
+  page takes UTF-8 whatever the locale. No pane is selected: the active pane is the window's, shared.
+- **The size.** `ignore-size` leaves the window its size while another client is attached to the
+  session. With none, tmux sizes the window to the watch, and it keeps that size until a client is
+  attached again. The watch itself has the size of the page that shows it, by 8.2.6, but a page
+  never says to type in it for that (12.6).
+- **What else tmux does.** A client that attaches counts as one that looks: opening a watch clears
+  the bell mark (`1!`) of that window in the user's status line. The user's `after-new-session` hook
+  runs for the grouped session too, so one that does `split-window` splits the shared window. With
+  `focus-events on` a new client counts as focused: the program in the pane is told that it has the
+  focus, and at once that it has not, as the server tells the client so (`ESC [ O`) once after its
+  start; apart from that only the screen's answers to what tmux asks its terminal (9.3) are sent to
+  it.
+- **The keeper.** Its meta is `{ kind: "watch", sessionId, target, openedNs, build, dir }`; its spec
+  names the program (`file`, tmux's absolute path) and holds no lock, as a shell's (7.10); its pid
+  line ends with `shell` too, so it holds no slot. The registry keeps it as a shell without an owner:
+  never in `list()` or `shells()`, no end rule of 7.10; input to it is dropped (a second guard
+  after `read-only`). After a restart of the server it is found again and listed, and a page that
+  shows it attaches it again, as after a lost connection.
+- **The end.** `Stop` on its bar (`act unwatch`), or its tmux client ending (its `skydeck-watch-<id>`
+  session killed, or the tmux server gone). The server also ends it, as a shell is ended, when at two
+  refreshes in a row its session does not run in another terminal (the first after a restart may not
+  tell yet), or `list-panes` says that the pane is not in the window the watch shows, or in no
+  session but a watch's: a session killed while it is watched would otherwise live on in the
+  grouped one. A `list-panes` that fails or does not answer tells nothing. After the end the pane's
+  tmux session can stay in a group of one (`tmux ls` says `(group …)`).
+- **The server's stop.** `skydeck window --stop` and `uninstall`, after which nothing would show a
+  watch, end them all: they send `POST /end-watches` (8.3) right before the stop. The server hangs
+  up every watch, and no session or shell, and opens none from then on; one that is still starting
+  does it once it has found its keepers. `--restart`, `--new-secret` and an update keep the watches
+  for the server that follows. Named limit: a watch whose keeper does not answer at that moment gets no
+  hang-up, and a server that is stopped by a signal, crashes or does not answer sends none: such a
+  watch goes on running, and the next server finds it again; without one it ends with its tmux
+  session, or by `tmux kill-session -t skydeck-watch-<id>`.
 
 ## 8. Protocols
 
@@ -2277,6 +2369,8 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `env-hint-seen` | — | Issue #234, 5.2: the × of the bar of a changed startup file: the server stores the modification time of the file it shows (`kv window_env_hint_dismissed`, 10.2) and every page gets `env-hint` null; the bar shows again only for a file modified later. It names nothing — no path, no time: what is dismissed is what the server shows. With nothing shown it changes nothing and answers `ok`; a busy store is the busy refusal, and the bar stays. |
 | `carry-over` | `sessionId` (the new session), `rev` (16 lower-case hexadecimal digits: the offer as drawn, `list.selected.carryOver.rev`), `fields` (0 to 5 distinct names of `label`, `group`, `ticket`, `note`, `prs`: the ticked ones), `done` (a boolean: `mark the old one done` ticked) | Follow-up F40, 12.6, design 7.1: in one transaction the server computes the offer again from the store and copies the ticked fields from the old session to the new one and, with `done`, marks the old one done; every page's `list` follows. Refused, nothing written, with the words as the result's error: a session the store does not know; `this offer was answered or dismissed already`; `there is nothing to carry over to this session any more` (no `clear` link from after the first start with F40, or nothing left to carry); `the sessions changed since this offer was drawn; look at it again` (`rev` is not the offer's now, or a name or `done` that the offer does not offer); `nothing is ticked: tick what to carry over, or close the offer with ×`; `cleanLabel`'s and `cleanGroup`'s refusals; a busy store. |
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
+| `watch` | `sessionId` | 7.11: a read-only watch of a session that runs in another terminal's tmux pane; `ok` once its tmux client runs, or when one runs already, else the refusal's words. The pane, the program and its arguments are the server's. The list's `watches` (`id`, `sessionId`, `target`, `state`, `cols`, `rows`, `ownsSize`) names each; its stream is attached by id. |
+| `unwatch` | `term` | 7.11: ends that watch; `ok` also for an id that is no watch. |
 | `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last texts to tell (`notices`, oldest first, at most 4 and none older than 5 minutes; `seq` counts up over all buttons of a server) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
 | `button-action` | `index`, `action` | Starts the action `action` of the button at `index`: its program is run with `action <action>` (at most 180 s), then `status` again; answered at once, refused for an unknown button or action, or while the button runs one. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
@@ -2493,6 +2587,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
+| `POST /end-watches` | 7.11: `{ ok: true, ended }` once every watch is hung up, `ended` how many; from then on no watch is opened. No session's terminal or shell is touched. No body, or `{}`, as `/shutdown`. Sent right before `/shutdown` by `skydeck window --stop` and `uninstall` alone. A server before it answers 404 `route: unknown`. |
 | `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of the UTF-8 of `"skydeck env 1\nvalue\n" + NAME + "\0" + VALUE` for a variable, and of `"skydeck env 1\nentry\n" + ENTRY` for an entry of PATH (split at every `:`, an empty entry too, nothing trimmed), in base64url (`src/window/env-compare.ts`): no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
@@ -4547,7 +4642,11 @@ nothing; `ls` is unchanged.
   else it stays where it was.
   After a reload, a reconnect or a restart of the server every shell is hidden (8.2.5) and the
   header's dot says it is there (12.5).
-- **A session running in another terminal**: the card of 7.9.
+- **A session running in another terminal**: the card of 7.9, whose `Watch (read-only)` opens a
+  watch (7.11). While one runs, the session's terminal view shows it under the session's header and
+  a bar, `Watching <tmux pane>, read-only`, with `Stop`; what is typed there goes nowhere, so the
+  hint to type for a size (8.2.6) is not shown over it. A refusal of either button shows its line on
+  the card.
 - **A session not running**: the **resume card**: how it ended (exited normally, ended
   unexpectedly, mid-turn), last activity, the directory, the exact command (design 7.6's), the flags
   that will not be passed on, a warning when the transcript is expiring; for an expired session the
@@ -5657,8 +5756,33 @@ default: a picture, and PNG files of 16, 32, 48, 192 and 512 pixels (the 192 and
 maskable icons) and a `favicon.ico` made from it and committed beside it in `web/icons/` (no build
 step: the files are made once from the picture and committed). `index.html` names the favicon
 (`<link rel="icon">`) and the manifest (`<link rel="manifest">`), whose `name` and `short_name` are
-`skydeck`, `display` `standalone`, and `icons` the PNGs. Whether Edge's app window and its taskbar
+`skydeck`, `display` `standalone`, `display_override` `["window-controls-overlay"]` (the page's
+title bar takes the place of Edge's where Edge allows it, "One title bar" below), and
+`icons` the PNGs. Whether Edge's app window and its taskbar
 button show it, and whether it is sharp there, is check W3. Low priority: stage E (19).
+
+**One title bar** (issue #255). In the installed app (5.3) the page is in the display mode
+`window-controls-overlay`, not `standalone`; both are the app and not a browser's tab
+(`<html data-display="app">`), so the key bar and the tour name the app's keys. The rules are in
+`web/style.css`, in that mode's `@media` blocks only: the plain window has none of them.
+
+- The bar takes the area Edge gives (`env(titlebar-area-x | width | height)`), beside the window's
+  buttons.
+- The bar moves the window (`app-region: drag`) by all of it but its buttons and the status
+  buttons' panel. Chromium's drag regions win over what is drawn on top of them, so every layer over
+  the page that takes a click (dialogs, the switcher, the key help, the tour, the toast, and their
+  scrims) is `no-drag`: while a scrim covers the window, the bar does not move it.
+- Every control stays inside the area, in a window of 560 px or more with up to 230 px taken by
+  Edge's buttons and with the most status buttons the configuration allows, and at least 40 px stay
+  empty to drag by. What gives way, in this order: the counts and the notices, to an ellipsis; the
+  keys in `Switch…`; the name; the labels, each control down to a part that can be told. The gear
+  stays whole. It is done by CSS alone, nothing is measured. In a window of 780 px or less the
+  parts also stand closer.
+- A text cut short is whole in its tooltip (`web/whole-texts.js`) and in the control's name. The
+  counts and the notices lie where the bar moves the window, and Windows may show no tooltip there.
+
+No test sees Edge: the page tests put an assumed area in the place of the `env()` values. How Edge
+shows it is check W3.
 
 As built (stage E, plan E14; the picture changed by follow-ups F10, F12 and F14, 2026-11-17 and
 18; since 2026-11-23 one picture on a transparent background, drawn for every size the taskbar and
@@ -5745,7 +5869,7 @@ pixels):
   one resized there; W3 asks whether the icon is sharp in the taskbar at the display's scaling. Edge
   may keep the old icon until the window is opened anew.
 - **The manifest and the page** are as before: `web/manifest.webmanifest` holds `name`,
-  `short_name`, `display` and the seven PNGs, each `src` under the versioned path; it is served at
+  `short_name`, `display`, `display_override` and the seven PNGs, each `src` under the versioned path; it is served at
   `/manifest.webmanifest` with the build put in, and the ICO at `/favicon.ico` (8.2.1). `index.html`
   names the favicon by its versioned path (`/assets/<build>/web/icons/favicon.ico`, with the
   thirteen sizes, `sizes="16x16 20x20 24x24 28x28 30x30 32x32 36x36 40x40 42x42 48x48 54x54 60x60
@@ -5832,7 +5956,7 @@ screen's describe Advanced, which keeps F36's screen whole.
   (`settings`, 8.2.3), a text being typed keeping its text. Until an opening's answer comes, the
   rows show the values the last opening drew, and can be used; a text typed meanwhile is kept when
   the answer is drawn.
-- **Advanced.** The screen ends with a closed section, a button `Advanced (15 more settings)` (the
+- **Advanced.** The screen ends with a closed section, a button `Advanced (16 more settings)` (the
   count of the server's table's keys the short screen does not show), closed again at each opening
   of the screen and opened and closed by a click, Enter or Space. Opened, it holds F36's screen of
   those settings, as the bullets below say.
@@ -5874,10 +5998,10 @@ screen's describe Advanced, which keeps F36's screen whole.
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
   `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
-  holds 15).
+  holds 16).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `buttons`,
-  `window.port`, `window.edge`, `window.profileDir`.
+  `window.port`, `window.edge`, `window.profileDir`, `window.appId`.
 - **When a change applies.** At once — the running server reads it at each use, and the change is
   put into its configuration: `groupPattern` and `ticketUrl` (the rows are loaded again at once: the
   next list, the next link, the next ticket set, the next read of a status), `prRefreshMinutes` and
@@ -6291,7 +6415,8 @@ Windows and in WSL, of every user, and by every web page in every browser on the
 make requests to `127.0.0.1`). The terminals it serves can run any command as the user. What the
 TCP port offers is therefore small: the page's static files, which are not secret, and one
 WebSocket, which does nothing until the other side has proven that it knows the secret (8.2.2).
-Every request the command line makes goes over a unix socket instead (8.3). So:
+Every request the command line makes goes over a unix socket instead (8.3). `POST /end-watches`
+(7.11) is one of them: the port has no such route, and what it ends is watches alone. So:
 
 - **Other pages in the user's browsers.**
   - Cross-site requests: there is no HTTP request that acts, and no answer carries a CORS header,
@@ -6335,6 +6460,10 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   folder and its environment are the server's, and the parser refuses any other field of the act
   (8.2.3; a test holds it). A shell is what the user could open in any terminal: it gives a
   proven connection nothing it did not have (it can type `!` commands into any session already).
+  `act watch` (8.2.3, 7.11) starts tmux, read-only, on the pane a session runs in: it names only
+  that session; tmux is the one on the server's `PATH`, and the pane, the arguments, the
+  environment and the first size are the server's. It shows a proven connection a tmux window it
+  could show itself from any session; `act unwatch` names a watch and ends nothing else.
   From issue #234 `act env-hint-seen` (8.2.3, 5.2) closes the bar of a changed startup file: it
   names nothing (no path, no time), and what it stores is the time the server itself read.
   From follow-up F36 a proven connection can also change skydeck's own
@@ -6458,7 +6587,8 @@ A program's output is untrusted (it may print a hostile file):
 ### 15.5 What runs
 
 The keeper runs the launch the server gives it: `claudeCommand` and the arguments design 7.6 and
-7.7 build. The server runs `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
+7.7 build, a session's shell (7.10), or a watch's `tmux` (7.11). The server runs `tmux` itself to
+find and check a watch's pane (`-V` and `list-panes`), and `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
 `"edge"`), `wsl.exe` (the keep-alive) and `python3` (keepers), each with an argument list; `skydeck
 window` runs `window.edge` (the window). `rundll32.exe url.dll,FileProtocolHandler` opens what it is
 given as the Windows shell would, a program or a `file:` address included: 9.6's check (`http` or
@@ -6518,7 +6648,8 @@ Before what it does in step 1:
   stop: a server that does not answer cannot say how many it has. Keepers and their sessions are
   never stopped (2). From issue #199 `<n>` counts every keeper, a session's shell's included
   (7.10): it is a terminal in the window that keeps running too (`window --stop`, `--restart` and
-  `update` say the same words with the same count).
+  `update` say the same words with the same count). The watches (7.11) that `--stop` and `uninstall`
+  end are not in their `<n>`; `--restart` and `update` keep them, and count them.
 - it names the Edge profile folder — the configured one, or the derived one (5.4) — when that
   folder exists (Edge creates it at the window's first start): `the window's Edge profile is in
   <folder>; Edge wrote it and skydeck leaves it (delete it yourself)`.
@@ -6585,7 +6716,7 @@ are problems.
 | profile folder | it cannot be derived (5.4) and `window.profileDir` is not set. |
 | runtime directory | it is not mode 700 or not the user's, or a socket path would be 108 bytes or longer. The line names the directory the store records, or else which rule chose it (4.2), and says `info` when `XDG_RUNTIME_DIR` was passed over because the user does not linger (systemd would remove it when the last terminal closes). |
 | vendored files | a file of `vendor/MANIFEST.json` is missing or its hash differs (a broken checkout). |
-| keepers | never: `info` counts them from their `.pid` lines (4.2), alive by design 5.5's rule, with their keeper versions and whether each program was started; from issue #199 a session's shell's keeper is counted too, and its line says so after its version (`keeper <id>: running (pid 4242, keeper version 4, a session's shell, its program started)`, 7.10); the server's line (`<n> terminals`, from its list) does not count a shell; it never connects to a keeper (7.1). When a server runs, `GET /status` adds what it knows. A `.pid` line of a dead keeper is `info` (removed at the next server start); a `.pid` file that cannot be read is named on its own, as one whose keeper cannot be judged. |
+| keepers | never: `info` counts them from their `.pid` lines (4.2), alive by design 5.5's rule, with their keeper versions and whether each program was started; from issue #199 a session's shell's keeper is counted too, and its line says so after its version (`keeper <id>: running (pid 4242, keeper version 4, a session's shell, its program started)`, 7.10); from version 5 the line can be a watch's too, and says `a session's shell or a watch` (7.11); the server's line (`<n> terminals`, from its list) does not count a shell or a watch; it never connects to a keeper (7.1). When a server runs, `GET /status` adds what it knows. A `.pid` line of a dead keeper is `info` (removed at the next server start); a `.pid` file that cannot be read is named on its own, as one whose keeper cannot be judged. |
 
 In a test sandbox (`SKYDECK_TEST_NO_WINDOWS=1`, 17) `doctor` and `uninstall` read nothing under
 `/mnt/`: the directory `SKYDECK_TEST_MNT_C` names stands for `/mnt/c`, and without it the C: drive
@@ -6602,6 +6733,7 @@ New keys, all optional:
 | `window.port` | `47613` | The server's port on `127.0.0.1` (5.2). A whole number from 1 to 65535: 0 ("the system picks") is not a setting; tests give it to the server directly (17). |
 | `window.edge` | `"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"` | The Edge program (5.3; and links with `window.links` `"edge"`, 9.6). An absolute path. |
 | `window.profileDir` | `null` | The Windows folder of the window's Edge profile (5.4). `null`: derived. An absolute Windows path (`<letter>:\…`). |
+| `window.appId` | `null` | The id of skydeck installed as an Edge app in the window's profile (5.3): 32 letters from a to p. `null`: the `--app` window. |
 | `window.keepAlive` | `"wsl"` | `"wsl"` or `"off"` (6.1). |
 | `window.links` | `"default"` | Ruled by the lead. Where the links the window opens go (9.6): `"default"`, the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler <url>`), or `"edge"`, `window.edge` in the user's own Edge profile. Anything else is refused as every key of the file is: `<file>: "window.links" must be "default" or "edge"`. |
 | `window.updateCheck` | `"hourly"` | Follow-up F38. `"15min"`, `"hourly"`, `"daily"`: the window's server looks for a newer skydeck when it starts, then 15 minutes, an hour or a day after its last check, and an hour after one that failed (15 minutes with `"15min"`) (16.5, "The window's check": a `git fetch` of skydeck's own checkout; nothing is applied without a click); `"off"`: only Check now in the settings screen looks (12.13). A file without the key checks every hour; one that says `"daily"` or `"off"` keeps it (the owner's decision of 2026-11-24). Read at each tick, so a change in the settings screen applies at once. Anything else is refused as every key of the file is: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
@@ -7629,7 +7761,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 |---|---|---|---|
 | W1 | `skydeck window` opens an Edge app window that loads the page and connects. (That Edge reaches a server on `127.0.0.1` in WSL was verified on a Windows PC on 2026-11-13; this checks the command itself: the profile folder, the start, the wait for the page.) Write down how long Edge took from the command to the page's connection, cold and warm: the token and the command's wait last 30 seconds (5.1). | A | 5, 8.2.2 |
 | W2 | The chords of 12.9 that the key test of 2026-11-13 did not press reach the page and the browser does nothing: Ctrl+Shift+P, J, L, F, C, H and 1–9; and Alt+F4 still closes the window once the page is built (12.9). Whether Edge reloads on Shift+F5 and on the BrowserRefresh key (alone, with Shift, with Ctrl) when the page does not cancel them, and whether a cancelled BrowserRefresh still reloads (through `WM_APPCOMMAND`) (12.9, 15.3). In a normal tab (`--print-url`), which chords the browser keeps. | A | 12.9 |
-| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. Whether Edge's menu offers to install the page as an app (it has a manifest, 12.12): written down, never done. | A, B, E | 5.1, 12.1, 12.12 |
+| W3 | The window has its own taskbar button with skydeck's icon (12.12), sharp in the taskbar at the display's scaling, the same one after `skydeck window --restart` and after a WSL restart (looked at only when WSL restarts anyway: a restart ends every session; else written down as left out), and the title `(n) skydeck`; a second `skydeck window` opens no second window. With skydeck installed as an app in the window's profile and `window.appId` set (5.3), `skydeck window` opens the app with one title bar: the page's, beside the window's buttons, its empty part moving the window, every control usable, also in a narrow window and under a dialog (12.12). | A, B, E | 5.1, 12.1, 12.12 |
 | W4 | **Real claude** in a window terminal: status line, subagent display, spinner, redraw on resize. Then `skydeck window --restart`: the screen is exactly what it was. | A | 7.2, 7.3 |
 | W5 | **Real claude**, the screen side answering alone: does Claude Code use synchronized output; does the OSC 11 answer make its automatic theme right; with an XTVERSION answer `xterm.js(6.0.0)` (a one-line change), any visible effect? | A | 9.3 |
 | W6 | **Real claude**: Shift+Enter inserts a newline; Ctrl+V pastes text; Ctrl+Shift+V pastes a Windows screenshot; Ctrl+Shift+C copies a selection, and a program's OSC 52 write reaches the Windows clipboard. | A | 9.1, 9.5 |
@@ -7648,7 +7780,7 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W19 | **Real claude**: does `waitingFor` tell a permission prompt from a question? | B | 12.4 |
 | W20 | Privilege management does not block or prompt for `msedge.exe`, `wsl.exe` and `rundll32.exe` (with `window.links` `"default"` the server starts it for every link) started through interop; a silent block of `rundll32.exe` shows as a link that opens nowhere with an empty key bar. | A | 2, 5.3, 6.1, 9.6 |
 | W21 | **Real claude**: a turn that ends in a session that is not selected shows "finished · not seen"; selecting it for 1.5 s clears it; a permission dialog shows "asks". | B | 10.3, 12.4 |
-| W22 | **Real claude**: a session started in a WSL terminal shows "running in another terminal", Resume is refused with the guard's message, and after `/exit` it resumes into the window. | A | 7.9 |
+| W22 | **Real claude**: a session started in a WSL terminal shows "running in another terminal", Resume is refused with the guard's message, and after `/exit` it resumes into the window. One in a tmux pane can be watched, read-only, across a restart of the server. | A | 7.9, 7.11 |
 | W23 | **Real claude**: which `CLAUDE*` variables Claude Code sets for the programs it runs — print the variable names (never their values) in a session's `!env` against a plain shell's — to confirm 7.4's list. And `skydeck window` run from a session's `!` command refuses (5.1). | A | 5.1, 7.4 |
 | W24 | Crash dumps: kill a stand-in keeper, and a throwaway `node` started through the launcher's `/usr/bin/python3 -I -S -c` program (soft core limit 1 byte), by SIGSEGV; does a dump appear in WSL's crash folder (`%Temp%\wsl-crashes`, or `crashDumpFolder` in `.wslconfig`)? Neither should. | A | 2 |
 | W25 | A Windows program holding the port: with a small Windows program listening on `127.0.0.1:<port>` before skydeck's server starts, does the WSL server still answer from Windows on `[::1]:<port>`? If it does, a program between page and server is possible (15.3). Also: does Edge drop a service worker whose script the real server answers with 404? Answered for Chromium by the page suite (17.4, plan task 26): no, the worker keeps answering and stays registered; Edge itself is still to be checked here. | A | 15.3 |
@@ -7666,10 +7798,10 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W37 | A ticket on a throwaway session (follow-up F18): set by a whole link (`https://example.com/browse/TRY-1`, a host that opens nothing private), the header's third line starts with its chip `TRY-1 ↗`, its tooltip the address, a click opens it where links open (W12); set by a key only while `ticketUrl` is configured (else that step is skipped); removed with an empty text, the chip gone and `+ ticket` back; `skydeck show` prints `ticket:` while one is set. Every step checks the header's short id or the dialog's heading first; at the end the session has no ticket. | F18 | 12.5, 10.2 |
 | W38 | A ticket's status on the throwaway session (follow-up F19), asking no real tracker: a stand-in program the owner writes in a throwaway folder (`~/skydeck-try/status`, its three lines given) answers for a `ticketStatus` rule whose `match` is `https://example.com/try/`; the ticket `https://example.com/try/TRY-1` on the throwaway session shows `TRY-1 · In Progress ↗` in blue in the header and `In Progress` in the row's small chip; the answer changed to each category and ↻ pressed in the ticket dialog: `blocked` red, `review` amber, `doing` blue, `done` green, `todo` and `closed` grey; a failure (the program made not executable) keeps the old status and its tooltip says `status not read: …`; `skydeck show` prints `ticket:` with ` · <status>`. Every step checks the header's short id or the dialog's heading first; at the end the ticket is removed, `config.json` is as it was (restored from a copy), and the stand-in is deleted. | F19 | 12.5, 12.2, 12.3, 10.2 |
 | W39 | **Real claude**, a throwaway session started after the update: `d` on it while it waits shows the dialog with the keyboard on `Mark done, keep it running`, Esc changes nothing; `d`, ←, Enter ends it (`Ending the session…`, then `Ended and marked done: hidden from the list.`), the row leaves Open; with `a` it is done and not ended unexpectedly, `skydeck show` shows no such mark (so restore does not offer it); undone and resumed, its conversation is there; `d` while it works shows the warning with the keyboard on `Mark done, keep it running`, and Enter keeps it running, marked done. | F30 | 12.10, 7.7 |
-| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (15 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
+| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (16 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
 | W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑ and Shift+↓ move the selected one on a US and a Czech layout (issue #228: Shift+K and Shift+J move nothing), the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
 | W43 | The update notice. First half (nothing is applied): `Check now` in the settings screen's group Updates (the gear) gives the block's line with its age and the title bar's `Update available` exactly when new commits are there; its dialog shows what is new (the notes, the folded other changes, the bottom lines; W53), with `Update now` and `Close`; `doctor`'s `update:` line; the group's choice `Check for updates` off and back; with a remote that needs a passphrase (only where the owner has one) nothing asks; with a private https remote and the Windows credential manager (only where the owner has one) no Windows dialog opens. The remote's address is put back. Second half, on the owner's own installation and only when the dialog lists commits: `Update now`, the running form, the reload, `updated to <version>`, every session still there, no second window, `skydeck doctor` as before. | F38 | 6.3, 12.1, 12.13, 16.3, 16.5 |
-| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (15 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
+| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (16 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
 | W45 | The tour of the window in the owner's Edge (follow-up F41): it starts by itself at the first opening after the update, over the real list; each step's region stands out and its words read well; Enter, → and ← walk it, a click on the page does nothing, Ctrl+Shift+L says `close the tour first (Esc)`; `Done` gives the keyboard back and a reload shows it no more; the key help's `Take the tour` and the switcher's `> tour` start it again and Esc ends it; an InPrivate window with `--print-url`'s address shows it by itself once, in a tab's words. | F41 | 12.9, 12.14 |
 | W46 | **Real claude**, copy on select (issue #184): a drag over text in the terminal, then Ctrl+V into Notepad, gives that text; a double click a word; `Copy on select` off in Settings, a new selection leaves the clipboard with the text copied before; on again, the next selection is copied, without a reload. | #184 | 9.5, 12.13 |
 | W47 | **Real claude**, follow-up F40: carry over after `/clear` in a window terminal — the bar without a click, a click on it leaves the keyboard in the prompt, `Carry over`, `×`, two clears, `c` from the list with the list changing under it, a session cleared outside the window, and an old cleared session that shows no bar (manual-checks.md, "Carry over after /clear"). | F40 | 12.6, 12.9, design 7.1 |
@@ -7775,7 +7907,8 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
   scrollback in the page); a bounded byte log (scrollback lost); `script` (cannot resize); Claude
   Code's own `--bg` and `claude attach` (attached sessions render fullscreen, background sessions
   move into a worktree). A node-pty keeper where python3 is missing is a later option.
-- **Showing or taking over a terminal started elsewhere** (7.9), and jumping to its WezTerm tab
+- **Taking over a terminal started elsewhere** (7.9), showing one that is not a tmux pane (one that
+  is can be watched, 7.11), and jumping to its WezTerm tab
   (`wezterm cli activate-pane`, untested).
 - **An XTVERSION answer** until W5 decides; the **kitty keyboard protocol** and `modifyOtherKeys`
   (xterm.js 6.1, re-evaluated when it is released); **WebGL rendering**.
@@ -7861,6 +7994,6 @@ tracks of 2026-11-13; their prototypes and evidence are kept with the research n
 | An Edge window started through interop survives a WSL stop. | inferred (W16) |
 | WSL can hang after hibernation (issue #8696); new `wsl.exe` sessions can time out on WSL 3.0.3 (#42006). | documentation (WSL issues) |
 | On one Windows PC: the Edge WebView2 runtime is installed; WSL 3.0.5 with systemd, no `.wslconfig`, NAT networking, interop on; python3 3.12. Whether a managed PC runs unsigned programs from user folders is unknown. | verified (read-only look under `/mnt/c`) |
-| Sessions started in another terminal cannot be shown: their pty master belongs to that terminal; `reptyr` needs ptrace (`ptrace_scope` is 1); reading `/dev/pts/N` steals input. | verified |
+| Sessions started in another terminal cannot be taken over, and one outside tmux cannot be shown (in a tmux pane, tmux itself shows it: 7.11): their pty master belongs to that terminal; `reptyr` needs ptrace (`ptrace_scope` is 1); reading `/dev/pts/N` steals input. | verified |
 | `←` on the empty prompt of a session started in a terminal backgrounds it into a session with a new id, run under a `claude bg-pty-host` re-parented to init (outside the terminal's process tree), and opens agent view in the terminal; `leftArrowOpensAgents` `false` in the global config file turns that shortcut off for sessions started later; `--settings` cannot set that key (7.9; design.md 14). | documentation (code.claude.com/docs/en/agent-view and the settings reference, 2026-11-17); the process tree and the new id observed (Claude Code 2.1.311, follow-up F11) |
 

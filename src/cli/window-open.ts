@@ -193,8 +193,13 @@ export async function launchWindow(
         throw new SkydeckError(ALARM);
       }
       if (outcome === 'not-used') {
+        // Edge says nothing of an id it does not know; without one the line is as it always was.
+        const id =
+          deck.config.window.appId === null
+            ? ''
+            : ' (window.appId is set; if that app is not in the profile any more, null opens the plain window)';
         throw new SkydeckError(
-          `Edge was started, but no window connected within ${seconds(times.pageMs)}; open the window in any browser with skydeck window --print-url`,
+          `Edge was started, but no window connected within ${seconds(times.pageMs)}${id}; open the window in any browser with skydeck window --print-url`,
         );
       }
       if (outcome === 'forgotten') {

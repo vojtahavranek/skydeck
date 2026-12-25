@@ -390,6 +390,14 @@ export function createPages(deps: PagesDeps): Pages {
             ownsSize: sizes.get(shell.id)?.owner === conn.id,
           })),
         }),
+    ...(list.watches === undefined
+      ? {}
+      : {
+          watches: list.watches.map((watch) => ({
+            ...watch,
+            ownsSize: sizes.get(watch.id)?.owner === conn.id,
+          })),
+        }),
   });
 
   /**

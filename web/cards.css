@@ -432,7 +432,7 @@
 }
 /* Above a terminal the card is the ended bar: one line, full width; its line frames the terminal
    (F2, style.css). */
-.right-zone[data-pane='terminal'] .card {
+.right-zone:is([data-pane='terminal'], [data-pane='watch']) .card {
   margin: 0;
   max-width: none;
   width: auto;

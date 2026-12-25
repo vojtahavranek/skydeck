@@ -125,6 +125,30 @@ describe('uninstall: the server', () => {
     assert.equal(existsSync(settingsFile(m.places)), false);
   });
 
+  test('S2 7.11: the watches are ended right before the stop, and are not counted', async (t) => {
+    const m = await installed(t);
+    const fake = await startFakeServe(t, m, { FAKE_SERVE_END_WATCHES: '1' });
+    for (const id of [ID_A, ID_B]) {
+      writeKeeperLine(m.runtime(), id, (await liveProcess(t, m)).line);
+    }
+    const asked: string[] = [];
+    const net = {
+      ...m.platform.net,
+      requestUnix: (...args: Parameters<typeof m.platform.net.requestUnix>) => {
+        if (args[1].method === 'POST') asked.push(args[1].path);
+        return m.platform.net.requestUnix(...args);
+      },
+    };
+
+    const r = await uninstall(m, [], () => [fake.pid], { net });
+
+    assert.deepEqual(asked, ['/end-watches', '/shutdown']);
+    assert.ok(
+      r.lines.includes("stopped skydeck's window server; 1 terminal in the window keeps running"),
+      r.stdout,
+    );
+  });
+
   test('one terminal: the line says so in the singular', async (t) => {
     const m = await installed(t);
     const fake = await startFakeServe(t, m);

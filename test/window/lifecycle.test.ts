@@ -6,7 +6,14 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -1725,6 +1732,54 @@ test('stopServer: a refused ping, then an answer — POST /shutdown, and no sign
   });
   assert.deepEqual(paths, ['GET /ping', 'GET /ping', 'POST /shutdown']);
   assert.deepEqual(d.processes.signals, []);
+});
+
+test('stopServer with endWatches (S2 7.11): POST /end-watches right before POST /shutdown, and the keepers less those it ended; a 404, a failure or no answer in time is passed over; without the option it is not sent', async (t) => {
+  type Reply = () => Promise<{ status: number; body: unknown }>;
+  const cases: [string, Reply | null, number][] = [
+    ['two ended', () => Promise.resolve({ status: 200, body: { ok: true, ended: 2 } }), 1],
+    [
+      'more than there are',
+      () => Promise.resolve({ status: 200, body: { ok: true, ended: 9 } }),
+      0,
+    ],
+    ['404', () => Promise.resolve({ status: 404, body: { error: 'route: unknown' } }), 3],
+    ['500', () => Promise.resolve({ status: 500, body: { error: 'failed' } }), 3],
+    ['not readable', () => Promise.resolve({ status: 200, body: 'x' }), 3],
+    ['no answer', () => Promise.reject(Object.assign(new Error(), { code: 'ETIMEDOUT' })), 3],
+    ['another error', () => Promise.reject(new TypeError('a bug')), 3],
+    ['not asked for', null, 3],
+  ];
+  for (const [name, reply, keepers] of cases) {
+    const { d, files, ping } = fakeServerDeck(t);
+    d.processes.live.add(4242);
+    mkdirSync(files.termsDir, { recursive: true, mode: 0o700 });
+    for (const [i, id] of ['aaaaaaaaaaaa', 'bbbbbbbbbbbb', 'cccccccccccc'].entries()) {
+      d.proc.setProcess(5000 + i, { stat: statLine(5000 + i, 777, 'python3'), cmdline: [] });
+      writeFileSync(files.termPid(id), `${5000 + i} 777 ${BOOT_A} 5 1 shell\n`);
+    }
+    const asked: string[] = [];
+    const net: Net = {
+      ...d.deck.platform.net,
+      requestUnix(_path, request) {
+        asked.push(`${request.method} ${request.path}`);
+        if (request.path === '/ping') return Promise.resolve({ status: 200, body: ping });
+        if (request.path === '/end-watches') {
+          assert.equal(request.timeoutMs, 1000, 'a short time limit');
+          return (reply as Reply)();
+        }
+        d.proc.setProcess(4242, null);
+        return Promise.resolve({ status: 200, body: { ok: true } });
+      },
+    };
+    const deck = { ...d.deck, platform: { ...d.deck.platform, net } };
+    const options = reply === null ? {} : { endWatches: true };
+    const stopped = await stopServer(deck, { pingMs: 1000, stopMs: 10_000, killMs: 500 }, options);
+    assert.deepEqual(stopped, { stopped: true, keepers }, name);
+    const between = reply === null ? [] : ['POST /end-watches'];
+    assert.deepEqual(asked, ['GET /ping', ...between, 'POST /shutdown'], name);
+    assert.deepEqual(d.processes.signals, [], name);
+  }
 });
 
 test('stopServer: a ping refused to the end of pingMs — SIGTERM then, not at once', async (t) => {

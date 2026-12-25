@@ -3,12 +3,13 @@
 // elsewhere (S2 7.9), the resume card, or the new form. Pure: no DOM, so that node:test loads it
 // (test/web/pane.test.ts); app.js applies the answer to the modules of the right side.
 
-/** @import { ListMessage, RowPayload, TerminalPayload } from '../src/window/protocol.ts' */
+/** @import { ListMessage, RowPayload, TerminalPayload, WatchPayload } from '../src/window/protocol.ts' */
 import { needsYou } from './attention-text.js';
 
 /**
  * @typedef {{ kind: 'terminal', row: RowPayload | null, term: TerminalPayload, ended: boolean }
  *   | { kind: 'elsewhere', row: RowPayload }
+ *   | { kind: 'watch', row: RowPayload, watch: WatchPayload }
  *   | { kind: 'resume', row: RowPayload }
  *   | { kind: 'new' }
  *   | { kind: 'group', section: string, group: string, size: number, needYou: number }
@@ -76,9 +77,11 @@ export function sessionRow(list, id) {
  * @param {readonly TerminalPayload[]} terminals
  * @param {boolean} newOpen
  * @param {RowPayload | null} [selectedRow]
+ * @param {readonly WatchPayload[]} [watches] S2 7.11: a session running elsewhere that has one
+ *   shows it
  * @returns {Pane}
  */
-export function paneFor(selected, rows, terminals, newOpen, selectedRow = null) {
+export function paneFor(selected, rows, terminals, newOpen, selectedRow = null, watches = []) {
   if (newOpen) {
     return { kind: 'new' };
   }
@@ -102,7 +105,10 @@ export function paneFor(selected, rows, terminals, newOpen, selectedRow = null) 
     return { kind: 'none' };
   }
   if (listed.elsewhere !== null) {
-    return { kind: 'elsewhere', row: listed };
+    const watch = watches.find((one) => one.sessionId === listed.id);
+    return watch === undefined
+      ? { kind: 'elsewhere', row: listed }
+      : { kind: 'watch', row: listed, watch };
   }
   return { kind: 'resume', row: listed };
 }

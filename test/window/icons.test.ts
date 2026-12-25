@@ -1167,13 +1167,20 @@ describe('web/manifest.webmanifest', () => {
     }
   });
 
-  test('name, short_name, display and icons, and nothing else', () => {
+  test('name, short_name, display, display_override and icons, and nothing else', () => {
     const value = manifest() as Record<string, unknown>;
 
-    assert.deepEqual(Object.keys(value), ['name', 'short_name', 'display', 'icons']);
+    assert.deepEqual(Object.keys(value), [
+      'name',
+      'short_name',
+      'display',
+      'display_override',
+      'icons',
+    ]);
     assert.equal(value.name, 'skydeck');
     assert.equal(value.short_name, 'skydeck');
     assert.equal(value.display, 'standalone');
+    assert.deepEqual(value.display_override, ['window-controls-overlay']);
   });
 
   test('seven icons under /assets/__VERSION__/, each a file of the checkout with its size and type', () => {

@@ -2,6 +2,7 @@
   "name": "skydeck",
   "short_name": "skydeck",
   "display": "standalone",
+  "display_override": ["window-controls-overlay"],
   "icons": [
     {
       "src": "/assets/__VERSION__/web/icons/icon-16.png",

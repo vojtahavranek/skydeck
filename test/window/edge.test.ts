@@ -135,6 +135,13 @@ test('startEdge starts window.edge detached with exactly edgeArgs, in /mnt/c, st
   assert.equal(call.options.cwd, C_DRIVE);
 });
 
+test('startEdge with window.appId starts the installed app: exactly edgeArgs with the id', async (t) => {
+  const { platform, processes } = setup(t);
+  const appId = 'abcdefghijklmnopabcdefghijklmnop';
+  await startEdge(platform, windowConfig({ appId }), CONFIG_PATH, 47613, TOKEN, LINK);
+  assert.deepEqual(onlyCall(processes).args, edgeArgs(47613, TOKEN, PROFILE, appId));
+});
+
 test('startEdge gives Edge the platform environment with WSL_INTEROP pointing at the link', async (t) => {
   const { platform, processes, sandbox } = setup(t);
   await startEdge(platform, windowConfig(), CONFIG_PATH, 47613, TOKEN, LINK);

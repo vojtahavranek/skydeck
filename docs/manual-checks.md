@@ -458,6 +458,57 @@ none does (after W21's step 2).
 Write down: whether the window and your Edge share a button, whether the button changed, and
 whether its title showed the count.
 
+### One title bar
+
+Only Edge on Windows can show this. The tests lay the page out in Chromium with the room Edge's own
+buttons take assumed (138 and 230 px). In one try in Edge on Windows 11 they took about 170 to
+180 px, the app had one bar from its installation on, and steps 2 to 4, 6 and 8 to 12 went as
+written; the tour of step 5 and steps 13 to 15 were not tried. At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
+
+1. Install skydeck as an app by docs/install.md, "One title bar", all nine steps, doing only what
+   they say. Expect: step 9 opens the app with the sessions shown. Write down every step that was
+   unclear or named something Edge calls otherwise, what Edge asked, and where the id was.
+2. Count the bars at the top. Expect: one, skydeck's, as high as the window's buttons, which stand at
+   its right end with nothing of skydeck under them. With two bars, click the arrow in Edge's bar and
+   write down that it was needed and what its tooltip says; then close the window, run
+   `skydeck window` and look whether one bar stayed.
+3. Drag the window by the empty part of the bar, then by the word `skydeck`, then by the counts.
+   Expect: each moves the window. A double click on the empty part maximizes it, another one puts it
+   back.
+4. Click each control: `Switch…` (then Esc), the gear (then Close), and, where they show, a status
+   button (its panel opens; click an action in it, then the button again), `Update available` (then
+   close the dialog, apply nothing), `Turn on notifications`. Expect: each does what it says on the
+   first click, and none moves the window.
+5. Open the switcher, then click the dimmed bar, at the place that moved the window in step 3. Expect:
+   the switcher closes and the window does not move. The same with Settings open: whatever a click
+   beside the dialog does in the plain window, and no move. Press Ctrl+Shift+H, `Take the tour`, and
+   click the dimmed bar: nothing happens and nothing moves; press `Next` and `Skip the tour` with the
+   mouse: both work.
+6. Make the window as narrow as Edge lets you, slowly. Expect: the counts and notices get short
+   first, then the keys in `Switch…` go, then the labels get short; the gear and a part of every
+   button stay left of the window's buttons; an empty part to drag by stays. Click the gear and a
+   status button there. Write down how much room Edge's buttons take: in the window's DevTools
+   console (when it can be opened), `innerWidth - document.querySelector('.titlebar').offsetWidth`.
+7. Rest the pointer on a shortened button, then on the shortened counts. Expect: the button's tooltip
+   has its whole text. The counts lie where the bar moves the window, and Windows may show no tooltip
+   there: write down whether it does.
+8. Look at the key bar at the bottom. Expect: `Ctrl+Tab previous` and `Ctrl+Shift+N new`, and no
+   `+ New` button. Press both chords: they work.
+9. Press F5. Expect: the same page again, still one bar, connected, the sessions shown.
+10. Run `skydeck window` with the app open. Expect: `a window is already open`, and no second window.
+11. Run `skydeck window --restart`. Expect: the same app window stays and says `skydeck's server
+    restarted; your sessions kept running`; no second window.
+12. Close the app and run `skydeck window`. Expect: the app opens again with one bar, and the command
+    says its address within a few seconds (it was not left waiting).
+13. Look at the taskbar with the app open. Expect: skydeck's icon, on a button apart from your own
+    Edge's. Write down whether it is the button the plain window had.
+14. Set `window.appId` back to `null`, close the window and run `skydeck window`. Expect: the plain
+    window with Edge's title bar above skydeck's, as before step 1, and nothing in the bar cut short
+    that was not before.
+15. Optional, for the case of a removed app: set `window.appId` to 32 times `a`, close the window,
+    run `skydeck window`. Write down what Edge opens and what the command says (expected when no
+    window connects: the line after 30 seconds, naming `window.appId`). Set the key back.
+
 ## W4. Claude Code in a window terminal (real claude)
 
 In the throwaway session: send a prompt that makes Claude Code work for a while and use a subagent
@@ -891,13 +942,44 @@ Write down: any dialog's exact text, and what you chose.
 ## W22. A session from another terminal (real claude)
 
 In W: `cd ~/skydeck-try && claude`, send one prompt. In the window its row shows `running in another
-terminal`; select it: a card with its pid, its terminal device and its directory, and no way to
-show or resume it in the window (Enter shows the card). In a second W, `skydeck resume <ref>` is
+terminal`; select it: a card with its pid, its terminal device and its directory, a button `Watch
+(read-only)`, and no way to resume it in the window (Enter shows the card). This terminal is not in
+tmux, so `Watch (read-only)` is refused on the card: `this session's terminal is not a tmux pane that
+skydeck can reach; only a session in tmux can be watched`. In a second W, `skydeck resume <ref>` is
 refused with the guard's message (`skydeck: <short id> is running (pid <n>)`, exit 4). Then `/exit`
 the session in the first W. Within a few seconds its row in the window is not running and shows the
 resume card; Enter resumes it into the window, with its conversation.
 
-Write down: what the card showed; whether the resume into the window worked.
+**The same in tmux** (tmux 3.2 or newer: `tmux -V`), with the throwaway session only:
+(In one try with tmux 3.4, steps 1, 2, 4 to 6, 8 and 9 went as written; step 7 was not tried.)
+
+1. In W: `cd ~/skydeck-try && tmux new-session -s watch-try`, then `claude` in it, and one prompt.
+   Press Ctrl+B, C for a second tmux window, and Ctrl+B, 0 to go back to the first. Expect: the
+   session's row in the window says `running in another terminal`.
+2. Select the row and press `Watch (read-only)`. Expect: within a few seconds the session's screen,
+   under a bar `Watching watch-try:0.0, read-only` with `Stop`.
+3. Look at W. Expect: its tmux window has the size it had (nothing redrawn narrower, no dots at the
+   edge), and it is still on window 0. Press Ctrl+B, 1 in W. Expect: W shows the second window, the
+   skydeck window goes on showing Claude Code. Press Ctrl+B, 0 again.
+4. Click into the watched screen in the skydeck window and type `hello`. Expect: nothing appears,
+   neither there nor in W, and no hint to type. Type `hello` in W. Expect: it appears in both. Remove
+   it again.
+5. Press `Stop`. Expect: the card of a session in another terminal is back; W is unchanged; in a
+   second W, `tmux ls` lists `watch-try` and no `skydeck-watch-…`.
+6. Press `Watch (read-only)` again, then run `skydeck window --restart` in the second W. Expect: the
+   page connects again and shows the watch again; what you type in W then appears in it at once.
+7. In W detach with Ctrl+B, D, and make the skydeck window smaller. Expect: the watch fills the
+   smaller size. `tmux attach -t watch-try` in W. Expect: W's window has W's size again.
+8. This step ends the throwaway session. In the second W: `tmux kill-session -t watch-try`. Expect:
+   within about ten seconds the watch is gone and the session shows the resume card; `tmux ls` lists
+   neither `watch-try` nor a `skydeck-watch-…`.
+
+9. The same once more for the stop: steps 1 and 2 again, then `skydeck window --stop` in the second W.
+   Expect: its line, `tmux ls` lists `watch-try` and no `skydeck-watch-…`, and Claude Code in W goes
+   on. `skydeck window` starts the server again.
+
+Write down: what the card showed; whether the resume into the window worked; `tmux -V`; and each step
+of the watch that was not as expected.
 
 ## W23. What Claude Code sets for the programs it runs (real claude)
 
@@ -2819,7 +2901,7 @@ screen had no Advanced, and step 2's click on it is left out); the window open.
    ~/config.json.skydeck-backup.before-w41`.
 2. **Open it.** Click the gear at the right end of the title bar. Expected: a dialog over the page,
    `Settings`, its short screen (Appearance, Links, The window; W44 checks it) and at its end
-   `Advanced (15 more settings)`; the keyboard is on `Mode`. Click `Advanced (15 more settings)`.
+   `Advanced (16 more settings)`; the keyboard is on `Mode`. Click `Advanced (16 more settings)`.
    Expected: under it `The file: <your config.json>` and where its copy is kept (and, when step 1
    found no `config.json`, `The file does not exist yet: a change creates it.`); under `Pull
    requests` the line `prRefreshMinutes`, its field holding your value (or `5`), `default 5 · set
@@ -3071,7 +3153,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    a switch, and its hint `In a session’s terminal; Ctrl+Shift+C copies either way.`; `One-line header`,
    a switch, and its hint `The session’s header in one line.`),
    `Updates` (follow-up F38: the choice `Check for updates`, the line of the last check
-   and `Check now`; W43 tries them), and at the end `Advanced (15 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
+   and `Check now`; W43 tries them), and at the end `Advanced (16 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
    is on `Mode`. Write down what Mode and Colour theme show.
 4. **The theme.** Choose the other of `Light` and `Dark` in Mode (from `Auto`, `Dark`). Expected:
    the whole window behind the dialog changes at once, the terminal too. Choose another `Colour
@@ -3090,7 +3172,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    in W, `grep -n ticketUrl ~/.config/skydeck/config.json` prints what it printed before (or
    nothing). Press Ctrl+A, type back what you wrote down and click on `Mode`: `Saved.` or nothing
    beside the field (when the text is what the file holds, nothing is sent).
-7. **Advanced, by keyboard.** Press Tab until `Advanced (15 more settings)` has the keyboard (a
+7. **Advanced, by keyboard.** Press Tab until `Advanced (16 more settings)` has the keyboard (a
    ring around it), then Enter: it opens, `The file: <your config.json>` at its top, then the
    settings of W41. Space closes it again. Press Esc: the dialog closes and the key bar says
    `Focus: terminal`. Open Settings with the gear once more: Advanced is closed. Press Esc.

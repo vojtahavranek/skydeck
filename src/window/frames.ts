@@ -189,6 +189,18 @@ export interface KeeperMeta {
   shell?: string;
 }
 
+/** The meta of a watch (keeper version 5, S2 7.11): a read-only tmux client on a session that runs elsewhere. */
+export interface WatchMeta {
+  kind: 'watch';
+  /** The session it shows. */
+  sessionId: string;
+  /** The tmux pane it shows, as `<session>:<window>.<pane>`, for the page's bar. */
+  target: string;
+  openedNs: string;
+  build: string;
+  dir: string;
+}
+
 /** The meta of a session's shell (keeper version 4, S2 7.10): no session, no slot, no label. */
 export interface ShellMeta {
   kind: 'shell';
@@ -226,6 +238,9 @@ export type ShellSpec = Omit<KeeperSpec, 'meta' | 'lock'> & {
   meta: ShellMeta;
 };
 
+/** A watch's spec (S2 7.11): as a shell's, its program the tmux client. */
+export type WatchSpec = Omit<ShellSpec, 'meta'> & { meta: WatchMeta };
+
 export interface KeeperExit {
   code: number | null;
   signal: number | null;
@@ -254,12 +269,15 @@ export interface KeeperHello {
   exited: KeeperExit | null;
 }
 
-/** The hello of a session's shell's keeper: its meta is a shell's, and it holds no lock. */
-export type ShellHello = Omit<KeeperHello, 'lock' | 'meta'> & { lock: null; meta: ShellMeta };
+/** The hello of a session's shell's or a watch's keeper: such a meta, and no lock. */
+export type ShellHello = Omit<KeeperHello, 'lock' | 'meta'> & {
+  lock: null;
+  meta: ShellMeta | WatchMeta;
+};
 
-/** Whether the hello is a session's shell's. */
+/** Whether the hello is a session's shell's or a watch's. */
 export function isShellHello(hello: KeeperHello | ShellHello): hello is ShellHello {
-  return hello.meta.kind === 'shell';
+  return hello.meta.kind === 'shell' || hello.meta.kind === 'watch';
 }
 
 export interface KeeperStarted {
@@ -371,8 +389,18 @@ function readExit(where: string, fields: Fields): KeeperExit {
   return exit;
 }
 
-function readMeta(fields: Fields): KeeperMeta | ShellMeta {
+function readMeta(fields: Fields): KeeperMeta | ShellMeta | WatchMeta {
   const where = 'hello.meta';
+  if (fields['kind'] === 'watch') {
+    return {
+      kind: 'watch',
+      sessionId: field(where, fields, 'sessionId', 'string', isSessionId),
+      target: field(where, fields, 'target', 'string'),
+      openedNs: field(where, fields, 'openedNs', 'string', isNsText),
+      build: field(where, fields, 'build', 'string'),
+      dir: field(where, fields, 'dir', 'string'),
+    };
+  }
   if (fields['kind'] === 'shell') {
     return {
       kind: 'shell',
@@ -455,8 +483,8 @@ export function parseHello(
     if (hello.exited !== null && hello.started !== (hello.exited.notStarted === null)) {
       throw new Refusal(`${where}.exited: wrong value`);
     }
-    if (hello.meta.kind === 'shell' && hello.lock !== null) {
-      throw new Refusal(`${where}.lock: wrong value`); // a shell holds no lock
+    if ((hello.meta.kind === 'shell' || hello.meta.kind === 'watch') && hello.lock !== null) {
+      throw new Refusal(`${where}.lock: wrong value`); // a shell or a watch holds no lock
     }
     return hello as KeeperHello | ShellHello;
   });

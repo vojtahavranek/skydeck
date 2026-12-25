@@ -265,6 +265,16 @@ test('edgeArgs gives exactly the four arguments of S2 5.3, in order', () => {
   ]);
 });
 
+test('edgeArgs with an app id opens that app at the same address, the token in it, and keeps the other three', () => {
+  assert.deepEqual(edgeArgs(47613, 'abc', 'C:\\x', 'abcdefghijklmnopabcdefghijklmnop'), [
+    '--app-id=abcdefghijklmnopabcdefghijklmnop',
+    '--app-launch-url-for-shortcuts-menu-item=http://127.0.0.1:47613/#t=abc',
+    '--user-data-dir=C:\\x',
+    '--no-first-run',
+    '--no-default-browser-check',
+  ]);
+});
+
 test('edgeArgs keeps a profile folder with spaces as one argument', () => {
   const args = edgeArgs(1, 't', 'C:\\Users\\Jana Nováková\\AppData\\Local\\skydeck\\edge-profile');
   assert.equal(args.length, 4);
