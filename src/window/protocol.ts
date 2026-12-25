@@ -221,7 +221,11 @@ export interface ResizeMessage {
  *
  *  Issue #234 (S2 5.2): `env-hint-seen` closes the bar of a changed startup file on every page:
  *  the server stores the shown file's time and shows the bar again only for a later change. It
- *  carries no field: what is dismissed is what the server shows (src/window/env-hint.ts). */
+ *  carries no field: what is dismissed is what the server shows (src/window/env-hint.ts).
+ *
+ *  S2 12.13: `shortcut-add` puts skydeck's shortcut into the Windows Start menu, as `skydeck window
+ *  --shortcut` does, but never over another skydeck's. It carries no field: the places, the names
+ *  and what the shortcut starts are the server's (src/window/shortcut.ts). */
 export type ActMessage =
   | {
       t: 'act';
@@ -282,6 +286,7 @@ export type ActMessage =
   | { t: 'act'; id: number; kind: 'setting-default'; key: string }
   | { t: 'act'; id: number; kind: 'update-check' | 'update-look' | 'update-seen' }
   | { t: 'act'; id: number; kind: 'env-hint-seen' }
+  | { t: 'act'; id: number; kind: 'shortcut-add' }
   | { t: 'act'; id: number; kind: 'update-apply'; to: string }
   | { t: 'act'; id: number; kind: 'reorder'; sessionId: string; direction: 'up' | 'down' }
   | {
@@ -908,8 +913,8 @@ export interface ResultMessage {
    *  was given up, nothing resumed; true: `ok` says whether the resume started it); absent for a
    *  refusal, when nothing was ended. */
   ended?: boolean;
-  /** F36, `settings`, `setting-set` and `setting-default` only, also with a refusal: the settings
-   *  screen as the file and the running server are now. Absent for every other kind. */
+  /** F36, `settings`, `setting-set`, `setting-default` and `shortcut-add` only, also with a
+   *  refusal: the settings screen as the file and the running server are now. Absent for every other kind. */
   settings?: SettingsPayload;
   /** F38, the four update kinds only (`update-check`, `update-look`, `update-apply`,
    *  `update-seen`), also with a refusal of `update-apply`: the state. Absent for every other kind. */
@@ -970,6 +975,13 @@ export interface AppPayload {
   installed: boolean | null;
   off: boolean;
 }
+/** The shortcut in the Windows Start menu (S2 5.6, 12.13): none; this skydeck's; another skydeck's;
+ *  a file skydeck did not write (`foreign`); or it cannot be told or written (`cannot`). `why`: the
+ *  reason in skydeck's words, sanitised, for the last three; else null. */
+export interface ShortcutPayload {
+  state: 'none' | 'this' | 'other' | 'foreign' | 'cannot';
+  why: string | null;
+}
 /** F36: the settings screen. */
 export interface SettingsPayload {
   /** config.json's path (sanitised). */
@@ -984,6 +996,8 @@ export interface SettingsPayload {
   settings: SettingPayload[];
   /** For the row `skydeck as an app`; no id and no path, and nothing a page sends changes it. */
   app: AppPayload;
+  /** For the same row, once the page is the app; null: the server cannot say. */
+  shortcut: ShortcutPayload | null;
 }
 /** A piece of a note's text (S2 16.5 "What an update brings"): as written, or a code run. */
 export interface TextRun {
@@ -1431,6 +1445,8 @@ const ACTS: Readonly<Record<string, Check>> = {
   // Issue #234 (S2 5.2): the bar of a changed startup file closed; no field: what is dismissed
   // is what the server shows.
   'env-hint-seen': object({ t: ANY, id: COUNT, kind: ANY }),
+  // S2 12.13: the wish alone; what is written, and where, is the server's.
+  'shortcut-add': object({ t: ANY, id: COUNT, kind: ANY }),
   // F37 (S2 12.9): a session of Open one place up or down.
   reorder: object({
     t: ANY,

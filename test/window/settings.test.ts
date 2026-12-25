@@ -293,6 +293,34 @@ describe('skydeck as an app (S2 12.13)', () => {
     assert.deepEqual(settings.payload().app, { installed: true, off: true });
     assert.deepEqual(asked, ['off', null, 'off']);
   });
+
+  test('addShortcut: an unexpected failure is an answer with the screen, logged; without the dep nothing can be done', (t) => {
+    const w = world(t);
+    const without = w.settings.addShortcut();
+    assert.deepEqual(
+      [without.ok, !without.ok && without.error, without.payload.shortcut],
+      [false, 'skydeck cannot do that action', null],
+    );
+    const logs: string[] = [];
+    const none = { state: 'none', why: null } as const;
+    const settings = createSettings({
+      deck: w.d.deck,
+      log: (line) => logs.push(line),
+      shortcut: {
+        look: () => none,
+        add: () => {
+          throw new Error('a mistake');
+        },
+      },
+    });
+    const failed = settings.addShortcut();
+    assert.deepEqual(
+      [failed.ok, !failed.ok && failed.error, failed.payload.shortcut],
+      [false, 'writing the shortcut failed unexpectedly', none],
+    );
+    assert.equal(logs.length, 1);
+    assert.match(logs[0] ?? '', /^settings: the shortcut failed \(/);
+  });
 });
 
 describe('what a page may send (G2): every refusal changes nothing', () => {

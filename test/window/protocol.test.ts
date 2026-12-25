@@ -1614,6 +1614,7 @@ describe("parsePageMessage: F36's acts (S2 12.13)", () => {
         } satisfies SettingPayload,
       ],
       app: { installed: true, off: false },
+      shortcut: { state: 'none', why: null },
     };
     const messages: ServerMessage[] = [
       { t: 'settings', settings: payload } satisfies SettingsMessage,
@@ -1646,6 +1647,21 @@ describe("parsePageMessage: issue #234's act env-hint-seen (S2 5.2)", () => {
     refused(page({ t: 'act', kind: 'env-hint-seen' }));
     refused(page({ t: 'act', id: -1, kind: 'env-hint-seen' }));
     refused(page({ t: 'act', id: '7', kind: 'env-hint-seen' }));
+  });
+});
+
+describe('parsePageMessage: act shortcut-add (S2 12.13)', () => {
+  const message: PageMessage = { t: 'act', id: 7, kind: 'shortcut-add' };
+  test('the wish alone → ok and equal', () => {
+    assert.deepEqual(parsePageMessage(JSON.stringify(message)), { ok: true, value: message });
+  });
+  test('with a path, a name, an argument or any other field → refused', () => {
+    for (const field of ['path', 'name', 'args', 'takeOver', 'profileDir', MARKER]) {
+      refused(page({ ...message, [field]: 'x' }));
+    }
+  });
+  test('without its id → refused', () => {
+    refused(page({ t: 'act', kind: 'shortcut-add' }));
   });
 });
 

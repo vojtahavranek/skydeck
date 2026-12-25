@@ -966,9 +966,12 @@ instead of two: skydeck's, with the window's buttons at its right end.
 
 1. In the window, open Settings (the gear). The last row of the group **The window** is `skydeck as
    an app`: click `Install`.
-2. Edge asks; confirm. The open window becomes the app at once, with everything in it going on, and
-   the row goes. (Edge may offer to pin the app to the taskbar or the Start menu. A pin of Edge's
-   opens the app only while skydeck's server runs; the shortcut below also starts it.)
+2. Edge asks; confirm. The open window becomes the app at once, with everything in it going on. When
+   Edge offers to pin the app or to start it with Windows, say no: Edge's icon opens the app only
+   while skydeck's server runs. The shortcut of the next step also starts the server.
+3. The row now has the button `Add shortcut`: it puts skydeck into your Windows Start menu ("Start it
+   from Windows" below). Then it says how to pin it, and it is gone the next time you open Settings.
+   Leave it if you want no shortcut.
 
 From then on `skydeck window` finds the app by itself and opens it. Nothing is configured, and
 nobody else's window changes.
@@ -980,6 +983,11 @@ nobody else's window changes.
 - `Not from this tab`: the page is in a browser tab. Install it from the window that `skydeck
   window` opens: an app installed from a tab lands in your own Edge profile, where the page has no
   key and `skydeck window` never looks.
+- `No shortcut yet`: this is the app, and the place in the Start menu is taken, by another skydeck's
+  shortcut or by a file skydeck did not write. Neither is replaced by a click; the line below says
+  which it is and what to do.
+- `No shortcut from here`: skydeck cannot tell where your shortcut goes or what it must start; the
+  line below says why. In a WSL terminal, `skydeck window --shortcut` may still do it.
 - `Not offered now`: Edge offers it once per page load, and not again right after a no. Press F5 and
   look again. If it stays so, use Edge's own menu in the window: `…`, then More tools, Apps, Install
   this site as an app. If that is missing or grey too, your company's policy may forbid installing
@@ -1006,7 +1014,8 @@ take the key out, since the app is found without it.
 
 ### Start it from Windows: a shortcut
 
-Optional too. In a WSL terminal of your own:
+Optional too. In the installed app, click `Add shortcut` in Settings (above). Or, with the app or
+without it, in a WSL terminal of your own:
 
 ```sh
 skydeck window --shortcut
@@ -1043,7 +1052,8 @@ what to do, and closes when you press Enter.
 - **After you moved skydeck's folder**, or renamed the distribution, run `skydeck window --shortcut`
   again: it renews its own shortcut. Unpin the old pin and pin the shortcut anew.
 - **Several distributions or checkouts** share your one Start menu, so there is one shortcut: the
-  last `--shortcut` wins, and says what the shortcut started before. A file named `skydeck.lnk` that
+  last `--shortcut` wins, and says what the shortcut started before. The button in Settings never
+  takes over another skydeck's shortcut: the row says so and names the command. A file named `skydeck.lnk` that
   skydeck did not write is never replaced: the command names it and stops.
 - **When Windows programs cannot be started from your WSL** (interop is off), the shortcut is
   written all the same, but a click can only start the server, and the terminal says that Edge could
@@ -3334,7 +3344,7 @@ kept the backup /home/you/.claude/settings.json.skydeck-backup-20261113T090105Z
 | The window's light or dark, for a status line or a script ("Colours") | `<stateDir>/theme` |
 | The window's sockets and `.pid` files (`server.json`, `server.sock`, `terms/`, the keep-alive's files, the `interop` link) | The runtime directory, which `skydeck doctor` names (see `XDG_RUNTIME_DIR` under "Environment variables") |
 | The window's Edge profile | The profile folder on Windows ("The profile folder"); Edge's, not skydeck's |
-| The shortcut in the Start menu and its icon, only after `skydeck window --shortcut` | `C:\Users\<you>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\skydeck.lnk` and `C:\Users\<you>\AppData\Local\skydeck\skydeck-shortcut.ico` |
+| The shortcut in the Start menu and its icon, only after `skydeck window --shortcut` or `Add shortcut` in Settings | `C:\Users\<you>\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\skydeck.lnk` and `C:\Users\<you>\AppData\Local\skydeck\skydeck-shortcut.ico` |
 | The window's xterm.js | `vendor/` in the checkout |
 
 Sessions and transcripts live in Claude Code's folder, and skydeck only reads them. The screens of

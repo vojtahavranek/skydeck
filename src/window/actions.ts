@@ -20,7 +20,8 @@
  * S2 15.1); since the panels list them, turn one on or off, and open or close the page's one
  * (`panels`, `panel-on`, `panel-off`, `panel-open`, `panel-close`, panels.ts: an act names a panel,
  * never a program); since issue #234 close the bar of a changed startup file (`env-hint-seen`,
- * env-hint.ts), and each act that starts programs with the server's environment — `new`,
+ * env-hint.ts); since S2 12.13's row put skydeck's shortcut into the Windows Start menu
+ * (`shortcut-add`, shortcut.ts: the act names nothing); and each act that starts programs with the server's environment — `new`,
  * `resume`, `restart`, `shell`, `restore`, `panel-open` — looks at the startup files first, before anything is
  * started (S2 5.2). Every field of an action is the page's — any page that passed the handshake — so each
  * one is checked here again and goes through step 1's own rules: a resume
@@ -608,6 +609,14 @@ export function createActions(deps: ActionDeps): ActionHandler {
       case 'setting-set':
       case 'setting-default':
         return changeSetting(action);
+      case 'shortcut-add': {
+        // S2 12.13: no other page is told: its screen says it at its next opening.
+        if (deps.settings === undefined) return refusal(NOT_AN_ACTION);
+        const added = deps.settings.addShortcut();
+        return added.ok
+          ? { ...DONE, lines: added.lines, settings: added.payload }
+          : { ...refusal(added.error), settings: added.payload };
+      }
       case 'update-check':
       case 'update-look': {
         // F38: the checker decides everything and never rejects; the answer is its state.

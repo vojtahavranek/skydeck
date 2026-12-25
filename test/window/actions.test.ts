@@ -2681,6 +2681,7 @@ describe('issue #234: the acts that start programs look at the startup files fir
       { t: 'act', id: 24, kind: 'update-seen' },
       { t: 'act', id: 25, kind: 'dismiss-restore', bootId: BOOT_A },
       { t: 'act', id: 26, kind: 'settings' },
+      { t: 'act', id: 28, kind: 'shortcut-add' },
       { t: 'act', id: 27, kind: 'env-hint-seen' },
       { t: 'act', id: 28, kind: 'panels' },
       { t: 'act', id: 29, kind: 'panel-on', name: 'p', rev: '0'.repeat(16) },

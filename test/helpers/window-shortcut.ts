@@ -20,6 +20,8 @@ export function shortcutPath(d: ServerSandbox): string {
 export function putShortcut(d: ServerSandbox, platform: Partial<Platform> = {}): void {
   mkdirSync(join(d.cDrive, PROGRAMS), { recursive: true });
   mkdirSync(join(d.cDrive, 'Users/me/AppData/Local/Microsoft/Edge'), { recursive: true });
-  const written = writeShortcut({ ...d.platform, ...platform }, d.deck.config.window);
+  const written = writeShortcut({ ...d.platform, ...platform }, d.deck.config.window, {
+    takeOver: true,
+  });
   assert.ok(written.ok, written.ok ? '' : written.why);
 }

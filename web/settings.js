@@ -14,7 +14,7 @@
 // the server uses another value, which, in the control's words (`… still on until then`).
 // A file that cannot be used is named at the top; the server refuses every change until mended.
 //
-// The group The window ends with the row `skydeck as an app` (web/install.js), which saves nothing:
+// The group The window ends with the row `skydeck as an app` (web/install.js), which saves no setting:
 // it is drawn with the server's screen, and never makes the group appear by itself.
 //
 // Then the closed section `Advanced (N more settings)`, closed again at each opening: every other
@@ -466,7 +466,13 @@ export function createSettingsDialog(root, deps) {
           ? makeShort(entry)
           : 'local' in entry
             ? makeLocal(entry)
-            : deps.install.row(entry.label, () => (focusable()[0] ?? box).focus()),
+            : deps.install.row(entry.label, {
+                act: deps.act,
+                say: deps.say,
+                shown: () => shown,
+                // Without scrolling, so that the row's words stay in sight.
+                lost: () => (focusable()[0] ?? box).focus({ preventScroll: true }),
+              }),
       );
     }
     // A group's extra block is made here, after its settings, and appended to `section` (F38:
@@ -658,7 +664,7 @@ export function createSettingsDialog(root, deps) {
     setText(problemText, payload.problem ?? '');
     status.hidden = true;
     drawShort(payload, redraw);
-    deps.install.update(payload.app);
+    deps.install.update(payload);
 
     setText(filePath, payload.path);
     setText(copyPath, payload.backup);
@@ -919,6 +925,7 @@ export function createSettingsDialog(root, deps) {
       setText(status, SETTINGS_TEXTS.reading);
       drawLocal();
       drawUpdates();
+      deps.install.opened();
       root.hidden = false;
       box.scrollTop = 0;
       // The short screen's first choice is the page's own, drawn already: the keyboard starts there.
