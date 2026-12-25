@@ -27,6 +27,7 @@ import { isoFromNs } from '../platform/time.ts';
 import { computeBuild } from '../window/build.ts';
 import { controlClient } from '../window/client.ts';
 import { driveC, readablePath } from '../window/drive.ts';
+import { APP_OFF, appPayload } from '../window/edge-app.ts';
 import { digestEnvironment, environmentDifference } from '../window/env-compare.ts';
 import { startedByWindow } from '../window/env.ts';
 import { failureKind } from '../window/auth.ts';
@@ -44,7 +45,7 @@ import {
 } from '../window/runtime.ts';
 import type { RuntimeFiles } from '../window/runtime.ts';
 import { verifyVendored } from '../window/vendor.ts';
-import { deriveProfileDirUnder } from '../window/windows.ts';
+import { deriveProfileDirUnder, NOT_MOUNTED, windowsUser } from '../window/windows.ts';
 import { instanceIdleTimeout } from '../window/wslconfig.ts';
 import { counted, short } from '../update/look.ts';
 import { checkoutRoot, readCheckEntry } from '../update/record.ts';
@@ -53,6 +54,7 @@ import type { ComparedSide } from './env-diff.ts';
 import { FRESH_SHELL_MS, freshShellEnvironment } from './fresh-shell.ts';
 import type { FreshShell } from './fresh-shell.ts';
 import { PYTHON3_NEEDED, probePython3 } from './python.ts';
+import { shortcutLine } from './shortcut.ts';
 
 type Kind = 'ok' | 'info' | 'problem';
 type Report = (kind: Kind, text: string) => void;
@@ -99,7 +101,6 @@ export interface WindowCheck {
   run(view: WindowView, report: Report): void | Promise<void>;
 }
 
-const NOT_MOUNTED = 'the C: drive is not mounted at /mnt/c';
 /** findServer's default ping wait, which doctor uses (S2 5.1: 5 seconds). */
 const PING_S = 5;
 /** Where systemd marks a user whose runtime directory outlives their last login session (S2 4.2). */
@@ -201,6 +202,8 @@ export const WINDOW_CHECKS: readonly WindowCheck[] = [
   { name: 'the C: drive', needs: 'nothing', run: checkDrive },
   { name: 'Edge', needs: 'config', run: checkEdge },
   { name: 'profile folder', needs: 'config', run: checkProfileFolder },
+  { name: 'app', needs: 'config', run: checkApp },
+  { name: 'shortcut', needs: 'config', run: checkShortcut },
   { name: 'runtime directory', needs: 'deck', run: checkRuntimeDir },
   { name: 'vendored files', needs: 'nothing', run: checkVendored },
   { name: 'keepers', needs: 'deck', run: checkKeepers },
@@ -637,9 +640,13 @@ function readWslconfig(
   view: WindowView,
 ): { on: true } | { on: false; why: string; windowsPath: string } {
   const { files } = view.facts.platform;
-  const user = windowsUser(view);
+  const user = windowsUser(view.facts.platform, view.facts.config?.window.profileDir ?? null);
   if (!user.ok) {
-    return { on: false, why: user.why, windowsPath: '%USERPROFILE%\\.wslconfig' };
+    return {
+      on: false,
+      why: `for .wslconfig, ${user.why}`,
+      windowsPath: '%USERPROFILE%\\.wslconfig',
+    };
   }
   const path = join(user.folder, '.wslconfig');
   const windowsPath = `C:\\Users\\${user.name}\\.wslconfig`;
@@ -664,35 +671,6 @@ function decodeText(bytes: Uint8Array): string {
     return new TextDecoder('utf-16le').decode(bytes.subarray(2));
   }
   return new TextDecoder().decode(bytes);
-}
-
-/**
- * The Windows user whose folder holds `.wslconfig`: the one window.profileDir names
- * (`C:\Users\<name>\…`), else the one 5.4's derivation finds; with the folder as it is read here.
- */
-function windowsUser(
-  view: WindowView,
-): { ok: true; name: string; folder: string } | { ok: false; why: string } {
-  const { platform, config } = view.facts;
-  const drive = driveC(platform.env);
-  if (drive === null) return { ok: false, why: NOT_MOUNTED };
-  const configured = config?.window.profileDir ?? null;
-  const fromProfile = configured === null ? null : /^C:\\Users\\([^\\]+)(?:\\|$)/i.exec(configured);
-  let name = fromProfile?.[1] ?? null;
-  if (name === null) {
-    const derived = deriveProfileDirUnder(platform.files, join(drive, 'Users'));
-    if (!derived.ok) {
-      return {
-        ok: false,
-        why: `the Windows user folder for .wslconfig cannot be found (${derived.error})`,
-      };
-    }
-    name = /^C:\\Users\\([^\\]+)\\/.exec(derived.dir)?.[1] ?? null;
-  }
-  if (name === null || name === '.' || name === '..' || name.includes('/')) {
-    return { ok: false, why: 'the Windows user folder for .wslconfig cannot be found' };
-  }
-  return { ok: true, name, folder: join(drive, 'Users', name) };
 }
 
 /**
@@ -811,6 +789,40 @@ function checkProfileFolder({ facts }: WindowView, report: Report): void {
   } else {
     report('problem', `${derived.error} in ${places.configPath}`);
   }
+}
+
+/**
+ * S2 16.3 app (5.3): whether skydeck is installed as an app in the window's profile, and what
+ * `skydeck window` opens. Facts only: the plain window is as good.
+ */
+function checkApp({ facts }: WindowView, report: Report): void {
+  const { platform } = facts;
+  const { window } = facts.config ?? unreachable();
+  const plain = 'skydeck window opens the plain window';
+  if (window.appId === APP_OFF) {
+    report('info', `skydeck as an app: window.appId is "off": ${plain}`);
+    return;
+  }
+  const { installed } = appPayload(platform, window, window.port);
+  if (installed === null) {
+    report('info', 'skydeck as an app: whether it is installed in Edge cannot be told');
+  } else if (installed) {
+    report('ok', 'skydeck is installed as an app in Edge: skydeck window opens it');
+  } else if (window.appId === null) {
+    report('info', `skydeck is not installed as an app in Edge: ${plain}`);
+  } else {
+    report(
+      'info',
+      `window.appId names an app that is not installed in the window's profile: ${plain}`,
+    );
+  }
+}
+
+/** S2 16.3 shortcut (5.6): the one in the Windows Start menu, and what it starts. */
+function checkShortcut({ facts }: WindowView, report: Report): void {
+  const { window } = facts.config ?? unreachable();
+  const { kind, text } = shortcutLine(facts.platform, window);
+  report(kind, text);
 }
 
 const HOW: Record<RuntimeRule | 'record', string> = {

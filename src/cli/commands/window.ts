@@ -16,6 +16,7 @@
 import { SkydeckError, UsageError } from '../../platform/errors.ts';
 import { isoFromNs } from '../../platform/time.ts';
 import type { Platform } from '../../platform/types.ts';
+import { resolveDeckPlaces } from '../../sessions/deck.ts';
 import type { Deck } from '../../sessions/deck.ts';
 import type { Store } from '../../store/store.ts';
 import { sanitize } from '../../text/sanitize.ts';
@@ -36,11 +37,13 @@ import type { Context } from '../context.ts';
 import { withDeck } from '../deck.ts';
 import { sayEnvironmentDifference } from '../env-diff.ts';
 import { EXIT } from '../exit.ts';
+import { makeShortcut, takeShortcutAway } from '../shortcut.ts';
 import { deadline, launchWindow, POLL_MS, START_MS, windowTimes } from '../window-open.ts';
 import type { Wait, WindowTimes } from '../window-open.ts';
 
 const SPEC: ArgSpec = {
   usage: `skydeck window [--print-url] [--new-window] [--restart] [--stop] [--new-secret]
+       skydeck window --shortcut | --remove-shortcut
 
 Opens the window: starts the window's server when it does not run, and a window in Edge when
 none is open.
@@ -53,6 +56,10 @@ none is open.
   --stop        stop the server and start nothing; the sessions in the window keep running
   --new-secret  replace skydeck's key, then open a window: windows opened before cannot
                 connect any more
+
+  --shortcut         write (or renew) a shortcut to skydeck in the Windows Start menu, which
+                     starts WSL, the server and the window; opens nothing now
+  --remove-shortcut  take that shortcut away again
 `,
   flags: {
     'print-url': { type: 'boolean' },
@@ -60,6 +67,8 @@ none is open.
     restart: { type: 'boolean' },
     stop: { type: 'boolean' },
     'new-secret': { type: 'boolean' },
+    shortcut: { type: 'boolean' },
+    'remove-shortcut': { type: 'boolean' },
   },
   min: 0,
   max: 0,
@@ -77,6 +86,8 @@ interface Options {
   restart: boolean;
   stop: boolean;
   newSecret: boolean;
+  shortcut: boolean;
+  removeShortcut: boolean;
 }
 
 /** The options; a usage error for two that cannot go together. */
@@ -88,7 +99,18 @@ function optionsOf(parsed: ParsedArgs): Options {
     restart: flag('restart'),
     stop: flag('stop'),
     newSecret: flag('new-secret'),
+    shortcut: flag('shortcut'),
+    removeShortcut: flag('remove-shortcut'),
   };
+  const given = Object.values(options).filter(Boolean).length;
+  for (const [name, set] of [
+    ['--shortcut', options.shortcut],
+    ['--remove-shortcut', options.removeShortcut],
+  ] as const) {
+    if (set && given > 1) {
+      throw new UsageError(`${name} cannot be used with another option\n${SPEC.usage}`);
+    }
+  }
   if (
     options.stop &&
     (options.printUrl || options.newWindow || options.restart || options.newSecret)
@@ -115,6 +137,13 @@ export const command: Command = {
     // Claude Code session; nothing is looked at either.
     if (ctx.platform.env.CLAUDECODE !== undefined) {
       throw new SkydeckError(IN_CLAUDE_CODE);
+    }
+    if (options.shortcut || options.removeShortcut) {
+      // S2 5.6: two files on the Windows side and nothing else: no server, no database.
+      const { window } = resolveDeckPlaces(ctx.platform).config;
+      if (options.shortcut) makeShortcut(ctx, window);
+      else takeShortcutAway(ctx, window);
+      return EXIT.ok;
     }
     const times = windowTimes(ctx.platform.env);
     return withDeck(ctx, { refresh: false }, (deck) => openWindow(ctx, deck, options, times));

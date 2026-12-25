@@ -32,6 +32,7 @@ import type { Files, Platform, RunResult } from '../../../src/platform/types.ts'
 import { computeBuild } from '../../../src/window/build.ts';
 import { writeCheck } from '../../../src/update/record.ts';
 import type { CheckRecord } from '../../../src/update/record.ts';
+import { edgeAppId } from '../../../src/window/edge-app.ts';
 import { formatPidLine } from '../../../src/window/pidline.ts';
 import { writeServerJson } from '../../../src/window/runtime.ts';
 import {
@@ -1042,6 +1043,176 @@ describe('doctor: the C: drive, Edge and the profile folder', () => {
       await doctor(none),
       'problem',
       /no readable Edge folder found .*window\.profileDir .* in /,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// skydeck as an app (S2 5.3) and the shortcut in the Start menu (S2 5.6)
+
+describe('doctor: the app', () => {
+  /** The folder Edge keeps an installed app's files in, in the derived profile folder. */
+  function install(m: WindowMachine, id: string): void {
+    assert.ok(m.drive !== null);
+    const profile = join(m.drive, 'Users', WINDOWS_USER, 'AppData/Local/skydeck/edge-profile');
+    mkdirSync(join(profile, 'Default/Web Applications/Manifest Resources', id, 'Icons'), {
+      recursive: true,
+    });
+  }
+  const ID = 'c'.repeat(32);
+
+  test('installed: ok, found by the port, or the one window.appId names', async (t) => {
+    const LINE = /^ok {7}skydeck is installed as an app in Edge: skydeck window opens it$/;
+    const byPort = machine(t, { window: { port: 45678 } });
+    install(byPort, edgeAppId(45678));
+    lineOf(await doctor(byPort), 'ok', LINE);
+    const named = machine(t, { window: { appId: ID } });
+    install(named, ID);
+    lineOf(await doctor(named), 'ok', LINE);
+  });
+
+  test('not installed, "off", an id that is not there, and one that cannot be told: info, never a problem', async (t) => {
+    const off = machine(t, { window: { appId: 'off', port: 45678 } });
+    install(off, edgeAppId(45678));
+    for (const [m, line] of [
+      [
+        machine(t),
+        /^info {5}skydeck is not installed as an app in Edge: skydeck window opens the plain window$/,
+      ],
+      [
+        off,
+        /^info {5}skydeck as an app: window\.appId is "off": skydeck window opens the plain window$/,
+      ],
+      [
+        machine(t, { window: { appId: ID } }),
+        /^info {5}window\.appId names an app that is not installed in the window's profile: skydeck window opens the plain window$/,
+      ],
+      [
+        machine(t, { window: { profileDir: 'E:\\prof' } }),
+        /^info {5}skydeck as an app: whether it is installed in Edge cannot be told$/,
+      ],
+    ] as const) {
+      lineOf(await doctor(m), 'info', line);
+    }
+  });
+});
+
+describe('doctor: the shortcut', () => {
+  const PROGRAMS = 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs';
+  const LINK =
+    'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\skydeck.lnk';
+  const ICON = 'C:\\Users\\me\\AppData\\Local\\skydeck\\skydeck-shortcut.ico';
+
+  /** A machine with the shortcut `skydeck window --shortcut` writes when run with `writer`. */
+  async function withShortcut(
+    t: TestContext,
+    writer: (m: WindowMachine) => Partial<Platform> = () => ({}),
+    options: MachineOptions = {},
+  ): Promise<{ m: WindowMachine; user: string; args: string }> {
+    const m = machine(t, options);
+    assert.ok(m.drive !== null);
+    const user = join(m.drive, 'Users', WINDOWS_USER);
+    mkdirSync(join(user, PROGRAMS), { recursive: true });
+    const r = await runOn(m, ['window', '--shortcut'], writer(m));
+    assert.equal(r.code, 0, r.stderr);
+    const args = /wsl\.exe (.*)$/.exec(r.lines.find((l) => l.startsWith('A click')) ?? '')?.[1];
+    assert.ok(args !== undefined, r.stdout);
+    return { m, user, args };
+  }
+  /** The one line about the shortcut, whole. */
+  function shortcutLineOf(r: Lines): string | undefined {
+    const found = r.lines.filter((line) => /Start menu/.test(line));
+    assert.equal(found.length, 1, r.stdout);
+    return found[0];
+  }
+  /** A checkout elsewhere with the two files the shortcut needs, whose folder can go. */
+  function elsewhere(m: WindowMachine): string {
+    const root = join(m.s.root, 'elsewhere');
+    for (const file of ['web/icons/favicon.ico', 'bin/skydeck-shortcut']) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), 'x');
+    }
+    return root;
+  }
+
+  test("this skydeck's: ok with its path", async (t) => {
+    const { m } = await withShortcut(t);
+    assert.equal(
+      shortcutLineOf(await doctor(m)),
+      `ok       the shortcut in the Start menu: ${LINK}`,
+    );
+  });
+
+  test('its icon missing: info', async (t) => {
+    const { m, user } = await withShortcut(t);
+    rmSync(join(user, 'AppData/Local/skydeck/skydeck-shortcut.ico'));
+    assert.equal(
+      shortcutLineOf(await doctor(m)),
+      `info     the shortcut in the Start menu, ${LINK}: its icon ${ICON} is missing`,
+    );
+  });
+
+  test('none, one skydeck did not write, and no Windows user to look at: info', async (t) => {
+    assert.equal(
+      shortcutLineOf(await doctor(machine(t))),
+      "info     no shortcut of skydeck's in the Start menu",
+    );
+    const { m, user } = await withShortcut(t);
+    writeFileSync(join(user, PROGRAMS, 'skydeck.lnk'), 'theirs');
+    assert.equal(
+      shortcutLineOf(await doctor(m)),
+      `info     the shortcut in the Start menu, ${LINK}: skydeck did not write it`,
+    );
+    assert.equal(
+      shortcutLineOf(await doctor(machine(t, { drive: false }))),
+      'info     the shortcut in the Start menu: cannot be told: the C: drive is not mounted at /mnt/c',
+    );
+  });
+
+  test('one that cannot be read: info with the reason', async (t) => {
+    if (process.getuid?.() === 0) return t.skip('root reads anything');
+    const { m, user } = await withShortcut(t);
+    chmodSync(join(user, PROGRAMS, 'skydeck.lnk'), 0o000);
+    assert.equal(
+      shortcutLineOf(await doctor(m)),
+      `info     the shortcut in the Start menu: cannot be told: cannot read ${LINK} (EACCES)`,
+    );
+  });
+
+  test('another skydeck that is there, of this distribution or of another: info, no problem', async (t) => {
+    const mine = await withShortcut(t, (m) => ({ appRoot: elsewhere(m) }));
+    const other = await withShortcut(t, (m) => ({
+      env: { ...m.platform.env, WSL_DISTRO_NAME: 'Other' },
+      appRoot: elsewhere(m),
+    }));
+    // Its checkout is not in this distribution, so nothing can be said of it.
+    rmSync(join(other.m.s.root, 'elsewhere'), { recursive: true });
+    for (const { m, args } of [mine, other]) {
+      const r = await doctor(m);
+      assert.equal(
+        shortcutLineOf(r),
+        `info     the shortcut in the Start menu, ${LINK}, starts another skydeck: ${args}`,
+      );
+    }
+  });
+
+  test("this distribution's checkout that is gone: the one problem, with what renews it", async (t) => {
+    const { m } = await withShortcut(t, (machine) => ({ appRoot: elsewhere(machine) }));
+    const root = join(m.s.root, 'elsewhere');
+    rmSync(root, { recursive: true });
+    const r = await doctor(m);
+    assert.equal(
+      shortcutLineOf(r),
+      `problem  the shortcut in the Start menu, ${LINK}, starts skydeck in ${root}, which is not there any more; run skydeck window --shortcut to renew it`,
+    );
+  });
+
+  test('without WSL_DISTRO_NAME: info, whose it is cannot be told', async (t) => {
+    const { m, args } = await withShortcut(t);
+    const env = { ...m.platform.env, WSL_DISTRO_NAME: undefined };
+    assert.equal(
+      shortcutLineOf(await doctor(m, { env })),
+      `info     the shortcut in the Start menu, ${LINK}, starts ${args}; whether that is this skydeck cannot be told: WSL_DISTRO_NAME is not set`,
     );
   });
 });
