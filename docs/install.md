@@ -983,6 +983,11 @@ nobody else's window changes.
 - `Not from this tab`: the page is in a browser tab. Install it from the window that `skydeck
   window` opens: an app installed from a tab lands in your own Edge profile, where the page has no
   key and `skydeck window` never looks.
+- `No shortcut yet`: this is the app, and the place in the Start menu is taken, by another skydeck's
+  shortcut or by a file skydeck did not write. Neither is replaced by a click; the line below says
+  which it is and what to do.
+- `No shortcut from here`: skydeck cannot tell where your shortcut goes or what it must start; the
+  line below says why. In a WSL terminal, `skydeck window --shortcut` may still do it.
 - `Not offered now`: Edge offers it once per page load, and not again right after a no. Press F5 and
   look again. If it stays so, use Edge's own menu in the window: `…`, then More tools, Apps, Install
   this site as an app. If that is missing or grey too, your company's policy may forbid installing

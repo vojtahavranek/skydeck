@@ -11,6 +11,8 @@ import type { TestContext } from 'node:test';
 
 import type { Platform } from '../../src/platform/types.ts';
 import type { ShortcutPayload } from '../../src/window/protocol.ts';
+import { buildShellLink } from '../../src/window/shell-link.ts';
+import { shortcutPayload } from '../../src/window/shortcut.ts';
 import { run } from '../helpers/install.ts';
 import { connectTestPage, serverSandbox } from '../helpers/window.ts';
 import type { ServerSandbox, StartOptions, TestPage } from '../helpers/window.ts';
@@ -199,6 +201,39 @@ describe('act shortcut-add (S2 12.13)', () => {
     const said = await looked(unread);
     assert.equal(said?.state, 'cannot');
     assert.ok(said?.why?.startsWith(`cannot read ${LINK} (`), String(said?.why));
+  });
+
+  test('every reason is clean, whatever a file, a folder or a name holds', async (t) => {
+    const d = sandboxed(t);
+    withStartMenu(d);
+    const page = await connected(t, d);
+    writeFileSync(
+      shortcutPath(d),
+      buildShellLink({
+        target: '%windir%\\System32\\wsl.exe',
+        args: '-d Ot\u202eher -u me --exec /bin/sh "/a\u001b[31m\u202eb/bin/skydeck-shortcut"',
+        name: 'Starts WSL and opens the skydeck window',
+        icon: 'x',
+      }),
+    );
+    assert.deepEqual(await looked(page), {
+      state: 'other',
+      why: 'the shortcut in the Start menu starts another skydeck (/ab in Other); to take it over, run skydeck window --shortcut',
+    });
+
+    const { window } = d.deck.config;
+    const programs = 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs';
+    mkdirSync(join(d.cDrive, 'Users/a\u202eb', programs), { recursive: true });
+    writeFileSync(join(d.cDrive, 'Users/a\u202eb', programs, 'skydeck.lnk'), 'theirs');
+    const theirs = { ...window, profileDir: 'C:\\Users\\a\u202eb\\profile' };
+    assert.deepEqual(shortcutPayload(d.platform, theirs), {
+      state: 'foreign',
+      why: NOT_OURS.replace('\\me\\', '\\ab\\'),
+    });
+    const env = { ...d.platform.env, WSL_DISTRO_NAME: 'a \u202eb' };
+    const cannot = shortcutPayload({ ...d.platform, env }, window);
+    assert.equal(cannot.state, 'cannot');
+    assert.match(cannot.why ?? '', /^the distribution's name "a b" cannot stand in a shortcut/);
   });
 
   test('a write that fails after the icon is a failure, and the next try works', async (t) => {

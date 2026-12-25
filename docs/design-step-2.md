@@ -6069,8 +6069,9 @@ screen's describe Advanced, which keeps F36's screen whole.
   | none is there | button `Add shortcut` | `Start skydeck from the Windows Start menu, even when its server is off.` |
 
   The click sends `act shortcut-add`, which names nothing (15). The server judges the place again, so
-  a file that came since the screen was drawn is not replaced. What was added or failed is said until
-  the screen closes; an answer that comes later is said by the key bar when it is a failure. Another
+  a file that came since the screen was drawn is not replaced. The answer is said
+  in the row when the screen is open as it comes, also when it was closed and opened again meanwhile,
+  and until the screen closes. When the screen is closed then, the key bar says a failure. Another
   open page shows the change when its Settings opens next. When the button goes, the keyboard moves
   to the screen's first control, and the screen does not scroll away from the row's words.
 

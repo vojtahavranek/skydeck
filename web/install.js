@@ -20,7 +20,7 @@ import { installRow, withCommand } from './install-text.js';
  * @typedef {object} RowHost
  * @property {(action: { kind: string }) => Promise<ResultMessage>} act
  * @property {(text: string) => void} say  the key bar's message
- * @property {() => number} opens  another number once the screen was closed
+ * @property {() => boolean} shown  whether the screen is open
  * @property {() => void} lost  gives the keyboard another place when the row's button goes
  */
 
@@ -125,8 +125,7 @@ export function createInstall({ inTab, overlay }) {
 
   const add = async () => {
     if (host === null) return;
-    const { act, say, opens } = host;
-    const open = opens();
+    const { act, say, shown } = host;
     adding = true;
     failed = null;
     draw();
@@ -134,8 +133,8 @@ export function createInstall({ inTab, overlay }) {
     adding = false;
     if (result.settings !== undefined) known = result.settings;
     const why = result.error ?? 'skydeck could not do that';
-    if (open !== opens()) {
-      // The screen was closed meanwhile: a failure is not lost, the key bar says it.
+    if (!shown()) {
+      // The screen is closed: a failure is not lost, the key bar says it.
       if (!result.ok) say(withCommand(why));
     } else if (result.ok) {
       added = result.lines.join(' ');

@@ -469,7 +469,7 @@ export function createSettingsDialog(root, deps) {
             : deps.install.row(entry.label, {
                 act: deps.act,
                 say: deps.say,
-                opens: () => opens,
+                shown: () => shown,
                 // Without scrolling, so that the row's words stay in sight.
                 lost: () => (focusable()[0] ?? box).focus({ preventScroll: true }),
               }),

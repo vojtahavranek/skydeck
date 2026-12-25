@@ -371,6 +371,22 @@ async function openAgain(page: Page): Promise<void> {
   await opened(page);
 }
 
+/** The acts about the shortcut the page sends from now on, as text. */
+async function shortcutActs(page: Page): Promise<string[]> {
+  const sent: string[] = [];
+  await page.exposeFunction('testSent', (text: string) => void sent.push(text));
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === 'string' && data.includes('shortcut')) {
+        (Reflect.get(globalThis, 'testSent') as (text: string) => void)(data);
+      }
+      send.call(this, data);
+    };
+  });
+  return sent;
+}
+
 /** Presses Tab until the keyboard is on the row's button. */
 async function tabToButton(page: Page): Promise<void> {
   for (let i = 0; i < 40; i += 1) {
@@ -1999,17 +2015,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await l.page.setViewportSize({ width: 1000, height: 420 });
       await openAgain(l.page);
       await appRowIs(l.page, ADD);
-      const sent: string[] = [];
-      await l.page.exposeFunction('testSent', (text: string) => void sent.push(text));
-      await l.page.evaluate(() => {
-        const send = WebSocket.prototype.send;
-        WebSocket.prototype.send = function (data) {
-          if (typeof data === 'string' && data.includes('shortcut')) {
-            (Reflect.get(globalThis, 'testSent') as (text: string) => void)(data);
-          }
-          send.call(this, data);
-        };
-      });
+      const sent = await shortcutActs(l.page);
       await holdBack(l.page, 'shortcut-add', 500);
       await tabToButton(l.page);
       assert.equal(existsSync(shortcutPath(l.d)), false, 'nothing is written without a click');
@@ -2019,6 +2025,19 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await l.page.locator(APP_BUTTON).click({ force: true });
       await appRowIs(l.page, ADDED);
       assert.equal(await onFirstControl(l.page), true);
+      const live = await readPage(
+        l.page,
+        (at) =>
+          ['.short-line > span:last-child', '.short-hint'].map((part) => {
+            const one = document.querySelector(`${at} ${part}`);
+            return [one?.textContent, one?.getAttribute('aria-live')];
+          }),
+        APP_ROW,
+      );
+      assert.deepEqual(live, [
+        [ADDED.control, 'polite'],
+        [ADDED.hint, 'polite'],
+      ]);
       const inSight = await readPage(
         l.page,
         (at) => {
@@ -2115,10 +2134,70 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await l.page.locator(APP_BUTTON).click();
       await l.page.keyboard.press('Escape');
       await closed(l.page);
-      await until(() => Promise.resolve(existsSync(shortcutPath(l.d))), 'it is written');
+      await until(
+        () =>
+          readPage(
+            l.page,
+            (at) => document.querySelector<HTMLElement>(at)?.hidden === true,
+            APP_ROW,
+          ),
+        'the answer came while the screen was closed',
+      );
+      assert.equal(existsSync(shortcutPath(l.d)), true);
       await openAgain(l.page);
       await appRowIs(l.page, null);
       assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app, the shortcut: closed and opened again before the answer came, the button still waits and sends nothing more; the open row says the outcome, a failure and a success',
+    async (t) => {
+      const l = await inWindow(t, chromium, APP_MODE, DISTRO);
+      windowsUser(l, false);
+      await openAgain(l.page);
+      await appRowIs(l.page, ADD);
+      const sent = await shortcutActs(l.page);
+      await holdBack(l.page, 'shortcut-add', 1500);
+      for (const [at, works] of [false, true].entries()) {
+        if (works) windowsUser(l);
+        await l.page.locator(APP_BUTTON).click();
+        await openAgain(l.page);
+        assert.deepEqual(await appRow(l.page), ADDING);
+        await l.page.locator(APP_BUTTON).click({ force: true });
+        if (works) {
+          await appRowIs(l.page, ADDED);
+        } else {
+          await until(
+            async () => /^no shortcut was written: /.test((await appRow(l.page))?.hint ?? ''),
+            'the row says the failure',
+          );
+          assert.equal((await appRow(l.page))?.control, ADD.control);
+        }
+        assert.equal(await shownText(l.page, '#key-message'), '');
+        // A second act would be held back as long as the first.
+        await new Promise((resolve) => setTimeout(resolve, 1700));
+        assert.equal(sent.length, at + 1);
+      }
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app, the shortcut: the server gone, the click says so with the command, and the button stays',
+    async (t) => {
+      const l = await inWindow(t, chromium, APP_MODE, DISTRO);
+      windowsUser(l);
+      await openAgain(l.page);
+      await appRowIs(l.page, ADD);
+      await l.server.stop('the test stops it');
+      await connection(l.page, 'lost');
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, {
+        control: ADD.control,
+        hint: "skydeck's server is not connected; try again. The command for it, in a WSL terminal: skydeck window --shortcut",
+      });
+      assert.equal(existsSync(shortcutPath(l.d)), false);
     },
   );
 
