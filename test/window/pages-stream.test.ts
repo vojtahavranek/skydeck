@@ -1005,6 +1005,7 @@ describe('pages: messages', () => {
     assert.deepEqual(f.actions.calls, [
       {
         page: {
+          id: '1',
           windowId: '00000000000000aa',
           focused: true,
           area: { cols: 120, rows: 40 },
@@ -1228,5 +1229,39 @@ describe('pages: messages', () => {
     assert.equal(resolved, false);
     f.clock.advanceMs(5_000);
     await within('bye', done);
+  });
+});
+
+describe('pages: panels (S2 7.12)', () => {
+  test("a page's panel is told apart by the connection's id: what it sends, what it gets, its end", async (t) => {
+    const told: string[] = [];
+    const f = await startPages(t, {
+      panels: {
+        input: (id, run, line) => told.push(`${id} in ${run} ${line}`),
+        got: (id, run) => told.push(`${id} got ${run}`),
+        gone: (id) => told.push(`${id} gone`),
+      },
+    });
+    const a = (await openPage(t, f, { view: true })).client;
+    const b = (await openPage(t, f, { view: true })).client;
+    const [idA, idB] = f.listCalls.map((page) => page.id);
+    assert.ok(idA !== undefined && idB !== undefined && idA !== idB);
+    a.send({ t: 'panel-in', run: 7, line: '"x"' });
+    b.send({ t: 'panel-got', run: 8 });
+    a.send({ t: 'act', id: 1, kind: 'panels' });
+    assert.equal((await a.nextText()).t, 'result');
+    await roundTrip(b);
+    assert.deepEqual(told.sort(), [`${idA} in 7 "x"`, `${idB} got 8`].sort());
+    assert.equal(f.actions.calls[0]?.page.id, idA);
+
+    const message = { t: 'panel', run: 8, lines: ['1'] } as const;
+    assert.equal(f.pages.panel(idB, { ...message, lines: ['1'] }), true);
+    assert.deepEqual(await b.nextText(), message);
+    assert.deepEqual(await textsUntilPong(a), [], 'nothing for the other page');
+
+    b.ws.close();
+    await until('the end of b', () => told.includes(`${idB} gone`));
+    assert.equal(f.pages.panel(idB, { ...message, lines: ['1'] }), false);
+    assert.equal(told.includes(`${idA} gone`), false);
   });
 });

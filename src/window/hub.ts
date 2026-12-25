@@ -164,6 +164,8 @@ export interface TerminalHub {
 }
 
 export interface PageInfo {
+  /** The connection's id (`PageState.id`); absent for a caller that has none. */
+  id?: string;
   windowId: string;
   focused: boolean;
   area: { cols: number; rows: number } | null;

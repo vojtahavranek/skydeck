@@ -2682,6 +2682,8 @@ describe('issue #234: the acts that start programs look at the startup files fir
       { t: 'act', id: 25, kind: 'dismiss-restore', bootId: BOOT_A },
       { t: 'act', id: 26, kind: 'settings' },
       { t: 'act', id: 27, kind: 'env-hint-seen' },
+      { t: 'act', id: 28, kind: 'panels' },
+      { t: 'act', id: 29, kind: 'panel-on', name: 'p', rev: '0'.repeat(16) },
     ];
     for (const action of others) await h.act(action);
     assert.ok(!h.events.includes('check'), JSON.stringify(h.events));
@@ -2719,5 +2721,97 @@ describe('issue #234: the acts that start programs look at the startup files fir
     const h = harness(d);
     const answer = await h.act(resume(S1));
     assert.equal(answer.ok, true, JSON.stringify(answer));
+  });
+});
+
+describe('the panels (S2 7.12)', () => {
+  const REV = '0123456789abcdef';
+  const VIEW = {
+    name: 'p',
+    title: 'P',
+    state: 'on' as const,
+    rev: REV,
+    program: null,
+    folder: '~/p',
+    from: null,
+    problem: null,
+  };
+  type Opened = Awaited<ReturnType<NonNullable<ActionDeps['panels']>['open']>>;
+
+  function withPanels(d: TestDeck, opened: Opened = { ok: true, html: '\u001b<p>' }) {
+    const events: string[] = [];
+    const say = (event: string) => {
+      events.push(event);
+    };
+    const actions = createActions({
+      deck: d.deck,
+      hub: fakeHub([]),
+      terminalFor: () => fakeTerminal([]).terminal,
+      openLink: () => Promise.resolve(true),
+      log: () => undefined,
+      changed: () => say('changed'),
+      prs: { fetch: () => undefined, refresh: () => undefined },
+      envHint: { check: () => say('check'), dismiss: () => undefined },
+      panels: {
+        views: () => [VIEW],
+        turnOn(name, rev) {
+          say(`on ${name} ${rev}`);
+          return { ok: false, error: 'changed' };
+        },
+        turnOff: (name) => say(`off ${name}`),
+        open(page, name, run) {
+          say(`open ${page} ${name} ${run}`);
+          return Promise.resolve(opened);
+        },
+        close: (page, run) => say(`close ${page} ${run}`),
+      },
+    });
+    const act = (action: ActMessage, id: string | undefined = '7') =>
+      actions.act({ ...PAGE, ...(id === '' ? {} : { id }) }, action);
+    return { act, events };
+  }
+
+  test('each kind goes to its call, an opening for the page that asked', async (t) => {
+    const h = withPanels(testDeck(t));
+    assert.deepEqual(await h.act({ t: 'act', id: 1, kind: 'panels' }), {
+      ...ok(1),
+      panels: [VIEW],
+    });
+    const on = await h.act({ t: 'act', id: 2, kind: 'panel-on', name: 'p', rev: REV });
+    assert.deepEqual(on, refused(2, 'changed'));
+    assert.deepEqual(await h.act({ t: 'act', id: 3, kind: 'panel-off', name: 'p' }), ok(3));
+    assert.deepEqual(await h.act({ t: 'act', id: 4, kind: 'panel-open', name: 'p', run: 5 }), {
+      ...ok(4),
+      panel: { html: '\u001b<p>' },
+    });
+    assert.deepEqual(await h.act({ t: 'act', id: 5, kind: 'panel-close', run: 5 }), ok(5));
+    // `check`: the startup files are looked at before the program starts (S2 5.2).
+    assert.deepEqual(h.events, [`on p ${REV}`, 'off p', 'check', 'open 7 p 5', 'close 7 5']);
+  });
+
+  test('a refused opening says whether the panel is off', async (t) => {
+    const d = testDeck(t);
+    for (const off of [true, false]) {
+      const h = withPanels(d, { ok: false, error: 'no', off });
+      const answer = await h.act({ t: 'act', id: 1, kind: 'panel-open', name: 'p', run: 1 });
+      assert.deepEqual(answer, { ...refused(1, 'no'), ...(off ? { panelOff: true } : {}) });
+    }
+  });
+
+  test('no action without the dep, and no opening for a page without an id', async (t) => {
+    const d = testDeck(t);
+    const none = harness(d);
+    const kinds = [
+      { t: 'act', id: 1, kind: 'panels' },
+      { t: 'act', id: 1, kind: 'panel-on', name: 'p', rev: REV },
+      { t: 'act', id: 1, kind: 'panel-off', name: 'p' },
+      { t: 'act', id: 1, kind: 'panel-open', name: 'p', run: 1 },
+      { t: 'act', id: 1, kind: 'panel-close', run: 1 },
+    ] as const;
+    const no = refused(1, 'skydeck cannot do that action');
+    for (const action of kinds) assert.deepEqual(await none.act(action), no);
+    const h = withPanels(d);
+    for (const action of kinds.slice(3)) assert.deepEqual(await h.act(action, ''), no);
+    assert.deepEqual(h.events, ['check']);
   });
 });

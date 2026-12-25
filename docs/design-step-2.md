@@ -175,6 +175,7 @@ Design 3's words keep their meaning. New:
 | the server, `skydeck serve` | `skydeck window` only (5.2), detached in a session of its own | until `skydeck window --stop` or `--restart`, `uninstall`, a crash, or WSL stopping | `src/window/` |
 | a keeper, one per terminal | the server, detached in a session of its own | until its program has ended and the end was read (7.8) | `bin/skydeck-keeper` (python3) |
 | the program (`claude`) | its keeper, as the pty's child | until it exits | — |
+| a panel's program, one per page that has the panel open (7.12) | the server, with pipes | until the panel is closed, its page goes, the panel is no longer on, it ends, or the server stops | the user's |
 | the keep-alive: `wsl.exe` on Windows and the `sh` it runs in WSL | the server, through interop | while the server or any keeper lives (6.1) | `bin/skydeck-keepalive` (sh) |
 | Edge (`msedge.exe`) | `skydeck window`, through interop | until the user closes the window; outlives WSL | — |
 | a link's opener: `rundll32.exe`, or Edge with `window.links` `"edge"` (9.6) | the server, through interop, when the page asks to open a link | not waited for | — |
@@ -226,6 +227,7 @@ Added to design 11:
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
+| `src/window/panels.ts` | The panels while the server runs (7.12): the list, turning one on and off, the program of each open one and its lines to and from the page. | panels, platform, store, `src/text/`, `protocol.ts`'s types |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/watches.ts` | 7.11: watching a session that runs in another terminal's tmux pane — the refusals and their words, the pane found from the session's terminal device (`paneOfTty`), the tmux client's arguments (`watchArgv`), the spec, the wait for its start, the end rule (`settle`). | platform, `env.ts`, `frames.ts`, `runtime.ts`, `shells.ts`, `terminals.ts` |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
@@ -811,7 +813,8 @@ under `/mnt/<letter>/` maps to `<LETTER>:\`). None or several is an error that n
 
 ### 5.5 Stopping the server
 
-On `POST /shutdown` (8.3), SIGTERM or SIGINT the server, in this order: stops its tick; closes
+On `POST /shutdown` (8.3), SIGTERM or SIGINT the server, in this order: ends the programs of the
+status buttons (12.1) and of the panels (7.12); stops its tick; closes
 `server.sock` (no command reaches a server that is stopping; the file goes with it); sends every
 page `bye` with the reason and then closes the port — after `bye` an upgrade with the right `Host`
 is answered 503 (8.2.1); parks a snapshot in every keeper (7.3) and closes its keeper connections
@@ -2045,6 +2048,36 @@ on that pane's window.
   watch goes on running, and the next server finds it again; without one it ends with its tmux
   session, or by `tmux kill-session -t skydeck-watch-<id>`.
 
+### 7.12 A panel's program
+
+A panel is a page of the user's beside the terminal, and, if it needs data, a program (design 9.1).
+The window's server runs the program (`src/window/panels.ts`) for the **page** that opened the
+panel: a page has at most one open, and two windows with the same panel have two programs.
+
+- **When it runs.** Only for a panel that is turned on (10.2) and has no problem, when a page opens
+  it: at the user's click, or again after a reload or a lost connection. The server reads the folder and `panel.json` then; the act names the panel only. The
+  program is started without a shell, in the panel's folder, with the server's environment (as a
+  status button's), its three streams as pipes (4.3).
+- **To the program**, one JSON line each: `{"type":"session","session":…}` first and at each change
+  of the session the page shows, null for none; `{"type":"message","message":…}` for each
+  `skydeck.send`. The session is `id`, `title`, `folder`, `group`, `state` (`working`, `waiting`,
+  `running`, `starting`, `not-running`) and `prs` (`url`, `number`, `title`, `state`: the word of
+  its chip), with no times, so that it changes only when something did. A program that does not read
+  loses messages, which is said; the newest session is kept for it.
+- **From the program**, one JSON value a line, passed on as text and never kept or logged. The page
+  answers a message once its frame has handled it; only then the next goes, at most one in 50 ms, and
+  what came meanwhile goes together, up to 256 KiB as it is sent. Above that the server stops reading,
+  so a busy program waits. An empty line is skipped; a line that is not JSON or is longer than 256 KiB
+  is left out, and the first of each kind is said in the panel.
+- **Its end.** The panel says how it ended (its status or signal, or why it could not start), with
+  the last 10 lines of its stderr, and stays. The server ends the program with SIGKILL to its process
+  group: when the panel is closed or another one is opened in its place, when the page's connection
+  ends (a reload too), when the panel is turned off, and when the server stops. After each refresh
+  (every 2 s) it looks at the folders again and ends one that is no longer on, has a problem now or is
+  gone.
+- **Limits.** What the program starts in a session of its own (`setsid`) is not ended. A server that
+  crashes ends nothing: its programs' stdin closes, and one that ignores that stays.
+
 ## 8. Protocols
 
 ### 8.1 Server and keeper
@@ -2335,6 +2368,8 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `input` | `term`, `data` | Typed text (UTF-8) for the terminal; `binary: true` when `data` is a byte string from xterm.js's binary channel (mouse reports). Makes this page the size owner. |
 | `resize` | `term`, `cols`, `rows` | The page's fitted size (8.2.6). |
 | `theme` | `theme` (`fg`, `bg`: each a text, checked exactly as `start.theme`, 8.2.2) | From follow-up F13: the page's colours changed while it is open — a pick of Mode or Colour theme in the settings screen's Appearance (from follow-up F39; before it the title bar's two switches), the same choice made in another window of the profile, or the system's scheme while the page follows it (12.1). The server keeps them for the page's next `focus`, and answers OSC 10 and 11 from them at once while the page is the one that had focus last (7.2); from issue #205 their word goes to the theme file then (7.2). |
+| `panel-in` | `run`, `line` (the text of one JSON value, at most 16 KiB) | 7.12: a `skydeck.send` of the page's open panel, for its program. No answer. |
+| `panel-got` | `run` | 7.12: the panel's frame has handled a `panel` message with a session or lines. No answer. |
 | `act` | `id`, `kind`, and the fields of the next table | An action (11, 12). The server answers `result` with the same `id`. |
 
 | `act` kind | Fields | Effect |
@@ -2374,6 +2409,11 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `unwatch` | `term` | 7.11: ends that watch; `ok` also for an id that is no watch. |
 | `buttons` | — | The title bar's status buttons (`buttons` in config.json, `src/window/buttons.ts`): each one's last answer — its label, colour, lines, actions, the action that runs (`busy`) and the last texts to tell (`notices`, oldest first, at most 4 and none older than 5 minutes; `seq` counts up over all buttons of a server) — answered `ok` with `buttons`; an empty list without any. The page asks only when the list's `statusButtons` is above 0. |
 | `button-action` | `index`, `action` | Starts the action `action` of the button at `index`: its program is run with `action <action>` (at most 180 s), then `status` again; answered at once, refused for an unknown button or action, or while the button runs one. |
+| `panels` | — | 7.12: the panels, answered `ok` with `panels`, by name: each its `name`, `title`, `state` (`new`, `off`, `on`, or `changed`: turned on once, as something else), `rev` (10.2), `program` (its words, a control character written out as `\u{1b}`, or null), `folder` (`~/…`), `from` (`owner/repo at 1a2b3c4`, or null for a folder skydeck did not fetch) and `problem` (why it cannot be turned on, or null). |
+| `panel-on` | `name`, `rev` | 7.12: turns the panel on as it was shown; refused with `this panel changed since it was shown; look again` when `rev` is not today's. |
+| `panel-off` | `name` | 7.12: turns it off and ends it in every page. |
+| `panel-open` | `name`, `run` (a number of the page's own for this opening) | 7.12: ends the page's open panel, starts this one's program and answers `ok` with `panel.html`, its page. A panel that is not on is refused with `panelOff` true beside the words. A program that cannot start is told as one that ended. |
+| `panel-close` | `run` | 7.12: ends that opening; `ok` also when it is gone. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and
@@ -2415,12 +2455,13 @@ Server → page:
 | `snap` | `term`, `ch` (the channel number for its output), `cols`, `rows`, `data` (the snapshot). |
 | `size` | `term`, `cols`, `rows`, `owner` (this page or another): the terminal's size changed, in stream order. |
 | `exit` | `term`, `code`, `signal`, `atNs`, `lost`, `notStarted` (null, or the reason the program was never started, 8.1). |
-| `result` | `id`, `ok`, `lines` (what the command line would print, design 7.6), `error`, `sessionId` (the session a successful `resume` or `new` started, so that the page can select its row, 11.3; from issue #166 also `restart`; else null); `ended`, for `end-session` (above) and from issue #166 for `restart` once its program was hung up (absent for a refusal); from follow-up F36, for `settings`, `setting-set` and `setting-default` only, `settings`: the settings screen as below; from follow-up F38, for `update-check`, `update-look`, `update-apply` (also with a refusal) and `update-seen` only, `update`: the check's state as below. |
+| `result` | `id`, `ok`, `lines` (what the command line would print, design 7.6), `error`, `sessionId` (the session a successful `resume` or `new` started, so that the page can select its row, 11.3; from issue #166 also `restart`; else null); `ended`, for `end-session` (above) and from issue #166 for `restart` once its program was hung up (absent for a refusal); `panels`, `panel` and `panelOff` (7.12, above); from follow-up F36, for `settings`, `setting-set` and `setting-default` only, `settings`: the settings screen as below; from follow-up F38, for `update-check`, `update-look`, `update-apply` (also with a refusal) and `update-seen` only, `update`: the check's state as below. |
 | `settings` | Follow-up F36, 12.13: `settings`, the settings screen, to every page after a change: `path` (the file's), `backup` (where its copy goes), `exists`, `problem` (why the window changes nothing in the file until it is mended by hand, or null) and `settings`, in the server's table's order, each with `key`, `group`, `meaning`, `kind` (`change` or `show`), `names` (`program`, `folder` or `port` for a shown one, else null), `control` (`number`, `text` or `choice`), `choices`, `nullable`, `applies` (`now`, `restart`, `commands` or `install`), `default` and `defaultText`, `inFile`, `value` (exact) and `valueText`, `pending` (the running server uses another value) and `runningText`. Every text but `value` is sanitised. |
 | `update` | Follow-up F38, 16.5: `update`, the check for a newer skydeck, to a page right after its `start` and to every page on each change: `checking` (one runs), `check` (null: this server's own first check or look has not ended — it sends no stored outcome before), `checkedAtNs` (when the last check ended, whatever it found, or null), `fetchedAtNs` (when the last fetch that worked ended, or null) and `failure` (`{ atNs, line }` when the last check failed — its fetch, a git call of its look, or the check itself —, else null). `check` is `{ state: 'cannot', summary }` (the look could not tell: its line), `{ state: 'current', summary }` (`skydeck is up to date (<branch> at <version>, <id>, as <upstream>)`, or `nothing new on <upstream>: this checkout has <n> commits that it does not have`) or `{ state: 'available', summary, from, to, versions, upstream, notes, moreNotes, others, otherCount, upgradesDatabase, blocked }` (`<n> new commits on <upstream>`; `from` and `to` HEAD's and the new commit's full ids; `versions` their versions as the server writes them, `0.9.16 → 0.9.19` (one not known: its short id), or null when neither is known; `upstream` its short name; `notes` the notes of what is new the update brings, newest first, at most 20, each `{ title, paragraphs }` in runs `{ text, code }` cut by the server at the backticks, and `moreNotes` how many more; `others` the subjects of the newest commits that add none, at most 20, and `otherCount` how many there are; `upgradesDatabase` whether it changes the database's upgrade steps; `blocked` why it cannot be applied as it is, or null; 16.5 "What an update brings"). Milestone 2's three fields: `applying` (`{ to, sinceNs, name }` while an update started from a window runs — the commit's full id, since when, and how the running form names it, its version or else its short id —, else null), `log` (`<stateDir>/update.log`, what the page names while the server is away, 6.3) and `result` (`{ ok, text }`: how the last update from the window ended, `updated to <version>` or why not, until a page sends `update-seen`; else null). `version`: the version of the server's checkout (`0.9.16`, or `0.9.16+2`; 16.5 "The window's check"), read at the server's first tick and then from each look that gets as far as HEAD (a check, the dialog's look: a tag a check's fetch brought shows at once), for the settings screen; null until then, and when it has none. Every text sanitised and clipped to 300 characters (`result`'s to 600). |
 | `env-hint` | Issue #234, 5.2: `hint`, the bar of a changed startup file, to a page right after its `start` (after `update`) and to every page on each change: `{ file, takenAtNs }` — the startup file modified most recently after the server's environment was taken, `~/…` under the home and sanitised, and when that environment was taken (`envOrigin.atNs`) —, or null for no bar (sent at the `start` too, so that a page that reconnects to a server with a fresh environment loses a bar it still shows). |
 | `notify` | `sessionId`, `title` (the row's, sanitised), `reason` (the kind: `asks`, `ended` or `finished`, 12.4; the page writes the words), `detail` (the row's attention detail, else null) (13). |
 | `notice` | `kind` (`keepalive-lost`, `keepalive-back`, `gap`, `newer-keeper`, `input-full`, `tick-failed`, `restore-progress`), `term` (the terminal a `gap`, `newer-keeper` or `input-full` notice concerns; null for the others), `text`. `tick-failed` ("skydeck could not refresh the list: <reason>; it tries again") is sent once when a tick fails (10.1) and not again until a tick has succeeded. `restore-progress`: one report line of a restore, sanitised, to every page, whoever asked for the restore (11.3, 12.7; stage C). |
+| `panel` | 7.12: `run`, and any of `session` (null for none), `lines` (texts of one JSON value each), `note` (something was left out: one sentence) and `ended` (`text`, and `lines`, the last of its stderr). |
 | `bye` | `reason` (5.5). |
 
 From follow-up F40, `list.selected` has the member `carryOver` exactly when the selected session
@@ -2435,6 +2476,8 @@ offered), `done` (`{ ticked }`, the starting tick of `mark the old one done`, or
 not offered) and `rev` (16 lower-case hexadecimal digits: what the offer was computed from, which
 `act carry-over` sends back). The note's text is not sent. A failure to compute the offer costs the
 list nothing: it goes without `carryOver`, and the server logs one line by the failure's kind.
+
+`list.panels` is how many panels there are (7.12), absent when there is none.
 
 Output is sent in binary frames: one byte 1, the channel number as a 4-byte big-endian integer,
 then the bytes of one record. The channel number is the one `snap` gave; a page attached to
@@ -6444,6 +6487,11 @@ Every request the command line makes goes over a unix socket instead (8.3). `POS
   that session; tmux is the one on the server's `PATH`, and the pane, the arguments, the
   environment and the first size are the server's. It shows a proven connection a tmux window it
   could show itself from any session; `act unwatch` names a watch and ends nothing else.
+  From the panels (7.12) a page can name a panel to turn on or off, open or close; what runs is the
+  program in that panel's `panel.json`, and only once it was turned on as what the page showed
+  (`rev`). A proven connection can turn one on without the user, as it can type into any session. And a
+  page's words can go to one more place: the stdin of an open panel's program, as one JSON line,
+  never as a word of a command.
   From issue #234 `act env-hint-seen` (8.2.3, 5.2) closes the bar of a changed startup file: it
   names nothing (no path, no time), and what it stores is the time the server itself read.
   From follow-up F36 a proven connection can also change skydeck's own
@@ -6608,6 +6656,11 @@ it starts one more process, detached: its own checkout's launcher, `<checkout>/b
 --from-window <commit>`, with the commit its own look named — through `/usr/bin/python3 -I -S -c
 <program>` (never one on `PATH`) when the user's core limit is to be given back first —, each with
 an argument list, the server's own environment, stdin `/dev/null` and the update's log as output.
+
+The server also runs the program of an open panel (7.12): the words of its `panel.json`, never a
+shell's text, with the user's rights and the server's environment. The window shows the words, the
+folder and where it was fetched from before the user turns it on; other words, another commit or
+another folder turn it off by themselves (10.2).
 
 ### 15.6 What a panel's page can do
 

@@ -57,6 +57,7 @@ import {
 import type { Tokens } from './auth.ts';
 import { isBusy } from './busy.ts';
 import type { ActionHandler, PageInfo, StreamSink, TerminalHub } from './hub.ts';
+import type { Panels } from './panels.ts';
 import { encodeOutputFrame, parsePageMessage } from './protocol.ts';
 import type {
   ActMessage,
@@ -66,6 +67,7 @@ import type {
   NoticeMessage,
   NotifyMessage,
   PageMessage,
+  PanelMessage,
   ResultMessage,
   ServerMessage,
   SettingsPayload,
@@ -82,6 +84,8 @@ import { acceptWebSocket } from './websocket.ts';
 import type { WebSocketConnection } from './websocket.ts';
 
 export interface PageState {
+  /** The connection's id: another one after a reload or a lost connection. */
+  id: string;
   windowId: string;
   focused: boolean;
   /** Orders the pages by when they last reported focus: the highest had it last (0: never). */
@@ -120,6 +124,8 @@ export interface PagesDeps {
   /** Issue #205: told the colours with each `hub.setTheme`, after it (the theme file). Must not
    *  throw. Absent: nobody is. */
   colours?: (theme: ThemePayload) => void;
+  /** S2 7.12: told what a page's panel sends, and a page's end. Absent: nobody is. */
+  panels?: Pick<Panels, 'input' | 'got' | 'gone'>;
 }
 
 export interface Pages {
@@ -141,6 +147,8 @@ export interface Pages {
    *  not sent (a page has focus, or none is open — none is once `bye` has run: nothing follows a
    *  `bye`). */
   notify(message: NotifyMessage): boolean;
+  /** S2 7.12: `message` to the page with this connection id; false when it is not open. */
+  panel(pageId: string, message: PanelMessage): boolean;
   /** `bye` to every page that got `welcome`, then every connection closed with 1001; resolves once
    *  every socket has closed (a 'close' listener on the raw socket, ruled; at most CLOSE_WAIT_MS).
    *  From then on an upgrade with the right Host is answered 503 (ruled). */
@@ -201,7 +209,7 @@ interface Attachment {
 
 /** A connection from its upgrade; a page (PageState) once it has sent `start`. */
 interface Connection extends PageState {
-  /** Tells pages apart for the size rule (window ids come from the page). */
+  /** Tells pages apart for the size rule and the panels (window ids come from the page). */
   readonly id: string;
   readonly ws: WebSocketConnection;
   readonly origin: string;
@@ -605,6 +613,7 @@ export function createPages(deps: PagesDeps): Pages {
 
   const onAct = (conn: Connection, action: ActMessage): void => {
     const page: PageInfo = {
+      id: conn.id,
       windowId: conn.windowId,
       focused: conn.focused,
       area: conn.area,
@@ -810,6 +819,12 @@ export function createPages(deps: PagesDeps): Pages {
       case 'act':
         onAct(conn, message);
         return;
+      case 'panel-in':
+        deps.panels?.input(conn.id, message.run, message.line);
+        return;
+      case 'panel-got':
+        deps.panels?.got(conn.id, message.run);
+        return;
     }
   };
 
@@ -829,6 +844,7 @@ export function createPages(deps: PagesDeps): Pages {
     for (const attachment of attachments) attempt(() => endStream(attachment));
     for (const attachment of attachments) attempt(() => sizeEvent(conn, 'detach', attachment.term));
     attempt(() => deps.seen?.gone(conn));
+    attempt(() => deps.panels?.gone(conn.id));
   };
 
   /**
@@ -987,6 +1003,14 @@ export function createPages(deps: PagesDeps): Pages {
         sent = true;
       });
       return sent;
+    },
+    panel(pageId, message) {
+      for (const conn of open) {
+        if (conn.id !== pageId) continue;
+        guard(conn, () => send(conn, message));
+        return conn.phase === 'open';
+      }
+      return false;
     },
     async bye(reason) {
       stopping = true;

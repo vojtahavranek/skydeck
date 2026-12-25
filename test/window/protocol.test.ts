@@ -192,6 +192,14 @@ const VALID: Record<string, PageMessage> = {
   // The status buttons: their last answers, and one action of the first.
   'act buttons': { t: 'act', id: 22, kind: 'buttons' },
   'act button-action': { t: 'act', id: 23, kind: 'button-action', index: 0, action: 'retunnel' },
+  // S2 7.12: the panels.
+  'act panels': { t: 'act', id: 26, kind: 'panels' },
+  'act panel-on': { t: 'act', id: 27, kind: 'panel-on', name: 'tests', rev: '0123456789abcdef' },
+  'act panel-off': { t: 'act', id: 28, kind: 'panel-off', name: 'tests' },
+  'act panel-open': { t: 'act', id: 29, kind: 'panel-open', name: 'tests', run: 3 },
+  'act panel-close': { t: 'act', id: 30, kind: 'panel-close', run: 3 },
+  'panel-in': { t: 'panel-in', run: 3, line: '{"a":[1,"é"]}' },
+  'panel-got': { t: 'panel-got', run: 3 },
 };
 
 /** The stage D act kinds that name a session (plan D 2.2), one valid message of each. */
@@ -448,9 +456,19 @@ describe('parsePageMessage: what is refused', () => {
     refused(page({ ...VALID['act open-link'], id: -1 }));
   });
 
+  test('what a panel sends is one JSON value of at most 16 KiB of UTF-8', () => {
+    const line = (text: string) => page({ ...VALID['panel-in'], line: text });
+    const most = `"${'é'.repeat(8191)}"`; // 2 × 8191 + 2 bytes
+    assert.equal(line(most).ok, true);
+    refused(line(`${most} `));
+    for (const text of ['', '{', '1 2', 'undefined']) refused(line(text));
+    refused(page({ ...VALID['act panel-on'], rev: '0123456789ABCDEF' }));
+    refused(page({ ...VALID['act panel-open'], run: -1 }));
+  });
+
   test("every act's id is a whole number from 0 (stage A's, stage D's and F18's kinds alike)", () => {
     const acts = Object.entries(VALID).filter(([, message]) => message.t === 'act');
-    assert.equal(acts.length, 27); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell, the status buttons' two, S2 7.11's watch and unwatch
+    assert.equal(acts.length, 32); // the panels' five, #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell, the status buttons' two, S2 7.11's watch and unwatch
     for (const [name, message] of acts) {
       for (const id of [-1, 1.5, 2 ** 53]) {
         refused(page({ ...message, id }));

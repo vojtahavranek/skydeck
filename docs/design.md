@@ -67,8 +67,9 @@ section first.
 7. **Never resume one session twice.** Two processes on one session interleave one transcript.
 8. **Local only.** No network service, no account, no telemetry, and nothing is applied without
    a click. The network is used only by: the `gh` command line (the status of pull requests and
-   GitHub issues); the user's own ticket-status programs; `skydeck update`'s `git fetch`; and the
-   window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
+   GitHub issues); the user's own ticket-status programs; the programs of panels the user turned on;
+   the git clone of "skydeck panel add" and "update", typed by the user; `skydeck update`'s
+   `git fetch`; and the window's server, which runs `git fetch` of skydeck's own checkout when it starts and then every
    hour (a setting makes it every 15 minutes or every day, or turns it off) to say whether a newer
    skydeck is there (design-step-2.md 16.5). That last use is the owner's decision of 2026-11-21
    (issue #163); how often, of 2026-11-24.
