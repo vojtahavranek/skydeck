@@ -462,8 +462,8 @@ whether its title showed the count.
 
 Only Edge on Windows can show this. The tests lay the page out in Chromium with the room Edge's own
 buttons take assumed (138 and 230 px). In one try in Edge on Windows 11 they took about 170 to
-180 px, and steps 1 to 6 and 9 to 12 went as written.
-At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
+180 px, the app had one bar from its installation on, and steps 2 to 4, 6 and 8 to 12 went as
+written; the tour of step 5 and steps 13 to 15 were not tried. At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
 
 1. Install skydeck as an app by docs/install.md, "One title bar", all nine steps, doing only what
    they say. Expect: step 9 opens the app with the sessions shown. Write down every step that was
