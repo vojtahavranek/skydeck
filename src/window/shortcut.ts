@@ -1,8 +1,8 @@
 /**
  * The shortcut in the Windows Start menu (S2 5.6): where it and its icon are, what it must say,
  * whose the one at the place is, writing both files and taking them away. Nothing here starts a
- * program, and nothing is written but by writeShortcut and removeShortcut. The words are
- * src/cli/shortcut.ts's.
+ * program, and nothing is written but by writeShortcut and removeShortcut. The command's words are
+ * src/cli/shortcut.ts's; what the page's row says too (S2 12.13) is here, once for both.
  *
  * There is one Start menu per Windows user, and several distributions or checkouts can share it. So
  * a file at the place is judged twice: whether a skydeck wrote it at all, and whether it starts
@@ -15,7 +15,9 @@ import type { WindowConfig } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import type { FileInfo, Platform } from '../platform/types.ts';
 import { describeError } from '../sessions/problems.ts';
+import { sanitize } from '../text/sanitize.ts';
 import { readablePath } from './drive.ts';
+import type { ShortcutPayload } from './protocol.ts';
 import { buildShellLink, readShellLink } from './shell-link.ts';
 import { windowsUser } from './windows.ts';
 
@@ -29,6 +31,14 @@ const SCRIPT = 'bin/skydeck-shortcut';
 const ICON = 'web/icons/favicon.ico';
 /** A shortcut file is about 1,200 bytes: a bigger one is not read. */
 const MAX_LINK_BYTES = 64 * 1024;
+
+/** How the user pins it: no program can. */
+export const PIN_STEPS = 'open Start, type skydeck, right-click it, Pin to taskbar';
+
+/** The words of a refusal. */
+export function notWritten(why: string): string {
+  return `no shortcut was written: ${why}`;
+}
 
 /** One word of wsl.exe's options, which take it without quotes; Windows reads `%` as a variable. */
 const WORD = /^[^\s"%\x00-\x1f\x7f-\x9f-][^\s"%\x00-\x1f\x7f-\x9f]*$/;
@@ -210,10 +220,14 @@ export type Written =
 
 /**
  * Writes the icon and then the shortcut, or renews them. Everything that can be refused is refused
- * before anything is written: what is there and is not a skydeck's is never replaced. A
- * SkydeckError when a file cannot be read or written.
+ * before anything is written: what is there and is not a skydeck's is never replaced, and another
+ * skydeck's only with `takeOver`. A SkydeckError when a file cannot be read or written.
  */
-export function writeShortcut(platform: Platform, window: WindowConfig): Written {
+export function writeShortcut(
+  platform: Platform,
+  window: WindowConfig,
+  { takeOver }: { takeOver: boolean },
+): Written {
   const { files } = platform;
   const wanted = shortcutArguments(platform);
   if (!wanted.ok) return wanted;
@@ -229,6 +243,9 @@ export function writeShortcut(platform: Platform, window: WindowConfig): Written
   const found = findShortcut(platform, places);
   if (found.kind === 'foreign') {
     return { ok: false, why: notOurs(places.link, 'a shortcut') };
+  }
+  if (found.kind === 'other' && !takeOver) {
+    return { ok: false, why: anothers(found.started) };
   }
   if (findIcon(platform, places, found) === 'foreign') {
     return { ok: false, why: notOurs(places.icon, 'an icon') };
@@ -267,6 +284,10 @@ export function writeShortcut(platform: Platform, window: WindowConfig): Written
 
 function notOurs(place: Place, what: string): string {
   return `${place.windows} is not ${what} skydeck wrote${what === 'a shortcut' ? ' (Edge may have made it for the app)' : ''}: move or rename it, then run skydeck window --shortcut again`;
+}
+
+function anothers({ checkout, distribution }: Started): string {
+  return `the shortcut in the Start menu starts another skydeck (${checkout} in ${distribution}); to take it over, run skydeck window --shortcut`;
 }
 
 /** What removeShortcut did; `found` is what was at the place. */
@@ -342,5 +363,48 @@ export function hasShortcut(platform: Platform, window: WindowConfig): boolean {
     return at.ok && findShortcut(platform, at.places).kind === 'this';
   } catch {
     return false;
+  }
+}
+
+/** What the settings screen says of the shortcut (S2 12.13), sanitised. Never throws a SkydeckError. */
+export function shortcutPayload(platform: Platform, window: WindowConfig): ShortcutPayload {
+  const cannot = (why: string): ShortcutPayload => ({ state: 'cannot', why: sanitize(why) });
+  const wanted = shortcutArguments(platform);
+  if (!wanted.ok) return cannot(wanted.why);
+  const at = shortcutPlaces(platform, window);
+  if (!at.ok) return cannot(at.why);
+  try {
+    const found = findShortcut(platform, at.places);
+    switch (found.kind) {
+      case 'none':
+      case 'this':
+        return { state: found.kind, why: null };
+      case 'other':
+        return { state: 'other', why: sanitize(anothers(found.started)) };
+      case 'foreign':
+        return { state: 'foreign', why: sanitize(notOurs(at.places.link, 'a shortcut')) };
+    }
+  } catch (error) {
+    if (!(error instanceof SkydeckError)) throw error;
+    return cannot(error.message);
+  }
+}
+
+/**
+ * The page's click (S2 12.13): the file `skydeck window --shortcut` writes, but another skydeck's
+ * is never taken over. `lines` is what to tell the user; a failure is the command's own words.
+ */
+export function addShortcut(
+  platform: Platform,
+  window: WindowConfig,
+): { ok: true; lines: string[] } | { ok: false; error: string } {
+  try {
+    const written = writeShortcut(platform, window, { takeOver: false });
+    return written.ok
+      ? { ok: true, lines: [`To pin it: ${PIN_STEPS}.`] }
+      : { ok: false, error: notWritten(written.why) };
+  } catch (error) {
+    if (!(error instanceof SkydeckError)) throw error;
+    return { ok: false, error: error.message };
   }
 }

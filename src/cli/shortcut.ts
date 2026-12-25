@@ -10,6 +10,8 @@ import {
   checkoutIsGone,
   findShortcut,
   iconIsThere,
+  notWritten,
+  PIN_STEPS,
   removeShortcut,
   shortcutPlaces,
   TARGET,
@@ -24,9 +26,9 @@ const NO_INTEROP =
 /** `skydeck window --shortcut`: writes or renews the shortcut and its icon, and starts nothing. */
 export function makeShortcut(ctx: Context, window: WindowConfig): void {
   const { platform, io } = ctx;
-  const written = writeShortcut(platform, window);
+  const written = writeShortcut(platform, window, { takeOver: true });
   if (!written.ok) {
-    throw new SkydeckError(sanitize(`no shortcut was written: ${written.why}`));
+    throw new SkydeckError(sanitize(notWritten(written.why)));
   }
   const { places, args, before, renewed, madeFolder } = written;
   const verb = renewed ? 'renewed' : 'wrote';
@@ -36,9 +38,7 @@ export function makeShortcut(ctx: Context, window: WindowConfig): void {
   say(`${verb} ${places.icon.windows}`);
   say(`A click on the shortcut runs: ${TARGET} ${args}`);
   say("It starts WSL and the window's server when they do not run, and opens the window.");
-  say(
-    'To keep it on the taskbar: open Start, type skydeck, right-click it, Pin to taskbar. To take it away: skydeck window --remove-shortcut',
-  );
+  say(`To keep it on the taskbar: ${PIN_STEPS}. To take it away: skydeck window --remove-shortcut`);
   const interop = platform.env['WSL_INTEROP'];
   if (interop === undefined || interop === '') io.stderr(`skydeck: ${NO_INTEROP}\n`);
 }

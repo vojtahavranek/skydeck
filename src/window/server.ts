@@ -82,7 +82,7 @@ import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
-import { hasShortcut } from './shortcut.ts';
+import { addShortcut, hasShortcut, shortcutPayload } from './shortcut.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
 import { decideFoundKeeper } from './starts.ts';
@@ -687,6 +687,10 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       deck,
       log,
       app: (window) => appPayload(platform, window, boundPort),
+      shortcut: {
+        look: (window) => shortcutPayload(platform, window),
+        add: (window) => addShortcut(platform, window),
+      },
     });
     // F40 (design 7.1): the carry over after `/clear`. The mark of the first start is tried here,
     // before the first tick, so that a `/clear` typed while the server starts is from after it; a
