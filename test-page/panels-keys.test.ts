@@ -359,6 +359,25 @@ test('panels and the keyboard', async (t) => {
     );
   });
 
+  await t.test(
+    'a slow answer after a reconnect does not cost the panel the keyboard',
+    async (t) => {
+      const w = await scripted(t, chromium, [panelView('a')], { a: FIELD });
+      const { page } = w;
+      await openFromList(page, 'a');
+      await inPanel(page).locator('#i').click();
+      await focusIs(page, 'panel');
+      w.pages['a'] = null; // never answered
+      w.drop();
+      await page.waitForSelector('.panel-frame', { state: 'detached', timeout: PAGE_WAIT_MS });
+      await page.waitForTimeout(500); // longer than the rule waits for a word
+      await focusIs(page, 'panel');
+      await page.keyboard.type('abc');
+      await page.waitForTimeout(100);
+      assert.deepEqual(w.of('input'), []);
+    },
+  );
+
   await t.test('a held key of the window’s acts once', async (t) => {
     const w = await scripted(t, chromium, [panelView('a')], { a: FIELD });
     await openFromList(w.page, 'a');

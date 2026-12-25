@@ -346,6 +346,7 @@ export function createPanels(dom, deps) {
   const holdKeyboard = () => {
     dom.panel.tabIndex = -1;
     dom.panel.focus();
+    seen({ kind: 'own' }); // the page put it there; the rule would give it back after WORD_MS
   };
   /** Ends that: to the new frame, or for null to the zone's holder. A dialog that took the keyboard
    *  meanwhile keeps it. @param {HTMLIFrameElement | null} frame */
