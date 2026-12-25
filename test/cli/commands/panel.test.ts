@@ -445,6 +445,26 @@ describe('a folder of a repository', () => {
     assert.equal(w.shown('tests').state, 'on');
   });
 
+  test('update of one added with --name fetches the folder it came from, not one of its own name', async (t) => {
+    const w = world(t);
+    const repo = onGitHub(w.s, 'someone/panels', MANY);
+    const added = await w.skydeck('add', 'someone/panels/notes', '--name', 'tests');
+    assert.equal(added.code, 0, added.stderr);
+    w.turnOn('tests');
+
+    const same = await w.skydeck('update', 'tests');
+    assert.equal(same.code, 0, same.stderr);
+    assert.match(same.stdout, /^tests is up to date /);
+    assert.equal(w.shown('tests').state, 'on');
+
+    repo.push('notes', { 'notes/panel.html': 'two' });
+    const changed = await w.skydeck('update', 'tests');
+    assert.equal(changed.code, 0, changed.stderr);
+    assert.match(changed.stdout, /^updated tests \(someone\/panels\/notes at /);
+    assert.equal(readFileSync(join(w.panels, 'tests', 'panel.html'), 'utf8'), 'two');
+    assert.deepEqual(w.shown('tests'), { state: 'off', from: 'someone/panels/notes' });
+  });
+
   test('update when the folder is gone, or is no panel now: refused, it stays on', async (t) => {
     const w = world(t);
     const repo = onGitHub(w.s, 'someone/panels', MANY);
