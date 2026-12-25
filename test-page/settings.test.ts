@@ -192,7 +192,8 @@ function contrast(a: string, b: string): number {
 /**
  * Init script for skydeck as an app: the page is in a window of `mode`, and in another one once it
  * gets `test-display-mode` with it. Only the test's own `beforeinstallprompt` and `appinstalled`
- * reach the page, never Chromium's.
+ * reach the page, never Chromium's. `testOffer()` makes such an offer: each call of
+ * its `prompt()` waits for its answer, a function added to `testAnswers`.
  */
 function installWorld(mode: string): void {
   const real = window.matchMedia.bind(window);
@@ -214,25 +215,36 @@ function installWorld(mode: string): void {
       if (event.isTrusted) event.stopImmediatePropagation();
     });
   }
-}
-
-/** Edge's offer, made by the test. Its `prompt()` is counted and waits for `answer`. */
-function offerInstall(page: Page): Promise<{ prevented: boolean; outside: number }> {
-  return page.evaluate(() => {
+  const answered: Array<(outcome: string | null) => void> = [];
+  Reflect.set(globalThis, 'testAnswers', answered);
+  Reflect.set(globalThis, 'testOffer', () => {
     const offer = new Event('beforeinstallprompt', { cancelable: true });
     Object.defineProperty(offer, 'prompt', {
-      value: () => {
-        Reflect.set(globalThis, 'testPrompts', Number(Reflect.get(globalThis, 'testPrompts')) + 1);
-        return new Promise((resolve, reject) => {
-          Reflect.set(globalThis, 'testAnswer', (outcome: string | null) =>
+      value: () =>
+        new Promise((resolve, reject) => {
+          answered.push((outcome) =>
             outcome === null ? reject(new Error('no question')) : resolve({ outcome }),
           );
-        });
-      },
+        }),
     });
-    if (Reflect.get(globalThis, 'testPrompts') === undefined) {
-      Reflect.set(globalThis, 'testPrompts', 0);
-    }
+    return offer;
+  });
+}
+
+/**
+ * Init script after `installWorld`: Edge's offer as early as the page's `load` event, before any
+ * listener of that event which the page itself adds.
+ */
+function offerAtLoad(): void {
+  window.addEventListener('load', () => {
+    window.dispatchEvent((Reflect.get(globalThis, 'testOffer') as () => Event)());
+  });
+}
+
+/** Edge's offer (`testOffer`), made now. */
+function offerInstall(page: Page): Promise<{ prevented: boolean; outside: number }> {
+  return page.evaluate(() => {
+    const offer = (Reflect.get(globalThis, 'testOffer') as () => Event)();
     // What the page changes at the event, in the event: the changes outside the settings screen.
     const observer = new MutationObserver(() => {});
     const everything = { subtree: true, childList: true, attributes: true, characterData: true };
@@ -245,14 +257,23 @@ function offerInstall(page: Page): Promise<{ prevented: boolean; outside: number
   });
 }
 
+/** How often the page made Edge ask. */
 const prompts = (page: Page): Promise<number> =>
-  page.evaluate(() => Number(Reflect.get(globalThis, 'testPrompts')));
+  page.evaluate(() => (Reflect.get(globalThis, 'testAnswers') as unknown[]).length);
 
-/** The user's answer to Edge's question; null: Edge could not ask. */
-const answerInstall = (page: Page, outcome: 'accepted' | 'dismissed' | null): Promise<void> =>
-  page.evaluate((outcome) => {
-    (Reflect.get(globalThis, 'testAnswer') as (outcome: string | null) => void)(outcome);
-  }, outcome);
+/** The user's answer to Edge's question (`nth`: the last one); null: Edge could not ask. */
+const answerInstall = (
+  page: Page,
+  outcome: 'accepted' | 'dismissed' | null,
+  nth = -1,
+): Promise<void> =>
+  page.evaluate(
+    ({ outcome, nth }) => {
+      type Answer = (outcome: string | null) => void;
+      (Reflect.get(globalThis, 'testAnswers') as Answer[]).at(nth)?.(outcome);
+    },
+    { outcome, nth },
+  );
 
 const APP_ROW = '#settings .short-setting[data-part="app"]';
 const APP_BUTTON = `${APP_ROW} button`;
@@ -1743,6 +1764,21 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
   );
 
   await t.test(
+    'skydeck as an app: Edge offers once per load, and an offer as early as the page’s load event is not missed',
+    async (t) => {
+      const l = await launched(t, chromium);
+      await l.page.addInitScript(installWorld, 'standalone');
+      await l.page.addInitScript(offerAtLoad);
+      await l.page.reload();
+      await connection(l.page, 'open');
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, OFFERED);
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
     'skydeck as an app: a no, and a question Edge could not ask, leave the row without its button and the keyboard on the first control, until Edge offers again; Tab and Enter reach the button',
     async (t) => {
       const l = await inWindow(t, chromium, 'standalone');
@@ -1759,6 +1795,17 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
           }
           await l.page.keyboard.press('Tab');
         }
+        const reached = await readPage(
+          l.page,
+          (at) => {
+            const button = document.querySelector<HTMLElement>(at);
+            const { outlineStyle, outlineWidth } = getComputedStyle(button as HTMLElement);
+            const hint = document.getElementById(button?.getAttribute('aria-describedby') ?? '');
+            return { ring: `${outlineWidth} ${outlineStyle}`, described: hint?.textContent };
+          },
+          APP_BUTTON,
+        );
+        assert.deepEqual(reached, { ring: '2px solid', described: OWN_WINDOW });
         await l.page.keyboard.press('Enter');
         asked += 1;
         await appRowIs(l.page, ASKING);
@@ -1775,6 +1822,18 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await answerInstall(l.page, 'dismissed');
       await new Promise((resolve) => setTimeout(resolve, 100));
       assert.deepEqual(await appRow(l.page), OFFERED);
+      // Taken up while the question before it is open: that one's no leaves this one's waiting.
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, ASKING);
+      await offerInstall(l.page);
+      await l.page.locator(APP_BUTTON).click();
+      await appRowIs(l.page, ASKING);
+      assert.equal(await prompts(l.page), asked + 3);
+      await answerInstall(l.page, 'dismissed', -2);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      assert.deepEqual(await appRow(l.page), ASKING);
+      await answerInstall(l.page, 'dismissed');
+      await appRowIs(l.page, NOT_OFFERED);
       assert.deepEqual(l.problems, []);
     },
   );
