@@ -350,6 +350,11 @@ export interface WelcomeMessage {
   bootId: string;
   version: string;
   keepAlive: KeepAlivePayload;
+  /**
+   * S2 5.6, 6.3: this skydeck's shortcut was in the Windows Start menu at the end of the server's
+   * start, so that the bar of a server that is gone can name it. Absent from a server before it.
+   */
+  shortcut?: boolean;
   nowNs: NsText;
 }
 export interface PongMessage {
@@ -885,6 +890,12 @@ export interface SettingPayload {
   pending: boolean;
   runningText: string | null;
 }
+/** Skydeck as an Edge app (S2 12.13): whether it is installed in the window's profile (null: that
+ *  cannot be told), and whether `window.appId` "off" keeps `skydeck window` from opening it. */
+export interface AppPayload {
+  installed: boolean | null;
+  off: boolean;
+}
 /** F36: the settings screen. */
 export interface SettingsPayload {
   /** config.json's path (sanitised). */
@@ -897,6 +908,8 @@ export interface SettingsPayload {
    *  file that cannot be parsed, or a path that is not a regular file), sanitised; else null. */
   problem: string | null;
   settings: SettingPayload[];
+  /** For the row `skydeck as an app`; no id and no path, and nothing a page sends changes it. */
+  app: AppPayload;
 }
 /** A piece of a note's text (S2 16.5 "What an update brings"): as written, or a code run. */
 export interface TextRun {

@@ -1191,7 +1191,9 @@ could not be resumed; see above`).
   links that still point where install pointed them. It never removes a backup, not even with
   `--purge`, and names each one. It creates nothing but that backup (and the copy of an older
   database its open migrates, 9.2): no directory, database or file, also none the user removed
-  after install. The database and its copies stay unless `--purge` is given,
+  after install. It takes the shortcut in the Windows Start menu away when it starts this skydeck,
+  and leaves and names one that does not (design-step-2.md 5.6).
+  The database and its copies stay unless `--purge` is given,
   which also removes the data, state and configuration folders — carefully, since they can be the
   user's own (`SKYDECK_HOME=$HOME` makes them `~/data`, `~/state`, `~/config`; principle 6): from
   each it removes only what skydeck itself writes there, each entry of its kind (the database and

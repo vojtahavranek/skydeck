@@ -91,6 +91,7 @@ import { createEndDialog } from './end-dialog.js';
 import { asksFirst, asksPark, cannotEndText, END_TEXTS, textsOf } from './end-text.js';
 import { serverNow } from './format.js';
 import { createHelp } from './help.js';
+import { createInstall } from './install.js';
 import { cancels, listKey, switcherKey, windowChord } from './keys.js';
 import { createList } from './list.js';
 import { holdsNoSession } from './list-text.js';
@@ -200,6 +201,8 @@ const windowId = Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
 const overlay = matchMedia('(display-mode: window-controls-overlay)');
 const inTab = !overlay.matches && !matchMedia('(display-mode: standalone)').matches;
 document.documentElement.dataset.display = inTab ? 'tab' : 'app';
+/** Edge's offer to install the page as an app, listened for from the start (S2 12.13). */
+const install = createInstall({ inTab, overlay });
 
 const state = {
   /** @type {ListMessage | null} */
@@ -263,6 +266,8 @@ const state = {
   waitingSnap: null,
   /** The first list after a welcome starts the re-attach. */
   welcomed: false,
+  /** The last welcome's word: skydeck's shortcut is in the Start menu (S2 6.3's bar names it). */
+  shortcut: false,
   /**
    * Issue #199: the ids of the shells this page shows (its panel is drawn while its terminal is
    * the pane's); in memory only, empty at a load.
@@ -542,6 +547,7 @@ const settingsDialog = createSettingsDialog(dom.settings, {
   closed: () => settingsClosed(),
   say: (text) => say(text),
   theme: pageTheme,
+  install,
   checkNow: () =>
     act({ kind: 'update-check' }).then((result) => {
       if (result.update !== undefined) updateState(result.update);
@@ -715,14 +721,14 @@ function clockTime(date) {
 }
 
 /**
- * S2 6.3's bar, with the time the server stopped answering.
+ * S2 6.3's bar, with the time the server stopped answering, and the shortcut where there is one.
  * @param {Date} since
  */
 function showGone(since) {
   const command = document.createElement('code');
   command.textContent = 'skydeck window';
   dom.goneText.replaceChildren(
-    `skydeck's server is not answering (since ${clockTime(since)}). Sessions in the window keep running unless WSL has stopped. To get back, open a WSL terminal and run: `,
+    `skydeck's server is not answering (since ${clockTime(since)}). Sessions in the window keep running unless WSL has stopped. To get back, ${state.shortcut ? 'click skydeck in the Windows Start menu, or ' : ''}open a WSL terminal and run: `,
     command,
   );
   dom.gone.hidden = false;
@@ -2401,6 +2407,7 @@ function shownTerminal() {
  */
 function welcomed(welcome, change, lostSince) {
   statusButtons.server(welcome.serverId);
+  state.shortcut = welcome.shortcut === true;
   liftUpdateLock(); // F38: the server's `update` after `start` says what holds now
   dom.gone.hidden = true;
   dom.problem.hidden = true;

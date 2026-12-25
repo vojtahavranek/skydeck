@@ -754,6 +754,7 @@ describe('types (checked by npm run typecheck)', () => {
         bootId: BOOT,
         version: '0.1.0',
         keepAlive: KEEP_ALIVE,
+        shortcut: true,
         nowNs: '1700000000000000000',
       } satisfies WelcomeMessage,
       { t: 'pong', n: 1, bootId: BOOT, serverId: WINDOW } satisfies PongMessage,
@@ -1568,6 +1569,7 @@ describe("parsePageMessage: F36's acts (S2 12.13)", () => {
           runningText: null,
         } satisfies SettingPayload,
       ],
+      app: { installed: true, off: false },
     };
     const messages: ServerMessage[] = [
       { t: 'settings', settings: payload } satisfies SettingsMessage,

@@ -1,8 +1,9 @@
 // Follow-up F39 (S2 12.13): the short settings screen's one table, pure (no DOM): its groups in
 // order, each with its settings — a choice of the page's own (`local`: the theme, web/theme.js),
-// or a key of config.json, named as in the server's table (src/window/settings.ts), with its plain
-// label, a hint only where the label alone would mislead, and its control. A new setting, or a new
-// group, joins the screen by one entry here; web/settings.js draws whatever this table holds, and
+// a key of config.json, named as in the server's table (src/window/settings.ts), with its plain
+// label, a hint only where the label alone would mislead, and its control, or a row with words of
+// its own (`part`: skydeck as an app, web/install.js). A new setting, or a new group,
+// joins the screen by one entry here; web/settings.js draws whatever this table holds, and
 // the screen's Advanced holds every key of the server's table that this one does not name.
 // The page decides no rule (S2 4.3): a key's value is still checked and saved by the server, and
 // a choice's words name exactly the values the server's table takes, a switch's two values two of
@@ -30,11 +31,16 @@
  */
 
 /**
+ * A row another module draws by its state: the installation as an app.
+ * @typedef {{ part: 'app', label: string }} PartEntry
+ */
+
+/**
  * A group of the short screen.
  * @typedef {object} ShortGroup
  * @property {string} id  stable, for the page's elements (`data-group`)
  * @property {string} title
- * @property {readonly (LocalEntry | KeyEntry)[]} entries
+ * @property {readonly (LocalEntry | KeyEntry | PartEntry)[]} entries
  */
 
 /** @type {readonly ShortGroup[]} */
@@ -140,6 +146,8 @@ export const SHORT = [
         on: 'on',
         off: 'off',
       },
+      // Optional, and offered nowhere else on the page.
+      { part: 'app', label: 'skydeck as an app' },
     ],
   },
   {

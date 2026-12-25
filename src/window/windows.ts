@@ -1,13 +1,14 @@
 /**
  * The Windows side of the window, as pure rules: Windows paths, the Edge profile folder (S2 5.4),
- * Edge's arguments (S2 5.3) and the links that may be passed to a Windows program (Edge or
+ * the Windows user's folder, Edge's arguments (S2 5.3) and the links that may be passed to a Windows program (Edge or
  * `rundll32.exe`; S2 9.6; the rule lives in src/text/link.ts and is re-exported here). Nothing here
  * starts a program; task 19 does, with what these return.
  */
 
 import { join } from 'node:path';
 
-import type { Files } from '../platform/types.ts';
+import type { Files, Platform } from '../platform/types.ts';
+import { driveC } from './drive.ts';
 
 export { linkToOpen } from '../text/link.ts';
 
@@ -96,7 +97,35 @@ export function deriveProfileDirUnder(
   };
 }
 
-/** S2 5.3: the arguments for msedge.exe; with `appId`, the installed app at the same address. */
+export const NOT_MOUNTED = 'the C: drive is not mounted at /mnt/c';
+
+/**
+ * The Windows user the window belongs to, with their folder as it is read here: the one
+ * `profileDir` (window.profileDir) names (`C:\Users\<name>\…`), else the one 5.4's derivation
+ * finds. `.wslconfig` (6.1) and the shortcut (5.6) are in that folder.
+ */
+export function windowsUser(
+  platform: Pick<Platform, 'env' | 'files'>,
+  profileDir: string | null,
+): { ok: true; name: string; folder: string } | { ok: false; why: string } {
+  const drive = driveC(platform.env);
+  if (drive === null) return { ok: false, why: NOT_MOUNTED };
+  const fromProfile = profileDir === null ? null : /^C:\\Users\\([^\\]+)(?:\\|$)/i.exec(profileDir);
+  let name = fromProfile?.[1] ?? null;
+  if (name === null) {
+    const derived = deriveProfileDirUnder(platform.files, join(drive, 'Users'));
+    if (!derived.ok) {
+      return { ok: false, why: `the Windows user folder cannot be found (${derived.error})` };
+    }
+    name = /^C:\\Users\\([^\\]+)\\/.exec(derived.dir)?.[1] ?? null;
+  }
+  if (name === null || name === '.' || name === '..' || name.includes('/')) {
+    return { ok: false, why: 'the Windows user folder cannot be found' };
+  }
+  return { ok: true, name, folder: join(drive, 'Users', name) };
+}
+
+/** S2 5.3: the arguments for msedge.exe; with `appId` (edge-app.ts), the installed app at the same address. */
 export function edgeArgs(
   port: number,
   token: string,

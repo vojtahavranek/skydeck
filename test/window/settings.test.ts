@@ -273,6 +273,28 @@ describe('the table (G1): one row for every key of Config', () => {
   });
 });
 
+describe('skydeck as an app (S2 12.13)', () => {
+  test('payload().app is asked with the window keys of the file as it is now, of the running server when the file cannot be used; without the dep it cannot be told', (t) => {
+    const w = world(t, { window: { appId: 'off' } });
+    assert.deepEqual(w.settings.payload().app, { installed: null, off: false });
+    const asked: (string | null)[] = [];
+    const settings = createSettings({
+      deck: w.d.deck,
+      log: () => {},
+      app: (window) => {
+        asked.push(window.appId);
+        return { installed: true, off: window.appId === 'off' };
+      },
+    });
+    assert.deepEqual(settings.payload().app, { installed: true, off: true });
+    writeFileSync(w.path, '{}');
+    assert.deepEqual(settings.payload().app, { installed: true, off: false });
+    writeFileSync(w.path, 'not JSON');
+    assert.deepEqual(settings.payload().app, { installed: true, off: true });
+    assert.deepEqual(asked, ['off', null, 'off']);
+  });
+});
+
 describe('what a page may send (G2): every refusal changes nothing', () => {
   /** A refusal: not ok, the words given, and the file, the copy and the running server as before. */
   function refusedWith(w: World, outcome: ReturnType<Settings['set']>, words: RegExp): void {

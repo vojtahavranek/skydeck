@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -7,6 +7,7 @@ import type { TestContext } from 'node:test';
 import { DEFAULT_CONFIG } from '../../src/platform/config.ts';
 import type { WindowConfig } from '../../src/platform/config.ts';
 import type { Detached, Files, Platform } from '../../src/platform/types.ts';
+import { edgeAppId } from '../../src/window/edge-app.ts';
 import { openLink, startEdge, startWindowsProgram } from '../../src/window/edge.ts';
 import { edgeArgs } from '../../src/window/windows.ts';
 import { fakeProcesses, testPlatform } from '../helpers/platform.ts';
@@ -126,7 +127,7 @@ function onlyCall(processes: FakeProcesses): DetachedCall {
 test('startEdge starts window.edge detached with exactly edgeArgs, in /mnt/c, stdio ignored', async (t) => {
   const { platform, processes } = setup(t);
   const result = await startEdge(platform, windowConfig(), CONFIG_PATH, 47613, TOKEN, LINK);
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, app: false, note: null });
   const call = onlyCall(processes);
   assert.equal(call.command, DEFAULT_CONFIG.window.edge);
   assert.deepEqual(call.args, edgeArgs(47613, TOKEN, PROFILE));
@@ -135,11 +136,57 @@ test('startEdge starts window.edge detached with exactly edgeArgs, in /mnt/c, st
   assert.equal(call.options.cwd, C_DRIVE);
 });
 
-test('startEdge with window.appId starts the installed app: exactly edgeArgs with the id', async (t) => {
+const OTHER_APP = 'abcdefghijklmnopabcdefghijklmnop';
+const NOT_INSTALLED =
+  "window.appId names an app that is not installed in the window's profile: opening the plain window";
+
+/** A stand-in C: drive in the sandbox whose window profile has the apps `ids`; its path. */
+function driveWithApps(s: Sandbox, ...ids: string[]): string {
+  const drive = join(s.root, 'c');
+  mkdirSync(drive);
+  for (const id of ids) {
+    const folder = join(
+      ...[drive, 'Users', 'me', 'AppData', 'Local', 'skydeck', 'edge-profile'],
+      ...['Default', 'Web Applications', 'Manifest Resources', id],
+    );
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, 'icon'), '');
+  }
+  return drive;
+}
+
+for (const [name, appId, installed, opened, note] of [
+  ['null, the app of the port installed', null, [edgeAppId(47613)], edgeAppId(47613), null],
+  ['null, only the app of another port installed', null, [edgeAppId(47614)], null, null],
+  ['null, nothing installed', null, [], null, null],
+  ['"off", the app installed', 'off', [edgeAppId(47613)], null, null],
+  ['an id, that app installed', OTHER_APP, [OTHER_APP], OTHER_APP, null],
+  ['an id that is not installed', OTHER_APP, [edgeAppId(47613)], null, NOT_INSTALLED],
+] as const) {
+  test(`startEdge, window.appId ${name}: exactly edgeArgs with ${opened ?? 'no id'}`, async (t) => {
+    const { platform, processes, sandbox, mntAsked } = setup(t);
+    const env = { ...platform.env, SKYDECK_TEST_MNT_C: driveWithApps(sandbox, ...installed) };
+    const result = await startEdge(
+      { ...platform, env },
+      windowConfig({ appId }),
+      CONFIG_PATH,
+      47613,
+      TOKEN,
+      LINK,
+    );
+    assert.deepEqual(result, { ok: true, app: opened !== null, note });
+    assert.deepEqual(onlyCall(processes).args, edgeArgs(47613, TOKEN, PROFILE, opened));
+    assert.deepEqual(mntAsked, []);
+  });
+}
+
+test('startEdge opens the app of window.appId when the profile cannot be looked at, and nothing by itself then', async (t) => {
+  // The stand-in drive of setup() is not there.
   const { platform, processes } = setup(t);
-  const appId = 'abcdefghijklmnopabcdefghijklmnop';
-  await startEdge(platform, windowConfig({ appId }), CONFIG_PATH, 47613, TOKEN, LINK);
-  assert.deepEqual(onlyCall(processes).args, edgeArgs(47613, TOKEN, PROFILE, appId));
+  const window = windowConfig({ appId: OTHER_APP });
+  const result = await startEdge(platform, window, CONFIG_PATH, 47613, TOKEN, LINK);
+  assert.deepEqual(result, { ok: true, app: true, note: null });
+  assert.deepEqual(onlyCall(processes).args, edgeArgs(47613, TOKEN, PROFILE, OTHER_APP));
 });
 
 test('startEdge gives Edge the platform environment with WSL_INTEROP pointing at the link', async (t) => {
@@ -200,7 +247,7 @@ test('startEdge without window.profileDir derives the folder of the one Windows 
     TOKEN,
     LINK,
   );
-  assert.deepEqual(result, { ok: true });
+  assert.deepEqual(result, { ok: true, app: false, note: null });
   assert.deepEqual(onlyCall(processes).args, edgeArgs(47613, TOKEN, PROFILE));
 });
 

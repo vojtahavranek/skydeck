@@ -41,7 +41,8 @@ session in Open"; W58 checks the bar of a changed shell startup file (issue #234
 shell startup file"; W59 checks the line a session in the window is told (issue #236), at "What a
 session in the window is told"; W60 checks the variables the window's server lacks, named by
 `skydeck doctor` and `skydeck window` (issue #235), at "The variables the window's server lacks";
-W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open".
+W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open"; W62
+checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut".
 
 Setup:
 
@@ -463,11 +464,14 @@ whether its title showed the count.
 Only Edge on Windows can show this. The tests lay the page out in Chromium with the room Edge's own
 buttons take assumed (138 and 230 px). In one try in Edge on Windows 11 they took about 170 to
 180 px, the app had one bar from its installation on, and steps 2 to 4, 6 and 8 to 12 went as
-written; the tour of step 5 and steps 13 to 15 were not tried. At any difference, write down what you saw instead, with a screenshot (Win+Shift+S).
+written; the tour of step 5 and steps 13 and 14 were not tried. At any difference, write down what
+you saw instead, with a screenshot (Win+Shift+S).
 
-1. Install skydeck as an app by docs/install.md, "One title bar", all nine steps, doing only what
-   they say. Expect: step 9 opens the app with the sessions shown. Write down every step that was
-   unclear or named something Edge calls otherwise, what Edge asked, and where the id was.
+1. Open the window with `skydeck window`, without the app installed (W62 step 7 takes it away).
+   Open Settings: the last row of The window is `skydeck as an app` with the button `Install`, in
+   the look of the rows above it. Click it, and say yes to Edge. Expect: this window becomes the
+   app, the sessions still shown, and Settings has no such row any more. Write down what Edge asked
+   and offered (a pin, a start with Windows).
 2. Count the bars at the top. Expect: one, skydeck's, as high as the window's buttons, which stand at
    its right end with nothing of skydeck under them. With two bars, click the arrow in Edge's bar and
    write down that it was needed and what its tooltip says; then close the window, run
@@ -502,12 +506,10 @@ written; the tour of step 5 and steps 13 to 15 were not tried. At any difference
     says its address within a few seconds (it was not left waiting).
 13. Look at the taskbar with the app open. Expect: skydeck's icon, on a button apart from your own
     Edge's. Write down whether it is the button the plain window had.
-14. Set `window.appId` back to `null`, close the window and run `skydeck window`. Expect: the plain
-    window with Edge's title bar above skydeck's, as before step 1, and nothing in the bar cut short
-    that was not before.
-15. Optional, for the case of a removed app: set `window.appId` to 32 times `a`, close the window,
-    run `skydeck window`. Write down what Edge opens and what the command says (expected when no
-    window connects: the line after 30 seconds, naming `window.appId`). Set the key back.
+14. Set `window.appId` to `"off"`, close the window and run `skydeck window`. Expect: the plain
+    window with Edge's title bar above skydeck's, nothing in the bar cut short that was not before,
+    and in Settings `Installed` with `window.appId is "off": skydeck window opens the plain window.`
+    Take the key out again.
 
 ## W4. Claude Code in a window terminal (real claude)
 
@@ -1975,8 +1977,8 @@ the short id).
    When none came, write down "left out".
 5. Edge's menu of the window: when Edge's title bar above the page has a `…` button, click it and
    read the entries without choosing any: does one offer to install the page, or the site, as an
-   app? **Do not install it.** Close the menu with Esc. When there is no such button, write that
-   down.
+   app? Do not choose it here (W3's "One title bar" installs the app). Close the menu with Esc. When
+   there is no such button, write that down.
 
 Write down: the icon the button and the title bar showed, after the update, after the restart (and
 when the window was opened anew, after a WSL restart, or "left out"); what the button showed (the
@@ -4184,3 +4186,55 @@ than a bar with `×` alone.
 
 Not tried before this check was written: all of it — the bar's Open in Edge, and a real shell's
 link on the first row.
+
+## The app and the shortcut
+
+`skydeck window --shortcut` writes a shortcut into your Windows Start menu, and the row `skydeck as
+an app` in Settings installs skydeck as an Edge app (docs/install.md, "skydeck as an app" and "Start
+it from Windows"). No test can show what Windows and Edge do with either. Step 1 comes first: when
+it fails, leave the steps about the shortcut out and write down exactly what Windows showed.
+
+## W62. A click, a pin, WSL off, the app removed
+
+In a WSL terminal of your own, unless a step says otherwise.
+
+1. **Windows takes the file.** `skydeck window --shortcut`. Expect: the two paths, and what a click
+   runs. Then Start, type `skydeck`. Expect: skydeck with its own icon. Click it with no window
+   open. Expect: a terminal with `skydeck is starting. …`, then the window, and the terminal gone.
+   Click it again with the window open. Expect: the terminal says `skydeck is already open. Look for
+   it on the taskbar. This window closes by itself.`, closes after about 3 seconds, and no second
+   window opens.
+2. **The pin.** In Start, right-click skydeck, Pin to taskbar. Leave the window open and visible,
+   run `skydeck window --stop`, and look at the bar in the window. (When the server started after
+   step 1's command it names the Start menu.) Click the pin. Expect: the server starts and the open
+   window comes back, no second one. The pin and the window are two buttons on the taskbar.
+3. **A failure stays.** Set `window.edge` to a path that does not exist, close the window, click the
+   pin. Expect: the terminal stays, with `skydeck: Edge was not found at …`, `skydeck did not open
+   its window. The lines above say why.` and `Press Enter to close this window.`; Enter closes it.
+   Set the key back.
+4. **WSL off.** With nothing running in WSL that you want to keep (this ends every session and
+   terminal): close the window, run `wsl --shutdown` in Windows (Win+R), click the pin. Expect: the
+   window, and the terminal gone. The same again with the window left open. Write down how long each
+   took, and run `skydeck doctor`: its runtime directory is the one from before.
+5. **A no.** With the app not installed, in Settings click `Install` and answer no. Expect: the row
+   says `Not offered now`. Press F5 and look again. Expect: the button. Write it down when it takes
+   longer.
+6. **An update.** With the app installed (W3's "One title bar", step 1), after an update of skydeck
+   that changed the page, open the app twice. Expect: no question of Edge's, the same icon. When
+   Edge asks about the app's icon or name, write down its words.
+7. **The app removed.** Close the window. Win+R:
+   `msedge --user-data-dir="<profile folder>" --new-window about:blank` (the folder `skydeck doctor`
+   prints), open `edge://apps` in it, remove skydeck, close that Edge. Look whether
+   `<profile folder>\Default\Web Applications\Manifest Resources\<id>` is gone (with the port 47613
+   the id is `mdnijgbgmkckcefloeocankncokdilia`). `skydeck window`. Expect: the folder gone, and the
+   plain window at once. When the folder is still there, `skydeck window` may wait 30 seconds and
+   name `"off"`: write that down.
+8. **Rights (issue #175).** Start the window by the pin with no other window of its profile open. In
+   Task Manager, Details, add the column Elevated and look at the window's `msedge.exe`. Only write
+   down what it says.
+9. **Taken away.** `skydeck window --remove-shortcut`. Expect: the two files named, no skydeck of
+   this kind in Start (the app's own entry, if Edge made one, stays), and the pin still there: unpin
+   it.
+
+Write down: what differed from what is expected here, with a screenshot (Win+Shift+S), and the
+versions of Windows, Edge and WSL (`wsl --version`).
