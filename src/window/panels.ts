@@ -138,7 +138,7 @@ const cut = (text: string, characters: number): string =>
 
 /** A word of a program as the user is shown it: what a terminal or the page would not draw is
  *  written out, since they agree to run exactly this. */
-const visible = (word: string): string =>
+export const visible = (word: string): string =>
   word
     .toWellFormed()
     .replace(

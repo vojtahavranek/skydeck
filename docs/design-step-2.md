@@ -6861,7 +6861,8 @@ holds is `RUNTIME_DIR` in `src/cli/purge.ts`. What `<stateDir>` may hold is that
 `stateDirSpec`: from follow-up F38 the update's log (4.2) is among it — `update.log`, `update.log.1`
 and `.update.log.1.tmp` go as the server's logs do; any other name (`update.log.2`) is not
 skydeck's and leaves the directory alone. From issue #205 the theme file (4.2), `theme`, and the
-temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too.
+temporary of its write, `.theme.<12 hex digits>.tmp`, are among it too. The user's panels,
+`<configDir>/panels`, are kept (design 8).
 
 ### 16.3 Doctor
 

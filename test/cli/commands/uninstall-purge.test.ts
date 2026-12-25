@@ -23,8 +23,11 @@ import type { TestContext } from 'node:test';
 import { settingsPath } from '../../../src/claude/settings.ts';
 import { storeId } from '../../../src/platform/paths.ts';
 import type { Files, Platform } from '../../../src/platform/types.ts';
-import { claudeFolders, run } from '../../helpers/install.ts';
+import { readPanels } from '../../../src/panels/folder.ts';
+import { readRecord, revOf, stateOf, turnOn } from '../../../src/panels/record.ts';
+import { claudeFolders, run, withStore } from '../../helpers/install.ts';
 import type { Run } from '../../helpers/install.ts';
+import { writePanel } from '../../helpers/panels.ts';
 import { T0, testPlatform } from '../../helpers/platform.ts';
 import type { TestPlatform, TestPlatformOptions } from '../../helpers/platform.ts';
 import type { Sandbox } from '../../helpers/sandbox.ts';
@@ -774,6 +777,50 @@ describe('uninstall --purge: the runtime directory under the shared purge', () =
     );
     still(join(dir, 'late.txt'));
     gone(join(dir, 'server.json'));
+  });
+});
+
+describe('uninstall --purge: the panels are the user’s (S2 16.2)', () => {
+  test('panels/ stays with all it holds and is named, skydeck’s own files go, exit 0; installed again they are new and off', async (t) => {
+    const d = await installed(t);
+    everythingSkydeckWrites(d);
+    const { panelsDir, configDir, configPath, dataDir, stateDir } = d.places;
+    const folder = writePanel(panelsDir, 'tests', { program: ['node', 'data.mjs'] });
+    writePanel(join(panelsDir, '.previous'), 'tests', {});
+    const look = () => readPanels(d.platform.files, panelsDir, d.platform.uid)[0];
+    const panel = look();
+    assert.ok(panel !== undefined);
+    withStore(d.places, (store) => {
+      assert.equal(turnOn(store, panel, revOf(panel, null)), true);
+    });
+    const before = tree(panelsDir);
+
+    const r = await purge(d.platform);
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.stdout.includes(`kept ${panelsDir}: your panels\n`), r.stdout);
+    assert.ok(!r.stdout.includes(`removed ${configDir}\n`), r.stdout);
+    assert.deepEqual(tree(panelsDir), before);
+    still(join(folder, 'panel.html'));
+    for (const path of [configPath, dataDir, stateDir]) gone(path);
+
+    assert.equal((await run(d.platform, ['install'], { lines: ['y'] })).code, 0);
+    withStore(d.places, (store) => {
+      assert.equal(stateOf(panel, readRecord(store).get('tests')), 'new');
+    });
+  });
+
+  test('beside a foreign file the whole directory is left alone, as ever', async (t) => {
+    const d = await installed(t);
+    everythingSkydeckWrites(d);
+    writePanel(d.places.panelsDir, 'tests', {});
+    writeFileSync(join(d.places.configDir, 'notes.txt'), 'mine');
+
+    const r = await purge(d.platform);
+
+    assert.equal(r.code, 1);
+    assert.ok(r.stderr.includes('it holds notes.txt, which skydeck did not write'), r.stderr);
+    still(d.places.configPath);
   });
 });
 
