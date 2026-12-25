@@ -33,7 +33,9 @@ export const START_MS = 10_000;
  * server expects back (plan C20) ends at the server's word, and at the latest after `startMs` and
  * `reconnectMs` of its own. A command that sends a request to start sessions (`resume` and `new`
  * with the window, S2 11.4) waits `answerMs` (30 s, plan C17) for the answer, and a restore's
- * answer ends after `answerMs` without a line. The lifecycle's own times (ping, start, stop, kill)
+ * answer ends after `answerMs` without a line. Inside Claude Code `new` then waits at most `readyMs`
+ * (25 s: past the 20 s after which the server says that a new session is not ready, S2 7.5) for the
+ * session to report. The lifecycle's own times (ping, start, stop, kill)
  * are passed on as they are.
  */
 export interface WindowTimes extends LifecycleTimes {
@@ -42,6 +44,7 @@ export interface WindowTimes extends LifecycleTimes {
   launchingMs: number;
   reconnectMs: number;
   answerMs: number;
+  readyMs: number;
 }
 
 const DEFAULT_WAITS = {
@@ -50,6 +53,7 @@ const DEFAULT_WAITS = {
   launchingMs: 45_000,
   reconnectMs: 7000,
   answerMs: 30_000,
+  readyMs: 25_000,
 };
 const TIME_NAMES: readonly string[] = [
   'pingMs',
@@ -61,6 +65,7 @@ const TIME_NAMES: readonly string[] = [
   'launchingMs',
   'reconnectMs',
   'answerMs',
+  'readyMs',
 ];
 
 /**

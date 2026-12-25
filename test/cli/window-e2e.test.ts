@@ -62,7 +62,7 @@ interface Command {
 function command(
   d: ServerSandbox,
   argv: string[],
-  options: { cwd?: string; keys?: readonly string[] } = {},
+  options: { cwd?: string; keys?: readonly string[]; env?: Record<string, string> } = {},
 ): Command {
   const asked: string[] = [];
   const events: string[] = [];
@@ -90,6 +90,7 @@ function command(
       ...base.env,
       SKYDECK_HANDOFF: join(d.s.root, 'handoff'),
       SKYDECK_TEST_WINDOW_TIMES: WINDOW_TIMES,
+      ...options.env,
     },
   };
   const tty = options.keys !== undefined;
@@ -251,6 +252,25 @@ describe('resume and new with "terminal": "window", end to end (S2 11.4; plan C1
     );
     assert.equal(start.cwd, dir);
     assert.ok(!run.asked.includes('POST /token'));
+    assert.equal(run.stdout(), `started ${sessionId}\n`);
+  });
+
+  test('new --window inside Claude Code: the id and the label, then ready once its session reported', async (t) => {
+    const { d, test } = await windowServerWithPage(t);
+
+    const run = command(d, ['new', '--window', '--label', 'the child'], {
+      env: { CLAUDECODE: '1' },
+    });
+
+    assert.equal(await run.done, 0, run.stderr());
+    assert.equal(run.stderr(), '');
+    const [sessionId = null] = terminals(test);
+    assert.ok(sessionId !== null);
+    assert.match(
+      run.stdout(),
+      new RegExp(`^started ${sessionId} the child\nready\nSend it its task`),
+    );
+    assert.equal(test.server.hub.list()[0]?.sessionId, sessionId, 'its session reported');
   });
 });
 

@@ -22,7 +22,8 @@ so that the label and group are attached to it from the start.
   --group <text>  the session's group
   --here          replace skydeck with claude in this terminal
   --tab           open claude in a new terminal tab
-  --window        start it in the skydeck window (skydeck window must be running)
+  --window        start it in the skydeck window (skydeck window must be running), and print its id
+                  and label; inside Claude Code also whether it is ready for its first message
   -- <flags>      everything after -- is passed to claude as it is
 Without --here, --tab or --window, the configured "terminal" decides.
 `,

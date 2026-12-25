@@ -42,6 +42,7 @@ const TIMES: WindowTimes = {
   launchingMs: 45_000,
   reconnectMs: 7000,
   answerMs: 20_000,
+  readyMs: 20_000,
 };
 /** The cases that wait for a wait to run out: a ping wait of 1 s, an answer time of 2 s. */
 const SHORT: WindowTimes = { ...TIMES, pingMs: 1000, answerMs: 2000 };
@@ -83,7 +84,14 @@ describe('windowTimes: answerMs (plan C17)', () => {
     assert.equal(windowTimes({ SKYDECK_TEST_WINDOW_TIMES: 'answerMs=300' }).answerMs, 30_000);
     assert.deepEqual(
       windowTimes({ SKYDECK_TEST_NO_WINDOWS: '1', SKYDECK_TEST_WINDOW_TIMES: 'pageMs=5' }),
-      { pageMs: 5, reuseMs: 2000, launchingMs: 45_000, reconnectMs: 7000, answerMs: 30_000 },
+      {
+        pageMs: 5,
+        reuseMs: 2000,
+        launchingMs: 45_000,
+        reconnectMs: 7000,
+        answerMs: 30_000,
+        readyMs: 25_000,
+      },
     );
   });
 });

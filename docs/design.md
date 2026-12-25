@@ -746,7 +746,7 @@ The interactive list is built as two pure functions — `reduce(model, key)` and
 | `skydeck done <ref>` / `undone <ref>` | Hide / show. |
 | `skydeck park <ref>` / `unpark <ref>` | Park / un-park (follow-up F44, 7.1): the session stays listed with its mark; nothing is stopped. Parking a session that is parked already keeps its first time; parking a done one shows it again. |
 | `skydeck pr add <ref> <url>` / `pr rm <ref> <url>` / `pr refresh` | Attach, detach, fetch status. |
-| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window (design-step-2.md 11.4). |
+| `skydeck new [--label <text>] [--group <text>] [--here \| --tab \| --window] [-- <claude flags>]` | Start a new session in the current directory (7.7); `--window` in the skydeck window, printing its id and label (design-step-2.md 11.4). |
 | `skydeck resume <ref> [--here \| --tab \| --window] [-- <claude flags>]` | Resume one session (7.6); with `--`, with the flags after it in place of the recorded ones (7.6 "Other flags"); `--window` in the skydeck window (design-step-2.md 11.4). |
 | `skydeck restore [--all] [--dry-run] [--yes]` | Bring back what was open (7.8). |
 | `skydeck install` / `uninstall [--purge]` / `doctor` | Section 8. |
@@ -994,6 +994,8 @@ passed on: `--worktree`/`-w`, `--tmux`, `--bg`, `--init`, `--init-only`, `--main
 session that already exists must not start in a new worktree or in the cloud a second time, and
 refuses them when they are given for it (7.6 "Other flags"). A
 prompt after `--` is passed on; it is the user's own and is never stored.
+With the window (design-step-2.md 11.4) it prints `started <id> <label>` once the session started and,
+when Claude Code runs the command, waits to say whether the session is ready for its first message.
 When opening its tab times out, `new` prints no command but the new session's id, and says that
 running `skydeck` shows whether it started: a session that never started has nothing to resume.
 When starting it definitely failed and no command was printed (the case in which a resume releases

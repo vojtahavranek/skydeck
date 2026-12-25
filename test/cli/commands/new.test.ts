@@ -250,15 +250,19 @@ interface WindowNew {
   requests(): unknown[];
   edgeCalls(): string[][];
   /** `skydeck <argv>` in `project`; the control requests' paths. */
-  run(argv: string[]): Promise<Lines & { asked: string[] }>;
+  run(argv: string[], env?: Record<string, string>): Promise<Lines & { asked: string[] }>;
 }
 
 /** A window machine, the Edge stub, and the fake serve with `env` answering ANSWER. */
-async function windowNew(t: TestContext, env: Record<string, string> = {}): Promise<WindowNew> {
+async function windowNew(
+  t: TestContext,
+  env: Record<string, string> = {},
+  readyMs = 20_000,
+): Promise<WindowNew> {
   const m = windowMachine(t, {
     env: (s) => ({
       SKYDECK_HANDOFF: join(s.root, 'handoff'),
-      SKYDECK_TEST_WINDOW_TIMES: 'pingMs=5000,pageMs=300,reuseMs=100,answerMs=20000',
+      SKYDECK_TEST_WINDOW_TIMES: `pingMs=5000,pageMs=300,reuseMs=100,answerMs=20000,readyMs=${readyMs}`,
     }),
   });
   const stub = writeWindowConfig(m.s, {});
@@ -282,10 +286,11 @@ async function windowNew(t: TestContext, env: Record<string, string> = {}): Prom
             .filter((line) => line !== '')
             .map((line) => JSON.parse(line) as unknown)
         : [],
-    async run(argv) {
+    async run(argv, runEnv = {}) {
       const asked: string[] = [];
       const r = await runOn(m, argv, {
         cwd: project,
+        env: { ...m.platform.env, ...runEnv },
         net: {
           ...m.platform.net,
           requestUnix(path, request) {
@@ -316,7 +321,13 @@ describe('new --window (S2 11.4; plan C3)', () => {
     ]);
 
     assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, `started ${UUID1} x\n`);
     assert.equal(r.stderr, 'skydeck: started a new session\n');
+    assert.deepEqual(
+      r.asked.filter((one) => one === 'GET /status'),
+      ['GET /status'],
+      'one look for a page, none for the session',
+    );
     assert.deepEqual(w.requests(), [
       { route: 'new', dir: w.project, label: 'x', group: 'y', flags: ['--model', 'opus'] },
     ]);
@@ -331,6 +342,7 @@ describe('new --window (S2 11.4; plan C3)', () => {
     const r = await w.run(['new', '--window', '--', '-p', 'two words', '--model=x']);
 
     assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, `started ${UUID1}\n`);
     assert.deepEqual(w.requests(), [
       {
         route: 'new',
@@ -372,6 +384,30 @@ describe('new --window (S2 11.4; plan C3)', () => {
     assert.deepEqual(w.requests(), []);
   });
 
+  test('the printed label is trimmed and sanitised; a blank one is none', async (t) => {
+    const w = await windowNew(t);
+    for (const [label, printed] of [
+      [' a\x1b[31mred\x07 ', ' ared'],
+      ['\x1b[0m ', ''],
+    ]) {
+      const r = await w.run(['new', '--window', `--label=${label}`]);
+      assert.equal(r.stdout, `started ${UUID1}${printed}\n`);
+    }
+  });
+
+  test('a refusal, and a start without a session id, print nothing on stdout', async (t) => {
+    for (const [answer, code] of [
+      [{ code: 4, lines: ['skydeck: no'], sessionId: null }, 4],
+      [{ code: 1, lines: ['skydeck: failed'], sessionId: UUID1 }, 1],
+      [{ code: 0, lines: [], sessionId: null }, 0],
+    ] as const) {
+      const w = await windowNew(t, { FAKE_SERVE_LAUNCH: `answer:${JSON.stringify(answer)}` });
+      const r = await w.run(['new', '--window'], { CLAUDECODE: '1' });
+      assert.equal(r.code, code);
+      assert.equal(r.stdout, '');
+    }
+  });
+
   test('--here --window and --tab --window are usage errors: exit 2, nothing sent', async (t) => {
     const w = await windowNew(t);
     for (const other of ['--here', '--tab']) {
@@ -385,6 +421,112 @@ describe('new --window (S2 11.4; plan C3)', () => {
       assert.deepEqual(r.asked, [], other);
     }
     assert.deepEqual(w.requests(), []);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Inside Claude Code: whether the new session is ready, and what to do next (S2 11.4).
+
+const READY = `ready
+Send it its task with SendMessage, to the label above, and ask for a notice when it is idle. Ask it to report to you as its last step. Then end your turn; do not poll.
+`;
+const NOT_READY = `started, not ready: it may be asking its user something, for example to trust the folder
+Look again with skydeck ls. If it still needs its user, ask your user to answer it there and to tell you when it is done.
+`;
+const ENDED = 'skydeck: it ended before it was ready; the window shows why\n';
+
+describe('new --window inside Claude Code: is it ready (S2 11.4)', () => {
+  /** The command against a server whose /status answers `looks`, one after another. */
+  async function ready(t: TestContext, looks: unknown[], readyMs?: number) {
+    const w = await windowNew(t, { FAKE_SERVE_OPENED: JSON.stringify(looks) }, readyMs);
+    const r = await w.run(['new', '--window', '--label', 'x'], { CLAUDECODE: '1' });
+    assert.ok(r.stdout.startsWith(`started ${UUID1} x\n`), r.stdout);
+    return {
+      code: r.code,
+      stdout: r.stdout.slice(`started ${UUID1} x\n`.length),
+      stderr: r.stderr.replace(/^skydeck: started a new session\n/, ''),
+      looks: r.asked.filter((one) => one === 'GET /status').length - 1, // the last: for a page
+    };
+  }
+  const own = (over: object = {}) => ({ sessionId: UUID1, ...over });
+  const other = { sessionId: '00000000-0000-4000-8000-000000000002', shown: UUID1 };
+
+  test('its terminal shows a session: ready, with the hint; an earlier look only waits', async (t) => {
+    const got = await ready(t, [
+      [other, own()],
+      [other, own({ shown: UUID1 })],
+    ]);
+    assert.deepEqual(got, { code: 0, stdout: READY, stderr: '', looks: 2 });
+  });
+
+  test('past its time without a report: started, not ready, with its hint, exit 0', async (t) => {
+    const got = await ready(t, [[own()], [own({ notReported: true })]]);
+    assert.deepEqual(got, { code: 0, stdout: NOT_READY, stderr: '', looks: 2 });
+  });
+
+  test('its program is over: exit 1 and no hint, also when the ended terminal names its session', async (t) => {
+    for (const over of [
+      { state: 'ended' },
+      { state: 'ended', shown: UUID1 },
+      { state: 'not-started', notReported: true },
+    ]) {
+      const got = await ready(t, [[own(over)]]);
+      assert.deepEqual(got, { code: 1, stdout: '', stderr: ENDED, looks: 1 });
+    }
+  });
+
+  test('a look that fails, a server that is starting, a terminal not listed yet: looked at again', async (t) => {
+    const got = await ready(t, ['fail', 'starting', [other], [own({ shown: UUID1 })]]);
+    assert.deepEqual(got, { code: 0, stdout: READY, stderr: '', looks: 4 });
+  });
+
+  test('the time is over: not ready when the last look saw it start, else not known; exit 0', async (t) => {
+    const waiting = await ready(t, [own()], 700);
+    assert.deepEqual([waiting.code, waiting.stdout, waiting.stderr], [0, NOT_READY, '']);
+    for (const [looks, why] of [
+      [[[own()], 'starting'], "the window's server is starting"],
+      [[[own()], [other]], "the window's server does not list its terminal"],
+      [[[own()], 'fail'], "the window's server refused GET /status (500: failed)"],
+    ] as const) {
+      const got = await ready(t, [...looks], 700);
+      assert.equal(got.code, 0);
+      assert.equal(got.stdout, '', 'no hint');
+      assert.ok(
+        got.stderr.startsWith(`skydeck: whether it is ready is not known: ${why}\n`),
+        got.stderr,
+      );
+    }
+  });
+
+  test('a label with an escape sequence is printed without it, and is in no hint', async (t) => {
+    const w = await windowNew(t, {
+      FAKE_SERVE_OPENED: JSON.stringify([own({ shown: UUID1 })]),
+    });
+    const r = await w.run(['new', '--window', '--label', 'a\x1b[31mred'], { CLAUDECODE: '' });
+    assert.equal(r.stdout, `started ${UUID1} ared\n${READY}`);
+  });
+
+  test('in a terminal of the user: no wait and no hint, whatever its terminal shows', async (t) => {
+    const w = await windowNew(t, { FAKE_SERVE_OPENED: JSON.stringify([own({ state: 'ended' })]) });
+    const r = await w.run(['new', '--window']);
+    assert.deepEqual([r.code, r.stdout], [0, `started ${UUID1}\n`]);
+    assert.equal(r.asked.filter((one) => one === 'GET /status').length, 1);
+  });
+
+  test('with no page connected: that line comes after the readiness, and no window is opened', async (t) => {
+    const w = await windowNew(t, {
+      FAKE_SERVE_PAGES: '0',
+      FAKE_SERVE_OPENED: JSON.stringify([own({ shown: UUID1 })]),
+    });
+    const r = await w.run(['new', '--window'], { CLAUDECODE: '1' });
+    assert.equal(r.stdout, `started ${UUID1}\n${READY}`);
+    assert.ok(
+      r.stderr.endsWith(
+        'skydeck: no window is open; run skydeck window in a terminal of your own\n',
+      ),
+      r.stderr,
+    );
+    assert.deepEqual(w.edgeCalls(), []);
   });
 });
 

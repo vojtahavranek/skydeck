@@ -228,6 +228,7 @@ Added to design 11:
 | `src/window/buttons.ts` | The title bar's status buttons (12.1): runs the configured programs, reads what they print, keeps each button's last answer and the texts to tell. | platform, `src/text/`, `protocol.ts`'s types |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/sessions/starting-row.ts` | The row of a new session whose program runs in the window and has not reported yet (7.5), the same for the window's list and for `ls`. Pure. | platform (types), text, `src/sessions/list.ts` |
+| `src/claude/lead-hints.ts` | The two hints `new --window` prints to a Claude Code session (11.4), which name Claude Code's own tools: constant texts. | — |
 | `src/cli/starting.ts` | What `ls` adds for those sessions (design 7.2): one `GET /status` (8.3) of at most 1 s, and the rows. | sessions, store, text, `src/window/`'s `client.ts`, `runtime.ts`, `protocol.ts`'s types and `MAY_START` |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
@@ -299,6 +300,7 @@ command's restore follows it too.
 | `src/sessions/meta.ts`, `src/store/types.ts` | Follow-up F40 (design 7.1): `carryFields`, the copy of the ticked fields to the new session that the window's carry over makes inside its transaction; three `kv` keys (10.2). Nothing else of step 1 changes, and no command asks or copies. | F40 |
 | `src/sessions/asks.ts`, `src/cli/row.ts`, `src/cli/output.ts` | Sessions that lead other sessions: whether a session asks (design 6.2), as `input needed` in a row of `ls` and of the interactive list (design 7.4), and as `asks` in the JSON of `ls` and `show` (design 7.5). | lead |
 | `src/cli/commands/ls.ts`, `src/cli/starting.ts`, `src/sessions/list.ts` | Sessions that lead other sessions: `ls` asks the window's server for the new sessions that have not reported (7.5, 8.3) and lists them (design 7.2, 7.4, 7.5); a list row can say `starting`, which only `ls` sets. | lead |
+| `src/cli/commands/new.ts`, `src/cli/window-requests.ts` | Sessions that lead other sessions: `new` with the window prints the new session's id and label, and inside Claude Code whether it is ready (11.4). | lead |
 | `package.json`, `.prettierignore`, `tsconfig.json` | Development dependencies: `playwright`, `ws`, and the `@xterm/*` packages of 16.6 (exact versions); scripts `vendor`, `test:page`, `check` (17.5); `vendor/` added to `.prettierignore`, so that the vendored files are kept byte for byte; `web/tsconfig.json` beside the root one. | A |
 | `.github/workflows/ci.yml` | 17.5: `shellcheck` by name, the jobs `lint`, `unit (i/n)` and `page (i/n)` side by side with Node's `--test-shard`, the page suite on the newest leg only, on a runner pin of its own, the time limits. | A |
 
@@ -3261,6 +3263,26 @@ the new terminal's meta as `shell` (7.1, 7.10).
   than the terminal is cut in the list's message line, the advice at its end with it (the command
   line prints it whole); and the list paints nothing while `R` waits for the answer — up to the
   30 seconds while the server is starting —, and a key typed meanwhile acts only after it.
+- **What `new` prints with the window.** Once the server started the session (code 0 and a session
+  id), stdout gets one line, `started <id> <label>` (`started <id>` without a label), the label
+  trimmed and sanitised; the answer's lines stay on stderr. In a terminal of the user that is all:
+  the window shows the rest. **Under `CLAUDECODE`** the one who started it is a session about to send
+  it a task, so the command then asks `GET /status` (8.3) every 500 ms, for at most 25 seconds (past
+  the 20 of 7.5), for the terminal that was opened for that id, and says what it finds:
+  - the terminal's program is over: `skydeck: it ended before it was ready; the window shows why` on
+    stderr, exit 1. Judged first, since an ended terminal keeps the session it showed (7.5);
+  - it shows a session: `ready` on stdout, exit 0;
+  - it is past its time without a report (7.5), or the 25 seconds are over: `started, not ready: it
+    may be asking its user something, for example to trust the folder` on stdout, exit 0: it did
+    start;
+  - the server does not answer, is starting (it may not have found its terminals) or does not list
+    the terminal: the look says nothing about the session, and is taken again. When the last one was
+    such a look: `skydeck: whether it is ready is not known: <why>` on stderr, exit 0.
+
+  After `ready` and after `started, not ready` one more line on stdout says what to do next, in the
+  words of Claude Code's tools (`src/claude/lead-hints.ts`): to send the task as a message and not to
+  poll; or to look again with `skydeck ls` and to ask the user to answer there. The hints are constant:
+  no label or other value is in them. Then the line about a window that is not open, as above.
 - `restore` with `"terminal": "window"` plans and shows its list and asks as in design 7.8, then
   sends the selected session ids (and `--all`) to `POST /restore` — when no page is connected
   after opening a window first, as `resume` does above (none under `CLAUDECODE`), so that the
