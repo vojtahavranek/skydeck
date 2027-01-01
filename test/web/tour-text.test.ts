@@ -313,3 +313,20 @@ test("issue #199: the right side's step names Ctrl+Shift+S, in both modes, as a 
     );
   }
 });
+
+test('on a Mac one line differs: what a restart of the Mac ends', () => {
+  for (const mode of MODES) {
+    const [mac, other] = [tourSteps(mode, true), tourSteps(mode)].map((steps) =>
+      steps.flatMap((step) => [step.title, ...textOf(step)]),
+    );
+    assert.ok(mac !== undefined && other !== undefined);
+    const differ = mac.flatMap((line, i) => (line === other[i] ? [] : [[line, other[i]]]));
+    assert.equal(mac.length, other.length);
+    assert.deepEqual(differ, [
+      [
+        'A restart of the Mac ends the running sessions.',
+        'A restart of the PC or of WSL ends the running sessions.',
+      ],
+    ]);
+  }
+});

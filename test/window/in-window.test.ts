@@ -20,8 +20,11 @@ import { deckWith, testDeck } from '../helpers/deck.ts';
 import type { TestDeck } from '../helpers/deck.ts';
 import { keeperSandbox, procStartOf, startProgram, stillRuns, within } from '../helpers/keeper.ts';
 import type { KeeperBox } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { BOOT_A, BOOT_B, S2, T0, realTestPlatform, statLine } from '../helpers/platform.ts';
 import { standinCommand, waitForRecord } from '../helpers/standin.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 function holderOf(pid: number, procStart: number | null, bootId: string): Holder {
   return { process: { bootId, pid, procStart }, sinceNs: T0, live: null, scripted: false };
@@ -106,21 +109,25 @@ describe('holdersInWindow with real keepers', { concurrency: true }, () => {
     assert.deepEqual([...got], [started.pid]);
   });
 
-  test('a wrapper as the program (the stand-in a child of a sh) → in the window', async (t) => {
-    const { box, deck, bootId } = keeperDeck(t);
-    const keeper = await box.start();
-    // The keeper starts its program at G: from now on the script runs the stand-in as its child.
-    standinCommand(box.s, { wrapper: true });
-    const { started } = await startProgram(keeper);
-    const start = await waitForRecord(keeper.record, (r) => r.ev === 'start', 15_000);
-    assert.notEqual(start.pid, started.pid, 'the holder is not the program itself');
-    const parent = parentPidFromStat(readFileSync(`/proc/${start.pid}/stat`, 'utf8'));
-    assert.equal(parent, started.pid, "the stand-in is the wrapper's child");
+  test(
+    'a wrapper as the program (the stand-in a child of a sh) → in the window',
+    { skip: READS_PROC },
+    async (t) => {
+      const { box, deck, bootId } = keeperDeck(t);
+      const keeper = await box.start();
+      // The keeper starts its program at G: from now on the script runs the stand-in as its child.
+      standinCommand(box.s, { wrapper: true });
+      const { started } = await startProgram(keeper);
+      const start = await waitForRecord(keeper.record, (r) => r.ev === 'start', 15_000);
+      assert.notEqual(start.pid, started.pid, 'the holder is not the program itself');
+      const parent = parentPidFromStat(readFileSync(`/proc/${start.pid}/stat`, 'utf8'));
+      assert.equal(parent, started.pid, "the stand-in is the wrapper's child");
 
-    const got = holdersInWindow(deck, [holderOf(start.pid, procStartOf(start.pid), bootId)]);
+      const got = holdersInWindow(deck, [holderOf(start.pid, procStartOf(start.pid), bootId)]);
 
-    assert.deepEqual([...got], [start.pid]);
-  });
+      assert.deepEqual([...got], [start.pid]);
+    },
+  );
 
   test("the keeper's .pid line naming a process start that is not its own → not in the window", async (t) => {
     const { box, deck, bootId } = keeperDeck(t);

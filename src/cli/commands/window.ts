@@ -15,6 +15,7 @@
 // launch token, but the address `--print-url` is asked for.
 import { SkydeckError, UsageError } from '../../platform/errors.ts';
 import { isoFromNs } from '../../platform/time.ts';
+import { processSource } from '../../platform/paths.ts';
 import type { Platform } from '../../platform/types.ts';
 import { resolveDeckPlaces } from '../../sessions/deck.ts';
 import type { Deck } from '../../sessions/deck.ts';
@@ -286,7 +287,7 @@ function refuseUnderServer(platform: Platform, store: Store): void {
       );
     case 'unknown':
       throw new SkydeckError(
-        `skydeck's key was not replaced: cannot tell whether the window's server (pid ${pid}) still runs: the boot id or its /proc entry cannot be read`,
+        `skydeck's key was not replaced: cannot tell whether the window's server (pid ${pid}) still runs: the boot id or ${processSource(platform.system)} cannot be read`,
       );
   }
 }

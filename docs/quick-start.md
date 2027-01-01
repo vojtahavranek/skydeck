@@ -1,7 +1,9 @@
 # Quick start
 
 This takes you from nothing to working in skydeck's window, in about ten minutes. Every command
-below runs inside WSL. The complete guide is [install.md](install.md).
+below runs inside WSL. The complete guide is [install.md](install.md); on a Mac read
+[On a Mac](install.md#on-a-mac) there first: it needs no WSL and no Edge, and its window opens with
+`skydeck window --print-url`.
 
 ## What you need
 

@@ -31,6 +31,7 @@ import { Terminal } from '../vendor/xterm/xterm/lib/xterm.mjs';
 import { SearchAddon } from '../vendor/xterm/addon-search/lib/addon-search.mjs';
 import { UnicodeGraphemesAddon } from '../vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs';
 import { terminalKey } from './keys.js';
+import { MAC_FONT } from './theme-text.js';
 
 /**
  * @typedef {object} TerminalViewDeps
@@ -56,6 +57,9 @@ const MAX_ROWS = 500;
  *  colour and a joined emoji as its parts, squashed into two cells; "Segoe UI Emoji" here would
  *  draw ⏺ ⚠ ❤ as colour emoji, deaf to the program's colours. */
 const FONT = '"Cascadia Mono", "Cascadia Code", Consolas, monospace';
+/** Asked at each use: the welcome says which system it is. */
+const onMac = () => document.documentElement.dataset['system'] === 'mac';
+const font = () => (onMac() ? MAC_FONT : FONT);
 /** A layout change is proposed to the server once it has settled this long. */
 const REFIT_MS = 100;
 /** `input-full` goes once input sent this long ago had no `input-full` (the server answers at once). */
@@ -268,7 +272,7 @@ export function createTerminalView(root, deps) {
       cols: payload.cols,
       rows: payload.rows,
       scrollback: SCROLLBACK,
-      fontFamily: FONT,
+      fontFamily: font(),
       fontSize: fontSize(),
       theme: theme(),
       // Text at least 4.5 : 1 against its background, as VS Code's terminal draws it (dim text at
@@ -281,6 +285,9 @@ export function createTerminalView(root, deps) {
       // xterm.js's own log quotes the program's output (ruled, task 33): nothing in the console.
       logLevel: 'off',
       linkHandler: oscLinks(t),
+      // Option+drag selects while the program has the mouse, as Shift+drag does elsewhere. xterm.js
+      // reads it by the browser's system; a Linux server's page keeps its keys in a Mac's browser.
+      macOptionClickForcesSelection: onMac(),
     });
     t.xterm = xterm;
     xterm.loadAddon(new UnicodeGraphemesAddon());
@@ -998,7 +1005,7 @@ export function createTerminalView(root, deps) {
       canvas ??= new OffscreenCanvas(100, 100).getContext('2d');
       const context = canvas;
       if (context !== null) {
-        context.font = `${size}px ${FONT}`;
+        context.font = `${size}px ${font()}`;
         const metrics = context.measureText('W');
         if ('fontBoundingBoxAscent' in metrics && 'fontBoundingBoxDescent' in metrics) {
           width = metrics.width;
@@ -1010,7 +1017,7 @@ export function createTerminalView(root, deps) {
     }
     if (!(width > 0 && height > 0)) {
       const probe = element('span', 'tv-measure');
-      probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;line-height:normal;font-family:${FONT};font-size:${size}px`;
+      probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;line-height:normal;font-family:${font()};font-size:${size}px`;
       probe.textContent = 'W'.repeat(32);
       document.body.append(probe);
       width = probe.offsetWidth / 32;
@@ -1465,15 +1472,16 @@ export function createTerminalView(root, deps) {
 /**
  * Issue #184: whether xterm.js 6.0.0 starts a selection with this press (its SelectionService
  * `handleMouseDown`): the primary button, and while the program has mouse reporting on only with
- * the key that forces a selection — Shift here; on a Mac xterm.js uses Alt instead, and only with
- * its option `macOptionClickForcesSelection`, which this page leaves off. Where this guesses wrong
- * the press changes no selection, which the release then finds.
+ * the key that forces a selection — Shift; on a Mac Option (`altKey`), with xterm.js's option
+ * `macOptionClickForcesSelection`. Where this guesses wrong the press changes no selection, which
+ * the release then finds.
  * @param {Terminal} xterm
  * @param {MouseEvent} event
  * @returns {boolean}
  */
 function startsSelection(xterm, event) {
-  return event.button === 0 && (xterm.modes.mouseTrackingMode === 'none' || event.shiftKey);
+  const forces = onMac() ? event.altKey : event.shiftKey;
+  return event.button === 0 && (xterm.modes.mouseTrackingMode === 'none' || forces);
 }
 
 /** xterm.js 6.0.0's `ALT_CLICK_MOVE_CURSOR_TIME`: an Alt+click shorter than this moves the cursor. */

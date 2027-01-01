@@ -48,6 +48,10 @@ const TERMINAL_VARIABLES: readonly string[] = [
   'VTE_VERSION',
   'KITTY_WINDOW_ID',
   'ITERM_SESSION_ID',
+  // A Mac's terminals: the tab or window, and the program.
+  'TERM_SESSION_ID',
+  'ITERM_PROFILE',
+  '__CFBundleIdentifier',
   // The terminal of the shell that ran `skydeck window`, not the new one: a pinentry would draw
   // there, and an editor's Claude Code extension would be reached from every session.
   'CLAUDE_CODE_SSE_PORT',

@@ -8,6 +8,7 @@ import type { Files, Net, Platform } from '../../src/platform/types.ts';
 import { createInterop, createInteropFrom, probeSocket } from '../../src/window/interop.ts';
 import { runtimeFiles } from '../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../src/window/runtime.ts';
+import { onMac } from '../helpers/mac.ts';
 import { testPlatform } from '../helpers/platform.ts';
 import type { FakeClock } from '../helpers/platform.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
@@ -104,16 +105,20 @@ test('probeSocket closes the connection it made and leaves no timer', async (t) 
   assert.equal(s.clock.timers(), 0);
 });
 
-test('probeSocket: refused for ECONNREFUSED and ENOENT, unknown for anything else', async (t) => {
-  const s = setup(t);
-  assert.equal(await probeSocket(s.platform, notASocket(s, 'file')), 'refused');
-  assert.equal(await probeSocket(s.platform, s.path('missing')), 'refused');
-  assert.equal(await probeSocket(s.platform, join(notASocket(s, 'f2'), 'below')), 'unknown');
-  for (const path of [null, '', 'relative', '/a\n/b']) {
-    assert.equal(await probeSocket(s.platform, path), 'unknown', JSON.stringify(path));
-  }
-  assert.equal(s.clock.timers(), 0);
-});
+test(
+  'probeSocket: refused for ECONNREFUSED and ENOENT, unknown for anything else',
+  { skip: onMac('a Mac answers ENOTSOCK, not ECONNREFUSED, for a file that is no socket') },
+  async (t) => {
+    const s = setup(t);
+    assert.equal(await probeSocket(s.platform, notASocket(s, 'file')), 'refused');
+    assert.equal(await probeSocket(s.platform, s.path('missing')), 'refused');
+    assert.equal(await probeSocket(s.platform, join(notASocket(s, 'f2'), 'below')), 'unknown');
+    for (const path of [null, '', 'relative', '/a\n/b']) {
+      assert.equal(await probeSocket(s.platform, path), 'unknown', JSON.stringify(path));
+    }
+    assert.equal(s.clock.timers(), 0);
+  },
+);
 
 test('current() is null before the first refresh', (t) => {
   const s = setup(t);

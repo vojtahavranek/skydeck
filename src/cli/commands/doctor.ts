@@ -93,6 +93,8 @@ const LOG_LINES = 5;
 const PROGRAM_TIMEOUT_MS = 10_000;
 /** Where the system line reads the distribution's name (the kernel's release is Proc's). */
 const OS_RELEASE = '/etc/os-release';
+/** Where a Mac names its version, as `sw_vers` reads it. */
+const SYSTEM_VERSION = '/System/Library/CoreServices/SystemVersion.plist';
 
 export const command: Command = {
   name: 'doctor',
@@ -244,9 +246,14 @@ async function claudeCodeLine(platform: Platform, config: Config | null): Promis
 }
 
 /** `system: <PRETTY_NAME of /etc/os-release>, Linux <kernel release>`, `unknown` for what cannot be read. */
-function systemLine({ files, proc }: Platform): string {
-  const name = printable(prettyName(orNull(() => files.readText(OS_RELEASE))));
+function systemLine({ files, proc, system }: Platform): string {
   const release = printable(orNull(() => proc.kernelRelease()));
+  if (system === 'mac') {
+    const plist = orNull(() => files.readText(SYSTEM_VERSION)) ?? '';
+    const version = /<key>ProductVersion<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
+    return `system: macOS ${printable(version ?? null) ?? 'unknown'}, Darwin ${release ?? 'unknown'}`;
+  }
+  const name = printable(prettyName(orNull(() => files.readText(OS_RELEASE))));
   return `system: ${name ?? 'unknown'}, Linux ${release ?? 'unknown'}`;
 }
 
@@ -344,6 +351,7 @@ const CHECKS: readonly Check[] = [
   { name: 'hook entries', group: 'Recording', needs: 'config', run: checkHookEntries },
   { name: 'hook link', group: 'Recording', needs: 'nothing', run: checkHookLink },
   { name: 'Node.js', group: 'Recording', needs: 'nothing', run: checkNode },
+  { name: 'developer tools', group: 'Recording', needs: 'nothing', run: checkDeveloperTools },
   { name: 'database', group: 'Recording', needs: 'store', run: checkDatabase },
   { name: 'spool', group: 'Recording', needs: 'nothing', run: checkSpool },
   { name: 'last event', group: 'Recording', needs: 'store', run: checkLastEvent },
@@ -400,6 +408,16 @@ function checkNode({ platform }: Facts, report: Report): void {
     report('ok', `Node.js ${nodeVersion} (${nodePath})`);
   } else {
     report('problem', message);
+  }
+}
+
+/** A Mac only, and only when they are missing: skydeck uses their git and python3. */
+function checkDeveloperTools({ platform }: Facts, report: Report): void {
+  if (platform.developerTools?.() === false) {
+    report(
+      'problem',
+      "Apple's developer tools are not installed: skydeck needs their git and python3; run: xcode-select --install",
+    );
   }
 }
 

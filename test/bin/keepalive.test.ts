@@ -26,6 +26,7 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 
@@ -38,7 +39,10 @@ const INTERVAL_MS = 1000;
  * wait for the interval, that interval is far longer (30 s) or the alternative never exits.
  */
 const QUICK_MS = 5000;
-const BOOT_ID = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+/** The whole file is skipped there; the boot id below is read when it loads. */
+const WSL_ONLY = onMac("the keep-alive is WSL's: a Mac runs none");
+const BOOT_ID =
+  WSL_ONLY === false ? readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim() : '0';
 /** A boot id that is not the current one: the same text with its first digit changed. */
 const OTHER_BOOT_ID = (BOOT_ID.startsWith('0') ? '1' : '0') + BOOT_ID.slice(1);
 const INTEROP = '/run/WSL/1234_interop';
@@ -208,7 +212,7 @@ function read(path: string): string | null {
   }
 }
 
-describe('bin/skydeck-keepalive', { concurrency: true }, () => {
+describe('bin/skydeck-keepalive', { concurrency: true, skip: WSL_ONLY }, () => {
   test('a server.pid naming a live process keeps it; when that process ends it exits 0 and removes keepalive.pid', async (t) => {
     const p = place(t);
     const server = await liveProcess(t, p.s);
@@ -587,31 +591,35 @@ describe('bin/skydeck-keepalive', { concurrency: true }, () => {
 
 // Outside the concurrent block above: its busy loop holds this process's event loop, which would
 // delay the timers and the waits of the tests running beside it.
-test('neither file is ever seen half written: a reader in a loop reads whole contents only', async (t) => {
-  const p = place(t);
-  const pidPattern = new RegExp(`^\\d+ \\d+ ${BOOT_ID}\\n$`);
-  for (let run = 0; run < 20; run++) {
-    const dir = join(p.s.root, `run-${run}`);
-    mkdirSync(join(dir, 'terms'), { recursive: true, mode: 0o700 });
-    const k = startKeepAlive(t, { ...p, dir }, { env: { WSL_INTEROP: INTEROP } });
-    const seen: { pid: string[]; interop: string[] } = { pid: [], interop: [] };
-    // A busy loop on purpose: it reads as often as it can while the script writes.
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      const pid = read(join(dir, 'keepalive.pid'));
-      const interop = read(join(dir, 'keepalive.interop'));
-      if (pid !== null) seen.pid.push(pid);
-      if (interop !== null) seen.interop.push(interop);
-      if (pid !== null && interop !== null) break;
+test(
+  'neither file is ever seen half written: a reader in a loop reads whole contents only',
+  { skip: WSL_ONLY },
+  async (t) => {
+    const p = place(t);
+    const pidPattern = new RegExp(`^\\d+ \\d+ ${BOOT_ID}\\n$`);
+    for (let run = 0; run < 20; run++) {
+      const dir = join(p.s.root, `run-${run}`);
+      mkdirSync(join(dir, 'terms'), { recursive: true, mode: 0o700 });
+      const k = startKeepAlive(t, { ...p, dir }, { env: { WSL_INTEROP: INTEROP } });
+      const seen: { pid: string[]; interop: string[] } = { pid: [], interop: [] };
+      // A busy loop on purpose: it reads as often as it can while the script writes.
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const pid = read(join(dir, 'keepalive.pid'));
+        const interop = read(join(dir, 'keepalive.interop'));
+        if (pid !== null) seen.pid.push(pid);
+        if (interop !== null) seen.interop.push(interop);
+        if (pid !== null && interop !== null) break;
+      }
+      assert.ok(seen.pid.length > 0 && seen.interop.length > 0, `run ${run}: never saw both files`);
+      for (const text of seen.pid) {
+        assert.match(text, pidPattern, `run ${run}: keepalive.pid read as ${JSON.stringify(text)}`);
+      }
+      for (const text of seen.interop) {
+        assert.equal(text, INTEROP, `run ${run}: keepalive.interop read half written`);
+      }
+      k.child.kill('SIGTERM');
+      await exitsWithin(k, 2 * INTERVAL_MS);
     }
-    assert.ok(seen.pid.length > 0 && seen.interop.length > 0, `run ${run}: never saw both files`);
-    for (const text of seen.pid) {
-      assert.match(text, pidPattern, `run ${run}: keepalive.pid read as ${JSON.stringify(text)}`);
-    }
-    for (const text of seen.interop) {
-      assert.equal(text, INTEROP, `run ${run}: keepalive.interop read half written`);
-    }
-    k.child.kill('SIGTERM');
-    await exitsWithin(k, 2 * INTERVAL_MS);
-  }
-});
+  },
+);

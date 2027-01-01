@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 
 import { procStartOf, stillRuns, until } from './keeper.ts';
+import { FIRST_RUN, firstRun, IS_MAC } from './mac.ts';
 import type { Sandbox } from './sandbox.ts';
 
 const COMMAND_MS = 5000;
@@ -28,8 +29,11 @@ export function tmuxTests(found: boolean, ci: string | undefined): 'run' | 'skip
   return ci === undefined || ci === '' || ci === 'false' ? 'skip' : 'fail';
 }
 
+/** The last two: where Homebrew puts it on a Mac. */
 const realTmux = (): string | undefined =>
-  ['/usr/bin/tmux', '/bin/tmux'].find((path) => existsSync(path));
+  ['/usr/bin/tmux', '/bin/tmux', '/opt/homebrew/bin/tmux', '/usr/local/bin/tmux'].find((path) =>
+    existsSync(path),
+  );
 
 /** `text` as one word of a shell script. */
 const quoted = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
@@ -51,8 +55,17 @@ function startGuard(tmux: string, socket: string, env: Record<string, string>): 
   return guard;
 }
 
+/** Whether `tmux` refuses send-keys beside a read-only client (tmux 3.7 to 3.8b, tmux issue 5940). */
+const refusesKeys = (tmux: string | undefined): boolean =>
+  tmux !== undefined &&
+  /^tmux 3\.[78]/.test(spawnSync(tmux, ['-V'], { encoding: 'utf8', timeout: COMMAND_MS }).stdout);
+
 /** False when the test is skipped (no tmux on this machine); throws TMUX_MISSING on CI. */
 export function hasTmux(t: TestContext): boolean {
+  if (IS_MAC && refusesKeys(realTmux())) {
+    t.skip('this tmux refuses send-keys beside a read-only client (tmux issue 5940)');
+    return false;
+  }
   const answer = tmuxTests(realTmux() !== undefined, process.env['CI']);
   if (answer === 'fail') throw new Error(TMUX_MISSING);
   if (answer === 'skip') t.skip('tmux is not installed');
@@ -155,9 +168,10 @@ export function testTmux(t: TestContext): TestTmux {
       const socket = join(own, 'default');
       writeFileSync(
         join(s.bin, 'tmux'),
-        `#!/bin/sh\n[ -d ${quoted(own)} ] || exit 1\nexec ${quoted(tmux)} -S ${quoted(socket)} "$@"\n`,
+        `#!/bin/sh\n${FIRST_RUN}[ -d ${quoted(own)} ] || exit 1\nexec ${quoted(tmux)} -S ${quoted(socket)} "$@"\n`,
         { mode: 0o755, flag: 'wx' },
       );
+      firstRun(join(s.bin, 'tmux'));
       used = { s, dir, socket, env };
       guard = startGuard(tmux, socket, env);
     },

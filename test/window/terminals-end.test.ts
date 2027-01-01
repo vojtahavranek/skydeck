@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { writeKeeperFile } from '../../src/window/runtime.ts';
 import { PROMPT, sleep, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { attachMirror, info, registrySandbox } from '../helpers/registry.ts';
 import type { Mirror, RegistryBox, TestRegistry } from '../helpers/registry.ts';
 import { readRecords } from '../helpers/standin.ts';
@@ -71,59 +72,67 @@ describe('registry: ending a program (F30)', () => {
     assert.equal(r.registry.end(spec.id), 'unknown');
   });
 
-  test('a version 2 keeper is served as before and never sent E: not endable, end() sends nothing', async (t) => {
-    const box = await registrySandbox(t);
-    const r = box.registry({ keeperFile: keeperV2(box) });
-    const { id, record, mirror: m } = await startStandin(box, r);
-    assert.equal(r.events.hello[0]?.hello.keeper, '2');
-    await sleep(300);
-    assert.equal(info(r.registry, id).state, 'running');
-    assert.equal(info(r.registry, id).endable, false);
-    assert.equal(r.registry.end(id), 'cannot');
-    assert.equal(r.registry.end(id), 'cannot');
-    await sleep(500);
-    // Its connection is the one it had: no refusal in the keepers' log, no reconnection.
-    assert.deepEqual(r.states.get(id), ['starting', 'running']);
-    assert.deepEqual(box.logLines(), []);
-    assert.equal(r.sockets.length, 1, 'one connection, never closed by the keeper');
-    assert.equal(
-      readRecords(record).some((one) => one.ev === 'hup'),
-      false,
-      'its program got no hang-up',
-    );
-    // Input, output and the end are what they were.
-    const before = prompts(m);
-    assert.equal(r.registry.input(id, utf8('hello\r')), 'ok');
-    await until(() => prompts(m) > before, 'a prompt after hello', 10_000);
-    assert.equal(r.registry.input(id, utf8('/exit\r')), 'ok');
-    await until(() => info(r.registry, id).state === 'ended', 'the terminal ended', 10_000);
-    assert.deepEqual(
-      [info(r.registry, id).exit?.code, info(r.registry, id).exit?.signal],
-      [0, null],
-    );
-  });
+  test(
+    'a version 2 keeper is served as before and never sent E: not endable, end() sends nothing',
+    { skip: onMac('no Mac ever ran this old keeper') },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const r = box.registry({ keeperFile: keeperV2(box) });
+      const { id, record, mirror: m } = await startStandin(box, r);
+      assert.equal(r.events.hello[0]?.hello.keeper, '2');
+      await sleep(300);
+      assert.equal(info(r.registry, id).state, 'running');
+      assert.equal(info(r.registry, id).endable, false);
+      assert.equal(r.registry.end(id), 'cannot');
+      assert.equal(r.registry.end(id), 'cannot');
+      await sleep(500);
+      // Its connection is the one it had: no refusal in the keepers' log, no reconnection.
+      assert.deepEqual(r.states.get(id), ['starting', 'running']);
+      assert.deepEqual(box.logLines(), []);
+      assert.equal(r.sockets.length, 1, 'one connection, never closed by the keeper');
+      assert.equal(
+        readRecords(record).some((one) => one.ev === 'hup'),
+        false,
+        'its program got no hang-up',
+      );
+      // Input, output and the end are what they were.
+      const before = prompts(m);
+      assert.equal(r.registry.input(id, utf8('hello\r')), 'ok');
+      await until(() => prompts(m) > before, 'a prompt after hello', 10_000);
+      assert.equal(r.registry.input(id, utf8('/exit\r')), 'ok');
+      await until(() => info(r.registry, id).state === 'ended', 'the terminal ended', 10_000);
+      assert.deepEqual(
+        [info(r.registry, id).exit?.code, info(r.registry, id).exit?.signal],
+        [0, null],
+      );
+    },
+  );
 
-  test('a version 2 keeper found by a new server (an update while it ran): served, never endable', async (t) => {
-    const box = await registrySandbox(t);
-    const first = box.registry({ keeperFile: keeperV2(box) });
-    const { id } = await startStandin(box, first);
-    await first.registry.stopAll();
-    const second = box.registry(); // the updated server spawns this build's version; it finds version 2
-    const found = await second.registry.rediscover();
-    assert.deepEqual(
-      found.map((term) => [term.id, term.state]),
-      [[id, 'running']],
-    );
-    assert.equal(info(second.registry, id).endable, false);
-    assert.equal(second.registry.end(id), 'cannot');
-    await sleep(500);
-    assert.equal(info(second.registry, id).state, 'running');
-    assert.deepEqual(box.logLines(), []);
-    const m = await attachMirror(second.registry, box.modules, id);
-    const before = prompts(m);
-    assert.equal(second.registry.input(id, utf8('again\r')), 'ok');
-    await until(() => prompts(m) > before, 'a prompt after again', 10_000);
-  });
+  test(
+    'a version 2 keeper found by a new server (an update while it ran): served, never endable',
+    { skip: onMac('no Mac ever ran this old keeper') },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const first = box.registry({ keeperFile: keeperV2(box) });
+      const { id } = await startStandin(box, first);
+      await first.registry.stopAll();
+      const second = box.registry(); // the updated server spawns this build's version; it finds version 2
+      const found = await second.registry.rediscover();
+      assert.deepEqual(
+        found.map((term) => [term.id, term.state]),
+        [[id, 'running']],
+      );
+      assert.equal(info(second.registry, id).endable, false);
+      assert.equal(second.registry.end(id), 'cannot');
+      await sleep(500);
+      assert.equal(info(second.registry, id).state, 'running');
+      assert.deepEqual(box.logLines(), []);
+      const m = await attachMirror(second.registry, box.modules, id);
+      const before = prompts(m);
+      assert.equal(second.registry.input(id, utf8('again\r')), 'ok');
+      await until(() => prompts(m) > before, 'a prompt after again', 10_000);
+    },
+  );
 
   test('not endable while the keeper is not connected; endable again once it is claimed again', async (t) => {
     const box = await registrySandbox(t);

@@ -51,15 +51,16 @@ and every session started in it — also by `resume --window`, `new --window` an
 
 ## Prerequisites
 
-- **Linux, or Windows with WSL2 (Ubuntu).** skydeck reads `/proc`. Native Windows and macOS are not
-  supported. On Windows, run everything below inside the WSL distribution.
-  `skydeck install` refuses on a system skydeck cannot work on (one without
-  `/proc/sys/kernel/random/boot_id`), macOS included for now, and changes nothing there.
+- **Linux, Windows with WSL2 (Ubuntu), or a Mac.** Native Windows is not supported: on Windows, run
+  everything below inside the WSL distribution. On a Mac the window opens in a browser of yours; see
+  "On a Mac" below. `skydeck install` refuses on a system that gives it no boot id, and
+  changes nothing there.
 - **Node.js 24.12 or newer.** Check with `node --version`. If there is none, or the default `node` is
   older, see "On a fresh WSL" below, and "Install", step 2, for a newer one beside an older default.
   skydeck has no runtime dependencies.
-- **Claude Code, installed on this Linux side and started at least once**, so that `~/.claude`
-  exists. skydeck relies on the file formats of Claude Code 2.1.3xx (design section 14).
+- **Claude Code, installed on this side (on Windows: inside WSL) and started at least once**, so
+  that `~/.claude` exists. skydeck relies on the file formats of Claude Code 2.1.3xx (design
+  section 14).
 - **`git`** to clone the repository.
 - **`gh`, the GitHub command line, logged in** (`gh auth login`; check with `gh auth status`), only
   for the status of pull requests and GitHub issues; the clone does not need it. Without it
@@ -67,10 +68,43 @@ and every session started in it — also by `resume --window`, `new --window` an
   reports a problem.
 - **WezTerm, optional.** Only for tabs; see above.
 - **For the window only: python3 3.9 or newer and Microsoft Edge.** python3 from the distribution
-  (Ubuntu ships it) inside WSL, and Edge on the Windows side. The commands do not need either. See
-  "The window (step 2)".
+  (Ubuntu ships it) inside WSL, and Edge on the Windows side; on a Mac the python3 of Apple's
+  developer tools, and Chrome. The commands do not need either. See "The window (step 2)".
 
-The hook uses `sh`, `date`, `cat`, `base64`, `mkdir` and `mv`, which a standard Ubuntu has.
+The hook uses `sh`, `date`, `cat`, `base64`, `mkdir` and `mv`, which a standard Ubuntu has; on a Mac
+also `ps`, `sysctl` and, where `date` knows no nanoseconds, `perl`, which every Mac has.
+
+## On a Mac
+
+skydeck needs Apple's developer tools: it uses their `git` and `python3`. `xcode-select --install`
+installs them. Without them `skydeck doctor` says so, and skydeck starts neither program (macOS
+would open an install window for each). The rest of this guide holds, but for what it says of WSL
+and Windows.
+
+**The window on a Mac** opens in a browser: `skydeck window --print-url`, in a terminal of your own,
+starts skydeck's server and prints an address; open it in Chrome. It works once and for 10 minutes,
+and the browser keeps the key, so later `http://127.0.0.1:47613/` is enough while the server runs.
+`skydeck window` alone starts the server too, and an open page then comes back by itself, but it
+starts no browser on a Mac yet: it ends with an error about Edge or a folder of Windows. What "The
+window (step 2)" says holds, but for:
+
+- Cmd+C, Cmd+V and Cmd+A copy, paste and select all, in the terminal too; Ctrl+C interrupts the
+  program. The window's own keys are the same as elsewhere, with Ctrl, not Cmd. The browser keeps
+  Ctrl+Tab for itself: Ctrl+Shift+O shows the previous session.
+- While a program takes the mouse itself, hold Option as you drag to select text (not Shift). An
+  Option+click without a drag moves the program's cursor there, with arrow keys.
+- A link in the terminal opens with nothing yet: copy it.
+- There is no keep-alive, and none is needed. A restart of the Mac ends the sessions of the window.
+
+Known limits of the commands on a Mac:
+
+- skydeck does not know the flags a session was started with: `skydeck show` says `launch: unknown`,
+  and `resume` and `restore` start `claude --resume <id>` without flags, saying so.
+- A copy of a session that Claude Code's background feature makes (agent view, `/bg`) shows as a
+  session of its own, not as a copy of its original.
+- The events of one process are ordered by the clock alone. When the clock steps back between two
+  events that follow each other closely (the end and the start of a `/clear`), they can be taken in
+  the wrong order.
 
 ## On a fresh WSL
 
@@ -716,8 +750,9 @@ is.
 ### What it needs
 
 - **python3 3.9 or newer**, the distribution's (Ubuntu ships it): it runs the keepers. Check with
-  `python3 --version`; when it is missing, `sudo apt install python3`. The commands do not need it.
-  Without it the window still lists the sessions, but no terminal opens (the resume card says
+  `python3 --version`; when it is missing, `sudo apt install python3` (on a Mac
+  `xcode-select --install`). The commands do not need it. Without it the window still lists the
+  sessions, but no terminal opens (the resume card says
   `python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)`),
   and `skydeck install` prints `the window (skydeck window) needs python3 3.9 or newer; the
   commands do not`. The server itself is started through `/usr/bin/python3`, which keeps it from
@@ -1245,8 +1280,8 @@ effect.
   pastes text). **Text you select with the mouse in the terminal is copied as you let go of the
   button**: a drag (also one that goes past the terminal's edge, which scrolls), a double click (a
   word), a triple click (a line), Shift+click to extend; while the program takes the mouse
-  itself, hold Shift as you drag. A click that only clears a selection copies nothing, and a
-  selection of blank cells is not copied. Ctrl+Shift+C
+  itself, hold Shift as you drag (on a Mac, Option). A click that only clears a selection copies
+  nothing, and a selection of blank cells is not copied. Ctrl+Shift+C
   still copies the selection, and `Copy on select` in Settings (`window.copyOnSelect`) turns the
   copy at the release off. The key bar at the bottom says where the keyboard is (`Focus: list`,
   `Focus: terminal`). In the list, **Shift+↑ moves the selected session of Open one place up,
@@ -2676,7 +2711,7 @@ an installation that uses only the commands is judged as before.
 | Check | A `problem` means |
 |---|---|
 | python3 | `python3` on `PATH` is missing, older than 3.9, or gives no version: the window opens no terminal. |
-| `/usr/bin/python3` | It is missing or not executable: the server would run without the core limit that keeps it from writing crash dumps. |
+| `/usr/bin/python3` | It is missing or not executable: the server would run without the core limit that keeps it from writing crash dumps. Always `ok` on a Mac, where the server needs no limit. |
 | the window's server | Normally `info`: whether one runs, its pid, checkout, build, up time, pages, terminals, and where its environment came from. A problem when it runs another build of this checkout (`skydeck window --restart`), runs from another checkout, is alive but does not answer, answers its ping but not its status, or is starting and did not finish within 5 seconds. When a startup file of your login shell changed after the server took its environment, an `info` line follows it: `~/.bashrc changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it` (whether the window's bar is closed or turned off). Then, when the copy lacks variables (or has them with another value), one `info` line names them: `this terminal has <n> variables the window's server lacks or has with another value: <names>; …` in a terminal of your own, `a fresh shell has <n> variables …` inside the window (12 names at most, then `and <n> more`); none when there is no difference. Instead of it: `the environment is not compared from inside Claude Code: …` in a Claude Code session outside the window; inside the window, when the fresh shell gives nothing to compare, `a fresh login shell (<path>) did not finish within 10 s and was stopped` (or `ended with a failure`, `printed no environment`, `could not be started`) `, so the environment was not compared: …`, or `the login shell is <path>, not bash, zsh or fish: …`; and `the environment was not compared: <why>` when the comparison itself fails. None of these is a problem. |
 | port | Something that is not this installation's server listens on `127.0.0.1:<window.port>` inside WSL (`doctor` only reads `/proc/net/tcp`; a program on the Windows side cannot be seen from WSL). Stop it, or set `window.port`. |
 | launch alarm | A launch address was used twice, so another program may have skydeck's key: run `skydeck window --new-secret`. |
@@ -2688,7 +2723,7 @@ an installation that uses only the commands is judged as before.
 | profile folder | It cannot be found and `window.profileDir` is not set. |
 | app | Never a problem: whether skydeck is installed as an app in the window's profile, and whether `skydeck window` opens it or the plain window. |
 | shortcut | The shortcut in the Start menu starts a skydeck of this distribution whose folder is gone: `skydeck window --shortcut` renews it. Else `ok` with its path, or `info`: there is none, its icon is missing, it starts another skydeck, or skydeck did not write it. |
-| runtime directory | The directory of the server's and the keepers' sockets is not yours or not mode 700, or a socket path in it would be 108 bytes or longer. `info` when `XDG_RUNTIME_DIR` is passed over because you do not linger (`loginctl enable-linger <you>` makes it usable). |
+| runtime directory | The directory of the server's and the keepers' sockets is not yours or not mode 700, or a socket path in it would be 108 bytes (on a Mac 104) or longer. `info` when `XDG_RUNTIME_DIR` is passed over because you do not linger (`loginctl enable-linger <you>` makes it usable). |
 | vendored files | A file of `vendor/MANIFEST.json` is missing or changed: a broken checkout (`git status`). |
 | keepers | Never a problem: how many terminals run, and one line each. A shell opened under a session's terminal is held the same way and counted with them; its line says `a session's shell` after its keeper version. |
 
@@ -2772,6 +2807,7 @@ broken installation.
 | hook entries | `SessionStart` or `SessionEnd` has no entry in the settings file that is exactly what install writes, or wrote before, for `<dataDir>/skydeck-hook`. Run `skydeck install`. An entry of the older form (the `SessionStart` command ending in `>/dev/null 2>&1 \|\| true`) is no problem, but one `info` line says so: `info     the SessionStart hook entry in <file> is of an older form: a session in a window terminal is not told about skydeck doctor; run skydeck install to replace it` (it shows whatever `window.sessionHint` says; see "What a session in the window is told"). |
 | the hook link | `<dataDir>/skydeck-hook` does not resolve to a file. Run `bin/skydeck install` from the checkout. |
 | Node.js | The Node.js that runs `doctor` is older than 24.12. |
+| Apple's developer tools (a Mac only) | They are not installed, so skydeck starts neither `git` nor `python3`. Run `xcode-select --install`. There is no line while they are there. |
 | database | The database does not exist (run `skydeck install`), cannot be opened, or is not writable. |
 | spool, last event | `info`: how many hook events wait to be read, and how long ago the last one came. A problem only above 1000 waiting files. `no events yet` is normal until the first session starts after the install. |
 | `spool/bad` | Hook files that could not be read are kept there for seven days, then removed. The line gives their count and age. |
@@ -3389,5 +3425,5 @@ file.
 | The window says `this window's key is not valid; run skydeck window again` | Its key was replaced (`--new-secret`), or a launch address was used too late. Close it and run `skydeck window`. |
 | The window says `something answers on port <n> that is not skydeck's server; nothing was sent to it` | Another program holds the port (see "Known limits"). Find and stop it; if a window was opened while it held the port, close every window, delete the window's profile folder and run `skydeck window --new-secret`. |
 | The window says `WSL has restarted since <time>: the sessions that were running have ended.` | WSL stopped (all its processes ended) and a new server answered. Resume the sessions in the window, or run `skydeck restore` in a terminal. Then see "Keeping WSL running". |
-| A resume card says `python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)` | Install python3 (`sudo apt install python3`); the next terminal opens with it. |
+| A resume card says `python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)` | Install python3 (`sudo apt install python3`; on a Mac the card names `xcode-select --install`); the next terminal opens with it. |
 | A hotkey of another program (a dictation tool, say) that works everywhere else does nothing while the window has the focus | The window's Edge runs elevated (as administrator), and a program that listens for keys system-wide without being elevated itself does not hear them while an elevated window has the focus. Task Manager's "Elevated" column says `Yes` for the window's Edge and `No` for the program. Open the page in an ordinary browser instead (`skydeck window --print-url`, the address pasted into a browser on this PC: that tab is not elevated, so the hotkey should work there; not tried here), or run the program elevated too (it then listens to every key with administrator rights). Where the program offers a hotkey registered with the system, that may reach the window (not tried here); Windows still does not let the program paste into it. |

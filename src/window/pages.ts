@@ -661,6 +661,7 @@ export function createPages(deps: PagesDeps): Pages {
       keepAlive: fields.keepAlive,
       ...(fields.shortcut === undefined ? {} : { shortcut: fields.shortcut }),
       nowNs: fields.nowNs,
+      ...(fields.system === undefined ? {} : { system: fields.system }),
     };
     conn.phase = 'start';
     send(conn, message);

@@ -44,7 +44,7 @@ window in Chrome, then restore after a restart. On Linux and WSL nothing changes
   and the macOS job you add at the end of M1.
 
 Read first, in this order: `AGENTS.md` part 2 (the rules of the code; neither of its other parts
-applies to this work: part 1, with its "Darwin: STOP", is about installing skydeck, and part 3 tells
+applies to this work: part 1 is about installing skydeck, and part 3 tells
 an agent to run `skydeck doctor` for a user, which part 3 of this plan forbids you outside a test);
 `docs/design.md` sections 2 (principles), 5 (recording: the hook, the spool file, ingest, reconcile,
 the liveness rule) and 14 (Claude Code behaviour); the sections of `docs/design-step-2.md` each
@@ -507,18 +507,36 @@ and whether a hook's `PATH` holds `/usr/sbin` (where `sysctl` is) and `/bin`.
 
 ### Facts found on a Mac
 
-(Empty until the first pull request. Write here in plain words, as forms and yes/no only, and put
-nothing between backticks: the plan's own test, `test/mac-port-plan.test.ts`, holds what the rest of
-this file puts between backticks against the repository, and leaves this one section alone. What
-belongs here: macOS and program versions; the probe's answers for `date`, `kern.bootsessionuuid`,
-`ps lstart`, the python3 facts, `vm_stat`, the `ps` costs, `/usr/bin/env -0`, the account's login
-shell, the terminal's variables that are set, and the uptime lines; what M1 task 1 found about the
-linked `python3` and `git` and about `~/Library`; the field names and forms of the live-session file
-and the `procStart equals ps lstart` answers (all three), and the form taken (`'utc'`, `'local'`, or
-`'utc'`, UNSETTLED); from the fact run, whether `CLAUDE_PID`, `CLAUDE_CODE_SESSION_ID`, and
-`CLAUDE_CODE_ENTRYPOINT` are set (not the whole list of names, which can tell about your human's
-setup), the input's field names and the yes/no answers, and what the run left. Nothing personal: no
-path, no name, no value.)
+Found on 2026-12-24, in Claude Code started from iTerm2. (Written in plain words, as forms and
+yes/no only, with nothing between backticks: the plan's own test leaves this one section alone.)
+
+- Versions: macOS 26.7.1 on Apple silicon, Darwin 25.6.0, Claude Code 2.1.358, node 26.3.0, python3
+  3.15.1 from Homebrew first on PATH and 3.9.6 from the developer tools, git 2.50.1, perl 5.34.1.
+- date with +%s%N prints nanoseconds, digits only (EXPECTED was: it does not). An older macOS may
+  not, so the hook keeps the perl fallback.
+- kern.bootsessionuuid: a UUID in upper case.
+- ps lstart: the expected form, padded with spaces at the end, the same in two calls. For a pid
+  above 99999 ps prints an error (process id too large) and exits 1: such a number is no process.
+- ps costs about 50 ms a call and 81 ms for a snapshot of 662 processes on this Mac.
+- python3: SO_PEERCRED no, LOCAL_PEERCRED yes, getpeereid yes, prctl no, sysctlbyname yes,
+  RLIMIT_CORE yes.
+- vm_stat: a first line with the page size, then one line per kind of page.
+- /usr/bin/env -0: yes. The account's login shell, as node reads it: zsh.
+- The terminal's variables that are set: TERM_SESSION_ID, ITERM_PROFILE, LC_TERMINAL,
+  LC_TERMINAL_VERSION, COLORFGBG, __CFBundleIdentifier. Not set: LaunchInstanceID.
+- Uptime: perl's CLOCK_MONOTONIC and node's os.uptime agree; node's process.hrtime does not.
+- Apple's python3 and git work through a link in a sandbox: yes.
+- The live-session file has the fields asksForConvertedSkills, cwd, entrypoint, kind,
+  messagingSocketPath, name, nameSince, nameSource, peerFeatures, peerProtocol, pid, pidDomain,
+  procStart, promptedAt, sessionId, startedAt, status, statusUpdatedAt, updatedAt, version. Its
+  procStart is the text of ps lstart: in English and UTC YES, in local time NO, in the Mac's own
+  language and zone NO. The form taken is 'utc', settled.
+- The fact run ended with 0 and both hooks fired. In each, CLAUDE_PID is a number and the claude
+  process, CLAUDE_CODE_SESSION_ID equals the input's session id, CLAUDE_CODE_ENTRYPOINT is sdk-cli,
+  and PATH holds /usr/sbin and /bin. The hook's parent is no shell of the list (EXPECTED was: a
+  shell); nothing reads it. Input fields: cwd, hook_event_name, session_id, source, transcript_path
+  at the start; cwd, hook_event_name, prompt_id, reason, session_id, transcript_path at the end. It
+  left no transcript and no live-session file.
 
 ## 5. The stages
 

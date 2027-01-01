@@ -12,7 +12,7 @@ import {
   isSessionId,
   storableArgv,
 } from './launch.ts';
-import { argvFromCmdline, procStartFromStat } from './procstat.ts';
+import { argvFromCmdline, procStartFromLstart, procStartFromStat } from './procstat.ts';
 
 export interface SpoolEvent {
   spoolName: string;
@@ -179,7 +179,7 @@ export function parseSpoolFile(
   if (time === undefined || !DIGITS.test(time)) throw new SpoolParseError('time_ns is not digits');
   const timeNs: Ns = BigInt(time);
   if (timeNs > INT64_MAX) throw new SpoolParseError('time_ns is too large');
-  const bootId = keys.get('boot_id');
+  const bootId = keys.get('boot_id')?.toLowerCase(); // a Mac's is upper case
   if (bootId === undefined || bootId === '') throw new SpoolParseError('boot_id is empty');
   const pidText = keys.get('claude_pid') ?? '';
   if (pidText !== '' && !DIGITS.test(pidText))
@@ -210,6 +210,11 @@ export function parseSpoolFile(
     (rawDetail !== null && Object.hasOwn(table, rawDetail) ? table[rawDetail] : undefined) ??
     (isStart ? 'unknown' : 'other');
 
+  // On a Mac the hook has no stat line and writes the text of `ps -o lstart=`.
+  const stat = keys.get('stat') ?? '';
+  const procStart =
+    stat === '' ? procStartFromLstart(keys.get('lstart') ?? '', 'utc') : procStartFromStat(stat);
+
   const cwd = nonEmpty(input['cwd']) ?? nonEmpty(keys.get('pwd'));
   const entrypointEnv = nonEmpty(keys.get('entrypoint_env'));
   const encoded = isStart ? (keys.get('argv_b64') ?? '') : '';
@@ -226,7 +231,7 @@ export function parseSpoolFile(
     sessionId,
     bootId,
     pid,
-    procStart: pid === 0 ? null : procStartFromStat(keys.get('stat') ?? ''),
+    procStart: pid === 0 ? null : procStart,
     cwd,
     argv: recorded === null ? null : storableArgv(absolutizePathFlags(recorded, cwd, exists)),
     name: isStart ? nonEmpty(input['session_title']) : null,

@@ -15,12 +15,13 @@ The work is split. YOU check, clone, preview and explain. THE HUMAN answers inst
 of them agrees to hooks in Claude Code's own settings) and opens the window, in a terminal of their
 own. Never do the human's steps. When in doubt, stop and ask the human.
 
-**1. Where it works.** Linux, or Windows with WSL2 with Claude Code running INSIDE WSL; the window
-also needs Microsoft Edge on the Windows side. Run `uname -sr`:
+**1. Where it works.** Linux, a Mac, or Windows with WSL2 with Claude Code running INSIDE WSL; there
+the window also needs Microsoft Edge on the Windows side. Run `uname -sr`:
 
-- `Linux` with `WSL2` in the release: go on. `Linux` with no `microsoft` (upper or lower case):
-  plain Linux; go on, and tell the human that the commands work there, the window does not.
-- Any other `Linux` (WSL1): STOP, skydeck needs WSL2. `Darwin`: STOP, macOS is not supported yet.
+- `Linux` with `WSL2` in the release: go on. `Linux` with no `microsoft` (any case): plain Linux; go
+  on, and tell the human: the commands work there, the window does not. Other `Linux` (WSL1): STOP.
+- `Darwin`: a Mac; if `xcode-select -p` fails, STOP: `xcode-select --install` first. Go on, and tell
+  the human: the window opens in Chrome, at the address their `skydeck window --print-url` prints.
 - Anything else, or no `uname` (PowerShell, Git Bash): you run on the Windows side, where skydeck
   would record nothing. STOP: both must run inside WSL; `skydeck install` refuses by itself there.
 

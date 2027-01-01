@@ -42,6 +42,7 @@ import {
 } from '../../../src/window/env.ts';
 import { reportLines } from '../../helpers/doctor.ts';
 import { claudeFolders, run, withStore } from '../../helpers/install.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { BOOT_A, fakeRunner, runResult, testPlatform } from '../../helpers/platform.ts';
 import { loginShellStandin, shellStandin } from '../../helpers/shell-standin.ts';
 import type { LoginShellStandin } from '../../helpers/shell-standin.ts';
@@ -356,42 +357,46 @@ describe('doctor: the server', () => {
 // The port (A30)
 
 describe('doctor: the port', () => {
-  test('a foreign listener on window.port, seen in /proc/net/tcp: a problem; doctor binds nothing', async (t) => {
-    const listener = createServer();
-    listener.listen(0, '127.0.0.1');
-    await once(listener, 'listening');
-    t.after(() => listener.close());
-    const address = listener.address();
-    assert.ok(typeof address === 'object' && address !== null);
-    const m = machine(t, { window: { port: address.port } });
-    let connections = 0;
-    listener.on('connection', (socket) => {
-      connections++;
-      socket.destroy();
-    });
+  test(
+    'a foreign listener on window.port, seen in /proc/net/tcp: a problem; doctor binds nothing',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      const listener = createServer();
+      listener.listen(0, '127.0.0.1');
+      await once(listener, 'listening');
+      t.after(() => listener.close());
+      const address = listener.address();
+      assert.ok(typeof address === 'object' && address !== null);
+      const m = machine(t, { window: { port: address.port } });
+      let connections = 0;
+      listener.on('connection', (socket) => {
+        connections++;
+        socket.destroy();
+      });
 
-    // Every listen doctor would make goes through the platform's net: record them all.
-    const listens: unknown[] = [];
-    const net = {
-      ...m.platform.net,
-      listenHttp: (...args: Parameters<Platform['net']['listenHttp']>) => {
-        listens.push(args[0]);
-        return m.platform.net.listenHttp(...args);
-      },
-    };
+      // Every listen doctor would make goes through the platform's net: record them all.
+      const listens: unknown[] = [];
+      const net = {
+        ...m.platform.net,
+        listenHttp: (...args: Parameters<Platform['net']['listenHttp']>) => {
+          listens.push(args[0]);
+          return m.platform.net.listenHttp(...args);
+        },
+      };
 
-    const r = await doctor(m, { net });
+      const r = await doctor(m, { net });
 
-    lineOf(
-      r,
-      'problem',
-      new RegExp(
-        `something that is not this installation's window server listens on 127\\.0\\.0\\.1:${address.port}`,
-      ),
-    );
-    assert.deepEqual(listens, [], 'doctor binds nothing, not even for an instant (A30)');
-    assert.equal(connections, 0, 'no request is sent to a foreign program');
-  });
+      lineOf(
+        r,
+        'problem',
+        new RegExp(
+          `something that is not this installation's window server listens on 127\\.0\\.0\\.1:${address.port}`,
+        ),
+      );
+      assert.deepEqual(listens, [], 'doctor binds nothing, not even for an instant (A30)');
+      assert.equal(connections, 0, 'no request is sent to a foreign program');
+    },
+  );
 
   test('nothing listens: ok', async (t) => {
     const m = machine(t);
@@ -1276,6 +1281,22 @@ describe('doctor: the runtime directory', () => {
     lineOf(await doctor(m), 'problem', /cannot be used: a socket path in it would be \d+ bytes/);
   });
 
+  test('on a Mac the limit is 104 bytes', async (t) => {
+    const lengthOf = (m: WindowMachine): number =>
+      Buffer.byteLength(m.runtime().termSock('0'.repeat(12)));
+    const short = lengthOf(machine(t, { env: (s) => ({ SKYDECK_HOME: join(s.root, 'h') }) }));
+    for (const [bytes, kind] of [
+      [104, 'problem'],
+      [103, 'ok'],
+    ] as const) {
+      const m = machine(t, {
+        env: (s) => ({ SKYDECK_HOME: join(s.root, 'h'.repeat(1 + bytes - short)) }),
+      });
+      assert.equal(lengthOf(m), bytes);
+      lineOf(await doctor(m, { system: 'mac' }), kind, /^\w+ +runtime directory /);
+    }
+  });
+
   test('XDG_RUNTIME_DIR passed over because the user does not linger: info', async (t) => {
     const m = machine(t, {
       env: (s) => ({ SKYDECK_HOME: undefined, XDG_RUNTIME_DIR: join(s.root, 'xdg') }),
@@ -1695,27 +1716,31 @@ describe('doctor: from review 2', () => {
     noLine(r, /keep-alive wsl\.exe running/);
   });
 
-  test('a keep-alive whose keepalive.interop names a path that is there and refuses: not running', async (t) => {
-    const m = machine(t);
-    const files = m.makeRuntime();
-    writeKeeperLine(files, ID_A, (await liveProcess(t, m)).line);
-    writeFileSync(files.keepalivePid, formatPidLine((await liveProcess(t, m)).line));
-    const stale = join(m.s.root, 'stale.sock'); // there, but nothing listens: a refusal
-    writeFileSync(stale, '');
-    writeFileSync(files.keepaliveInterop, stale);
+  test(
+    'a keep-alive whose keepalive.interop names a path that is there and refuses: not running',
+    { skip: onMac("the keep-alive is WSL's: a Mac runs none") },
+    async (t) => {
+      const m = machine(t);
+      const files = m.makeRuntime();
+      writeKeeperLine(files, ID_A, (await liveProcess(t, m)).line);
+      writeFileSync(files.keepalivePid, formatPidLine((await liveProcess(t, m)).line));
+      const stale = join(m.s.root, 'stale.sock'); // there, but nothing listens: a refusal
+      writeFileSync(stale, '');
+      writeFileSync(files.keepaliveInterop, stale);
 
-    const r = await doctor(m);
+      const r = await doctor(m);
 
-    const line = lineOf(
-      r,
-      'problem',
-      /^problem {2}WSL is not kept running while the window has terminals/,
-    );
-    assert.match(
-      line,
-      /the keep-alive's wsl\.exe is gone \(its keepalive\.interop socket refuses\)/,
-    );
-  });
+      const line = lineOf(
+        r,
+        'problem',
+        /^problem {2}WSL is not kept running while the window has terminals/,
+      );
+      assert.match(
+        line,
+        /the keep-alive's wsl\.exe is gone \(its keepalive\.interop socket refuses\)/,
+      );
+    },
+  );
 
   test('a keep-alive whose keepalive.interop socket accepts, or gives no judgement, is running', async (t) => {
     const m = machine(t);
@@ -1758,26 +1783,30 @@ describe('doctor: from review 2', () => {
     );
   });
 
-  test('a server that answers on another port than window.port, which a foreign listener holds: a problem', async (t) => {
-    const listener = createServer();
-    listener.listen(0, '127.0.0.1');
-    await once(listener, 'listening');
-    t.after(() => listener.close());
-    const address = listener.address();
-    assert.ok(typeof address === 'object' && address !== null);
-    const m = machine(t, { window: { port: address.port } });
-    await startFakeServe(t, m); // its ping says port 47613
+  test(
+    'a server that answers on another port than window.port, which a foreign listener holds: a problem',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      const listener = createServer();
+      listener.listen(0, '127.0.0.1');
+      await once(listener, 'listening');
+      t.after(() => listener.close());
+      const address = listener.address();
+      assert.ok(typeof address === 'object' && address !== null);
+      const m = machine(t, { window: { port: address.port } });
+      await startFakeServe(t, m); // its ping says port 47613
 
-    const r = await doctor(m);
+      const r = await doctor(m);
 
-    lineOf(
-      r,
-      'problem',
-      new RegExp(
-        `something that is not this installation's window server listens on 127\\.0\\.0\\.1:${address.port}`,
-      ),
-    );
-  });
+      lineOf(
+        r,
+        'problem',
+        new RegExp(
+          `something that is not this installation's window server listens on 127\\.0\\.0\\.1:${address.port}`,
+        ),
+      );
+    },
+  );
 
   test('text from the server is shown sanitised: no escape, no bidi control, no forged line', async (t) => {
     const m = machine(t);
@@ -2174,28 +2203,35 @@ function insideWindow(
 }
 
 describe('doctor inside the window: a fresh shell (#235)', () => {
-  test('a startup that exports what the copy lacks: "a fresh shell has 1 variable", named, the shell started once with its argv and the base environment', async (t) => {
-    for (const marker of [WINDOW_MARKER_SPEAKING, WINDOW_MARKER_QUIET]) {
-      const { m, shell } = insideWindow(t, { before: 'export FROM_STARTUP=1' }, { marker });
-      await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m) });
+  test(
+    'a startup that exports what the copy lacks: "a fresh shell has 1 variable", named, the shell started once with its argv and the base environment',
+    { skip: onMac('a Mac cannot tell the stand-in what its input is') },
+    async (t) => {
+      for (const marker of [WINDOW_MARKER_SPEAKING, WINDOW_MARKER_QUIET]) {
+        const { m, shell } = insideWindow(t, { before: 'export FROM_STARTUP=1' }, { marker });
+        await startFakeServe(t, m, { FAKE_SERVE_ENV_DIGEST: copyOf(m) });
 
-      const r = await doctor(m, { loginShell: shell.path });
+        const r = await doctor(m, { loginShell: shell.path });
 
-      assert.equal(
-        afterServer(r),
-        `info     a fresh shell has 1 variable the window's server lacks or has with another value: FROM_STARTUP; ${SHELL_TAIL}`,
-        r.stdout,
-      );
-      const starts = shell.starts();
-      assert.equal(starts.length, 1, 'started exactly once');
-      assert.deepEqual(starts[0]?.args.slice(0, 3), ['-i', '-l', '-c']);
-      assert.equal(starts[0]?.args.length, 4);
-      assert.equal(starts[0]?.stdin, '/dev/null');
-      assert.equal(starts[0]?.stderr, '/dev/null');
-      assert.equal(starts[0]?.sessionLeader, true);
-      assert.deepEqual(starts[0]?.env, baseEnvironment({ ...m.platform, loginShell: shell.path }));
-    }
-  });
+        assert.equal(
+          afterServer(r),
+          `info     a fresh shell has 1 variable the window's server lacks or has with another value: FROM_STARTUP; ${SHELL_TAIL}`,
+          r.stdout,
+        );
+        const starts = shell.starts();
+        assert.equal(starts.length, 1, 'started exactly once');
+        assert.deepEqual(starts[0]?.args.slice(0, 3), ['-i', '-l', '-c']);
+        assert.equal(starts[0]?.args.length, 4);
+        assert.equal(starts[0]?.stdin, '/dev/null');
+        assert.equal(starts[0]?.stderr, '/dev/null');
+        assert.equal(starts[0]?.sessionLeader, true);
+        assert.deepEqual(
+          starts[0]?.env,
+          baseEnvironment({ ...m.platform, loginShell: shell.path }),
+        );
+      }
+    },
+  );
 
   test('lines before and after the markers change nothing; a value with a line break is compared whole', async (t) => {
     const noisy = insideWindow(t, {
@@ -2442,3 +2478,27 @@ async function untilGone(pid: number, start: number | null): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
+
+describe('doctor: the window on a Mac', () => {
+  test('no line about WSL or Windows, and none counted; no python3 is needed for a core limit', async (t) => {
+    const m = machine(t, {
+      drive: false,
+      window: { keepAlive: 'wsl' },
+      env: (s) => ({
+        WSL_INTEROP: undefined,
+        WSL_DISTRO_NAME: undefined,
+        SKYDECK_TEST_PYTHON3: join(s.root, 'no-python3'),
+      }),
+    });
+    await startFakeServe(t, m, {});
+
+    const r = await doctor(m, { system: 'mac' });
+
+    noLine(r, /C: drive|Edge|WSL|wsl|keep-alive|interop/);
+    lineOf(
+      r,
+      'ok',
+      /^ok {7}core dumps: a Mac writes none by default; the window's server needs no limit$/,
+    );
+  });
+});

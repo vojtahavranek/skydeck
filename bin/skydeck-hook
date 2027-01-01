@@ -4,7 +4,8 @@
 # Claude Code runs this for the two hooked events. It writes one spool file and, at the start of a
 # session in a skydeck window terminal, prints one constant line of context; it prints nothing
 # else, ever. Rules (design principle 3, 5.1): it always exits 0, it uses only sh builtins plus
-# date, cat, base64, mkdir and mv, and it interprets nothing: reading the file is ingest's job.
+# date, cat, base64, mkdir and mv (on a Mac, which has no /proc, also ps, sysctl and, where date
+# prints no nanoseconds, perl), and it interprets nothing: reading the file is ingest's job.
 # Its own errors are appended to hook.log in the state directory; when even that fails they are
 # dropped.
 
@@ -66,6 +67,22 @@ main() {
   uptime=
   read -r uptime _ </proc/uptime || uptime=
 
+  # A Mac is told by what is missing. SKYDECK_TEST_PROC, an absolute path, is the tests' /proc.
+  proc=/proc
+  case ${SKYDECK_TEST_PROC-} in /*) proc=$SKYDECK_TEST_PROC ;; esac
+  mac=
+  [ -r "$proc/self/stat" ] || mac=1
+  if [ -n "$mac" ]; then
+    case $time_ns in
+      '' | *[!0-9]*)
+        # An older macOS's date knows no %N.
+        # shellcheck disable=SC2016
+        now=$(perl -MTime::HiRes=gettimeofday \
+          -e '($s, $u) = gettimeofday; printf "%d%06d000", $s, $u') && time_ns=$now
+        ;;
+    esac
+  fi
+
   cr=$(printf '\r') # $(...) strips only trailing newlines
   event=${1-}
   session_env=${CLAUDE_CODE_SESSION_ID-}
@@ -97,13 +114,24 @@ main() {
   stat=
   argv=
   boot_id=
-  if [ -n "$pid" ]; then
-    read -r stat <"/proc/$pid/stat" || stat=
-    if [ "$event" = SessionStart ]; then
-      argv=$(base64 -w 0 <"/proc/$pid/cmdline") || argv=
+  lstart=
+  if [ -n "$mac" ]; then
+    PATH=$PATH:/bin:/usr/sbin # a PATH the user set may lack sysctl's folder
+    if [ -n "$pid" ]; then
+      lstart=$(LC_ALL=C TZ=UTC ps -o lstart= -p "$pid") || lstart=
     fi
+    boot_id=$(sysctl -n kern.bootsessionuuid) || boot_id=
+    case $lstart in *"$nl"* | *"$cr"*) lstart= ;; esac
+    case $boot_id in *"$nl"* | *"$cr"*) boot_id= ;; esac
+  else
+    if [ -n "$pid" ]; then
+      read -r stat <"$proc/$pid/stat" || stat=
+      if [ "$event" = SessionStart ]; then
+        argv=$(base64 -w 0 <"$proc/$pid/cmdline") || argv=
+      fi
+    fi
+    read -r boot_id <"$proc/sys/kernel/random/boot_id" || boot_id=
   fi
-  read -r boot_id </proc/sys/kernel/random/boot_id || boot_id=
 
   spool=$state/spool
   name=$time_ns-${pid:-0}-$$.ev
@@ -125,6 +153,7 @@ main() {
       printf 'v=1\nevent=%s\ntime_ns=%s\nuptime=%s\nclaude_pid=%s\nsession_env=%s\nentrypoint_env=%s\nboot_id=%s\nstat=%s\npwd=%s\n' \
         "$event" "$time_ns" "$uptime" "$pid" "$session_env" "$entrypoint_env" \
         "$boot_id" "$stat" "$cwd" &&
+        if [ -n "$lstart" ]; then printf 'lstart=%s\n' "$lstart"; fi &&
         if [ "$event" = SessionStart ]; then printf 'argv_b64=%s\n' "$argv"; fi &&
         printf -- '--\n' &&
         cat

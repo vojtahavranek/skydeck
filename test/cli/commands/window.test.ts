@@ -56,9 +56,12 @@ import type { Presented } from '../../fixtures/fake-edge/page.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
 import { procStartOf, sleep, stillRuns, until } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { readRecords } from '../../helpers/standin.ts';
 import { connectTestPage, serverSandbox, untilStartDone, WAIT_MS } from '../../helpers/window.ts';
 import type { ServerSandbox } from '../../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const FAKE_EDGE = fileURLToPath(new URL('../../fixtures/fake-edge/msedge', import.meta.url));
 const FAKE_SERVE = fileURLToPath(new URL('../../fixtures/fake-serve/bin/skydeck', import.meta.url));
@@ -2365,25 +2368,33 @@ describe('a server that is starting is found by every command (ruled, server-fin
     assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
   });
 
-  test('--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done', async (t) => {
-    const h = windowHarness(t);
-    const first = await startingServer(h, 5000);
+  test(
+    '--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done',
+    { skip: READS_PROC },
+    async (t) => {
+      const h = windowHarness(t);
+      const first = await startingServer(h, 5000);
 
-    const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
-    assertTruthfulStarter(h, await first.done);
+      const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
+      assertTruthfulStarter(h, await first.done);
 
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(
-      r.stdout,
-      "stopped skydeck's window server; 0 terminals in the window keep running\n",
-    );
-    assert.deepEqual(
-      h.signals.map(({ pid, signal }) => ({ pid, signal })),
-      [{ pid: first.pid, signal: 'SIGTERM' }],
-    );
-    assert.ok(ended(first));
-    assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
-  });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(
+        r.stdout,
+        "stopped skydeck's window server; 0 terminals in the window keep running\n",
+      );
+      assert.deepEqual(
+        h.signals.map(({ pid, signal }) => ({ pid, signal })),
+        [{ pid: first.pid, signal: 'SIGTERM' }],
+      );
+      assert.ok(ended(first));
+      assert.equal(
+        h.d.deck.store.getKv('window_server'),
+        null,
+        'its lock released: an orderly stop',
+      );
+    },
+  );
 
   test('--restart while a server starts: that server is stopped and a new one started, with the restart line', async (t) => {
     const h = windowHarness(t);
@@ -2825,31 +2836,35 @@ describe('a server that answers but has not finished its start (ruled, server-fi
   });
 
   for (const distro of [true, false]) {
-    test(`doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`, async (t) => {
-      const h = windowHarness(t, { keepAlive: 'wsl' });
-      slowServerStart(h, 8);
-      const url = await h.run(['--print-url'], {
-        env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
-      }); // done once the server answers; its start goes on
-      assert.equal(url.code, 0, url.stderr);
-      const state = (await h.client().status()).keepAlive.state;
-      assert.equal(state, distro ? 'starting' : 'failed');
+    test(
+      `doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`,
+      { skip: onMac('a server on a Mac runs no keep-alive') },
+      async (t) => {
+        const h = windowHarness(t, { keepAlive: 'wsl' });
+        slowServerStart(h, 8);
+        const url = await h.run(['--print-url'], {
+          env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
+        }); // done once the server answers; its start goes on
+        assert.equal(url.code, 0, url.stderr);
+        const state = (await h.client().status()).keepAlive.state;
+        assert.equal(state, distro ? 'starting' : 'failed');
 
-      const r = await h.exec(['doctor']);
+        const r = await h.exec(['doctor']);
 
-      const info =
-        /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
-      if (distro) {
-        assert.match(r.stdout, info);
-        assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
-      } else {
-        assert.doesNotMatch(r.stdout, info);
-        assert.match(
-          r.stdout,
-          /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
-        );
-      }
-    });
+        const info =
+          /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
+        if (distro) {
+          assert.match(r.stdout, info);
+          assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
+        } else {
+          assert.doesNotMatch(r.stdout, info);
+          assert.match(
+            r.stdout,
+            /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
+          );
+        }
+      },
+    );
   }
 });
 
