@@ -35,6 +35,7 @@ import { driveC, readableWindowsPath } from '../../window/drive.ts';
 import { appPayload } from '../../window/edge-app.ts';
 import { stopServer } from '../../window/lifecycle.ts';
 import { listKeeperLines, runtimeFiles } from '../../window/runtime.ts';
+import { macProfileDir } from '../../window/edge.ts';
 import { deriveProfileDirUnder } from '../../window/windows.ts';
 import { parseCommandArgs } from '../args.ts';
 import { CONFIG_DIR, DATA_DIR, RUNTIME_DIR, purgeDir, stateDirSpec } from '../purge.ts';
@@ -94,7 +95,7 @@ export const command: Command = {
       runtimeDirs = runtimeDirsOf(platform, places, null);
       if (purge) refuseWhileKeepersMayLive(platform, runtimeDirs, BEFORE);
       uninstallShortcut(ctx, config.window);
-      showProfileFolder(ctx, config);
+      showProfileFolder(ctx, places, config);
       undo(ctx, places, { hash: null, backup: null });
     } else {
       runtimeDirs = await withStoreAt(ctx, places.dbPath, async (store) => {
@@ -102,7 +103,7 @@ export const command: Command = {
         if (purge) refuseWhileKeepersMayLive(platform, dirs, BEFORE);
         await stopTheServer(ctx, { platform, places, config, store });
         uninstallShortcut(ctx, config.window);
-        showProfileFolder(ctx, config);
+        showProfileFolder(ctx, places, config);
         undo(ctx, places, {
           hash: store.getKv('settings_hash'),
           backup: store.getKv('settings_backup'),
@@ -137,7 +138,7 @@ export const command: Command = {
       const specs = new Map<string, Spec>();
       for (const [dir, spec] of [
         [places.dataDir, DATA_DIR],
-        [places.stateDir, stateDirSpec(storeId(places.dbPath))],
+        [places.stateDir, stateDirSpec(storeId(places.dbPath), platform.system)],
         [places.configDir, CONFIG_DIR],
       ] as const) {
         specs.set(dir, [...(specs.get(dir) ?? []), ...spec]);
@@ -218,8 +219,20 @@ async function stopTheServer(ctx: Context, deck: Deck): Promise<void> {
  * removes it. While skydeck is installed there as an app, the line says to remove that first:
  * Windows would keep its entry. Nothing is said when it cannot be found or looked at.
  */
-function showProfileFolder(ctx: Context, config: Config): void {
+function showProfileFolder(ctx: Context, places: Places, config: Config): void {
   const { env, files } = ctx.platform;
+  if (ctx.platform.system === 'mac') {
+    const own = macProfileDir(config.window, places);
+    try {
+      if (files.stat(own)?.kind !== 'dir') return;
+    } catch {
+      return;
+    }
+    ctx.io.stdout(
+      `the window's browser profile is in ${sanitize(own)}; the browser wrote it and skydeck leaves it (delete it yourself)\n`,
+    );
+    return;
+  }
   let folder = config.window.profileDir;
   if (folder === null) {
     const drive = driveC(env);

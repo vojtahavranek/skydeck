@@ -593,6 +593,19 @@ describe('doctor: arguments', () => {
     assert.match(r.stdout, /^skydeck doctor\n/);
   });
 
+  test('--help and a usage error on a Mac name the browser, not Edge or the keep-alive', async (t) => {
+    const d = testPlatform(t);
+    for (const [args, code] of [
+      [['--help'], 0],
+      [['all'], 2],
+    ] as const) {
+      const r = await run({ ...d.platform, system: 'mac' }, ['doctor', ...args]);
+      assert.equal(r.code, code);
+      assert.match(r.stdout + r.stderr, /the browser,/);
+      assert.doesNotMatch(r.stdout + r.stderr, /Edge|keep-alive|WSL/);
+    }
+  });
+
   test('an argument is a usage error: exit 2', async (t) => {
     const d = testPlatform(t);
     const r = await run(d.platform, ['doctor', 'all']);
@@ -803,6 +816,24 @@ describe('doctor: groups and a verdict', () => {
     assert.ok(r.stdout.endsWith('\n\nno problems\n'), r.stdout);
     assert.deepEqual(report.repeated, []);
     assert.doesNotMatch(r.stdout, /\x1b/);
+  });
+
+  test('on a Mac whose window was used, with everything in order: no problems, exit 0', async (t) => {
+    const d = await installedMachine(t);
+    const browser = join(d.sandbox.root, 'Google Chrome');
+    writeFileSync(browser, '');
+    writeFileSync(d.places.configPath, JSON.stringify({ window: { browser } }));
+    withStore(d.places, (store) => store.setKv('window_secret', 'A'.repeat(43)));
+
+    const env = { ...d.platform.env, SKYDECK_TEST_CONFIG_SYSTEM: undefined };
+    const runner = fakeRunner((call) =>
+      runResult(call.command === 'python3' ? { stdout: 'Python 3.9.6\n' } : {}),
+    );
+    const r = await run({ ...d.platform, env, system: 'mac', runner }, ['doctor']);
+
+    assert.ok(r.stdout.endsWith('\n\nno problems\n'), r.stdout);
+    assert.equal(r.code, 0);
+    assert.doesNotMatch(r.stdout, /C: drive|Edge|WSL|interop/);
   });
 
   test('one problem: "1 problem" and its line again under it, as it stands in its group; exit 1', async (t) => {

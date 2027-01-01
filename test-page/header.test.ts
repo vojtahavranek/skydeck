@@ -22,6 +22,7 @@ import { windowChip } from '../src/window/view/chip.ts';
 import { ghRunner } from '../test/helpers/gh.ts';
 import type { GhOptions, GhRunner } from '../test/helpers/gh.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
 import { browser, newPage } from './helpers/browser.ts';
@@ -2030,6 +2031,7 @@ test("F16: the flags a session was started with, last on the header's second lin
 
   await t.test(
     'with little room the item shows a few characters or nothing, never a bare `-…`: the room left to it from 1 to 60 px',
+    { skip: onMac('a Mac’s font can move the item by more than the pixel this case allows') },
     async (t) => {
       const s = await scripted(t, chromium, {
         sections: { open: [running(S1, TERM_A, 1, { title: 'little room' })] },

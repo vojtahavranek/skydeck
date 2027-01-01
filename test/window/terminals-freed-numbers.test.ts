@@ -18,8 +18,11 @@ import { createFill, HELD_LINE } from '../../src/window/freed-numbers.ts';
 import { encodeFrame, frameReader } from '../../src/window/frames.ts';
 import type { KeeperSpec } from '../../src/window/frames.ts';
 import { SESSION, sleep, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { info, registrySandbox } from '../helpers/registry.ts';
 import type { RegistryBox, TestRegistry } from '../helpers/registry.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 
@@ -511,49 +514,53 @@ async function lostOne(
   return waits;
 }
 
-describe('registry: a lost terminal and Close, with the fill wired (#189)', () => {
-  test('a lost terminal whose program is gone: its number goes to the waiting terminal at the loss', async (t) => {
-    const box = await registrySandbox(t);
-    const kept = store();
-    const r = box.registry({ persistSlots: kept.persist });
-    wire(box, r, kept);
-    // The hello's process start (1) is not this process's (design 5.5: another process).
-    const waits = await lostOne(t, box, r, 'a1a1a1a1a1a1', 1);
-    await until(() => slotOf(r, waits[0] ?? '') === 1, 'the waiting terminal took 1', 5000);
-    assert.equal(slotOf(r, 'a1a1a1a1a1a1'), null, 'never to the lost terminal');
-  });
+describe(
+  'registry: a lost terminal and Close, with the fill wired (#189)',
+  { skip: READS_PROC },
+  () => {
+    test('a lost terminal whose program is gone: its number goes to the waiting terminal at the loss', async (t) => {
+      const box = await registrySandbox(t);
+      const kept = store();
+      const r = box.registry({ persistSlots: kept.persist });
+      wire(box, r, kept);
+      // The hello's process start (1) is not this process's (design 5.5: another process).
+      const waits = await lostOne(t, box, r, 'a1a1a1a1a1a1', 1);
+      await until(() => slotOf(r, waits[0] ?? '') === 1, 'the waiting terminal took 1', 5000);
+      assert.equal(slotOf(r, 'a1a1a1a1a1a1'), null, 'never to the lost terminal');
+    });
 
-  test('a lost terminal whose program may still run keeps its number for the 60 s; then the first waiting terminal takes it', async (t) => {
-    const box = await registrySandbox(t);
-    const kept = store();
-    const clock = shifted(box);
-    const r = box.registry({ platform: clock.platform, persistSlots: kept.persist });
-    wire(box, r, kept);
-    const id = 'b2b2b2b2b2b2';
-    const waits = await lostOne(t, box, r, id, 3);
-    await sleep(1500);
-    assert.deepEqual(slotsOf(r, [id, ...waits]), [1, null, null, null], 'held meanwhile');
-    clock.shift(65n * 1_000_000_000n);
-    await until(() => slotOf(r, waits[0] ?? '') === 1, 'the first waiting took 1', 5000);
-    assert.deepEqual(slotsOf(r, [id, ...waits]), [null, 1, null, null]);
-  });
-
-  for (const waiting of [1, 3]) {
-    test(`Close of a lost terminal that still held its number, ${waiting} waiting: the first waiting terminal takes it at once, the others wait`, async (t) => {
+    test('a lost terminal whose program may still run keeps its number for the 60 s; then the first waiting terminal takes it', async (t) => {
       const box = await registrySandbox(t);
       const kept = store();
       const clock = shifted(box);
       const r = box.registry({ platform: clock.platform, persistSlots: kept.persist });
       wire(box, r, kept);
-      const id = waiting === 1 ? 'c3c3c3c3c3c3' : 'd4d4d4d4d4d4';
-      const waits = await lostOne(t, box, r, id, waiting);
-      assert.equal(slotOf(r, id), 1, 'held: its program may still run');
-      assert.equal(r.registry.close(id), 'ok');
-      assert.deepEqual(slotsOf(r, waits), [1, ...waits.slice(1).map(() => null)]);
-      assert.equal(kept.latest().get(waits[0] ?? ''), 1, 'written');
+      const id = 'b2b2b2b2b2b2';
+      const waits = await lostOne(t, box, r, id, 3);
+      await sleep(1500);
+      assert.deepEqual(slotsOf(r, [id, ...waits]), [1, null, null, null], 'held meanwhile');
+      clock.shift(65n * 1_000_000_000n);
+      await until(() => slotOf(r, waits[0] ?? '') === 1, 'the first waiting took 1', 5000);
+      assert.deepEqual(slotsOf(r, [id, ...waits]), [null, 1, null, null]);
     });
-  }
-});
+
+    for (const waiting of [1, 3]) {
+      test(`Close of a lost terminal that still held its number, ${waiting} waiting: the first waiting terminal takes it at once, the others wait`, async (t) => {
+        const box = await registrySandbox(t);
+        const kept = store();
+        const clock = shifted(box);
+        const r = box.registry({ platform: clock.platform, persistSlots: kept.persist });
+        wire(box, r, kept);
+        const id = waiting === 1 ? 'c3c3c3c3c3c3' : 'd4d4d4d4d4d4';
+        const waits = await lostOne(t, box, r, id, waiting);
+        assert.equal(slotOf(r, id), 1, 'held: its program may still run');
+        assert.equal(r.registry.close(id), 'ok');
+        assert.deepEqual(slotsOf(r, waits), [1, ...waits.slice(1).map(() => null)]);
+        assert.equal(kept.latest().get(waits[0] ?? ''), 1, 'written');
+      });
+    }
+  },
+);
 
 /** A `giveSlots` write that must not happen. */
 const noWrite = (): void => {
@@ -569,64 +576,68 @@ const META_NONE = {
   label: null,
 };
 
-describe('registry: the terminals giveSlots passes over, each by its own guard (#189)', () => {
-  test('a terminal whose hello said its program exited, its exit not applied yet: still drawn as one that may run, it takes none', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'e5e5e5e5e5e5';
-    // A hello that says the program exited, and no exit frame after it.
-    const exited = { code: 0, signal: null, atNs: '1', notStarted: null };
-    await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home }, exited });
-    const r = box.registry();
-    await r.registry.rediscover();
-    assert.equal(info(r.registry, id).state, 'running', 'drawn as one whose program may run');
-    assert.equal(info(r.registry, id).exit, null, 'its exit is not applied');
-    assert.equal(r.registry.nextSlot(), 1);
-    assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
-    assert.equal(slotOf(r, id), null);
-  });
+describe(
+  'registry: the terminals giveSlots passes over, each by its own guard (#189)',
+  { skip: READS_PROC },
+  () => {
+    test('a terminal whose hello said its program exited, its exit not applied yet: still drawn as one that may run, it takes none', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'e5e5e5e5e5e5';
+      // A hello that says the program exited, and no exit frame after it.
+      const exited = { code: 0, signal: null, atNs: '1', notStarted: null };
+      await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home }, exited });
+      const r = box.registry();
+      await r.registry.rediscover();
+      assert.equal(info(r.registry, id).state, 'running', 'drawn as one whose program may run');
+      assert.equal(info(r.registry, id).exit, null, 'its exit is not applied');
+      assert.equal(r.registry.nextSlot(), 1);
+      assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
+      assert.equal(slotOf(r, id), null);
+    });
 
-  test('a lost terminal that never had a number, while its program may still run: it takes none', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'f6f6f6f6f6f6';
-    const keeper = await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home } });
-    const clock = shifted(box);
-    const r = box.registry({ platform: clock.platform });
-    await r.registry.rediscover();
-    assert.equal(slotOf(r, id), null);
-    await keeper.stop();
-    const sock = box.files.termSock(id);
-    if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused
-    await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
-    assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
-    assert.equal(slotOf(r, id), null);
-  });
+    test('a lost terminal that never had a number, while its program may still run: it takes none', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'f6f6f6f6f6f6';
+      const keeper = await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home } });
+      const clock = shifted(box);
+      const r = box.registry({ platform: clock.platform });
+      await r.registry.rediscover();
+      assert.equal(slotOf(r, id), null);
+      await keeper.stop();
+      const sock = box.files.termSock(id);
+      if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused
+      await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
+      assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
+      assert.equal(slotOf(r, id), null);
+    });
 
-  test('a terminal whose exit came but is not applied yet (its screen side behind): it takes none', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'a7a7a7a7a7a7';
-    // Found and settled first (no keeper is being found then); a second later one record and
-    // the exit: the exit waits for the record's slow write to the screen side.
-    const exit = { code: 0, signal: null, atNs: '2', notStarted: null };
-    await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home } }, [
-      ['D', 'output'],
-      ['X', JSON.stringify(exit)],
-    ]);
-    const r = box.registry({ slowWriteMs: 3000 });
-    await r.registry.rediscover();
-    await until(
-      () =>
-        r.registry
-          .list()
-          .some((one) => one.id === id && one.exit !== null && one.state === 'running'),
-      'the exit stored, not applied',
-      10_000,
-    );
-    assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
-    assert.equal(slotOf(r, id), null);
-    await until(() => info(r.registry, id).state === 'ended', 'the exit applied', 10_000);
-    assert.equal(slotOf(r, id), null);
-  });
-});
+    test('a terminal whose exit came but is not applied yet (its screen side behind): it takes none', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'a7a7a7a7a7a7';
+      // Found and settled first (no keeper is being found then); a second later one record and
+      // the exit: the exit waits for the record's slow write to the screen side.
+      const exit = { code: 0, signal: null, atNs: '2', notStarted: null };
+      await fakeKeeper(t, box, id, { meta: { ...META_NONE, dir: box.s.home } }, [
+        ['D', 'output'],
+        ['X', JSON.stringify(exit)],
+      ]);
+      const r = box.registry({ slowWriteMs: 3000 });
+      await r.registry.rediscover();
+      await until(
+        () =>
+          r.registry
+            .list()
+            .some((one) => one.id === id && one.exit !== null && one.state === 'running'),
+        'the exit stored, not applied',
+        10_000,
+      );
+      assert.equal(r.registry.giveSlots([id], noWrite), 'ok');
+      assert.equal(slotOf(r, id), null);
+      await until(() => info(r.registry, id).state === 'ended', 'the exit applied', 10_000);
+      assert.equal(slotOf(r, id), null);
+    });
+  },
+);
 
 describe('registry: the hand-out meets Parked, a withheld terminal (F44, #189)', () => {
   test('a withheld terminal is never given a number, whatever its state; the give writes the withheld set as it is, and a later un-withholding takes the next free number, the given one kept', async (t) => {

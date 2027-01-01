@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { needsMac, onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { browser } from './helpers/browser.ts';
 import { PAGE_WAIT_MS, connection, launched, pageUrl, readPage } from './helpers/shell.ts';
@@ -527,6 +528,7 @@ test('copy on select (issue #184)', async (t) => {
 
   await t.test(
     "while the program has turned mouse reporting on, a plain drag is the program's and copies nothing; a Shift+drag selects and copies",
+    { skip: onMac('a Mac selects with Option, not Shift, there') },
     async (t) => {
       const { l, term } = await withLine(t, chromium);
       const { page, d } = l;
@@ -612,6 +614,7 @@ test('copy on select (issue #184)', async (t) => {
 
   await t.test(
     "a press the program's mouse reporting takes copies nothing, also while output trims the scrollback under a selection and so moves it",
+    { skip: onMac('a Mac selects with Option, not Shift, there') },
     async (t) => {
       const { l, term } = await withLine(t, chromium);
       const { page } = l;
@@ -642,6 +645,49 @@ test('copy on select (issue #184)', async (t) => {
       // The selection stood, moved with the trim: Ctrl+Shift+C copies it.
       await page.keyboard.press('Control+Shift+C');
       await until(async () => (await clipboardText(page)) === 'line 5190', 'the selection stood');
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "on a Mac, while the program has the mouse, an Option+drag selects and copies; a plain drag and a Shift+drag are the program's and copy nothing, also while output trims the scrollback under a selection",
+    { skip: needsMac() },
+    async (t) => {
+      const { l, term } = await withLine(t, chromium, {
+        server: { platform: (p) => ({ ...p, system: 'mac' }) },
+      });
+      const { page } = l;
+      l.server.hub.input(term, Buffer.from('/lines 5200\r'));
+      await untilScreen(page, /^line 5200$/m, 60_000);
+      await typeLine(page, '/mouse');
+      await page.waitForSelector('#terminal .tv-term:not([hidden]) .xterm.enable-mouse-events', {
+        state: 'attached',
+        timeout: PAGE_WAIT_MS,
+      });
+      // The default encoding: a report is no input of the user's, which would clear the selection.
+      l.server.hub.input(term, Buffer.from('/red \x1b[?1006ldefault encoding\r'));
+      await untilScreen(page, /^default encoding$/m);
+      const [from, to] = await endsOf(page, 'line 5190', 'line 5190');
+      await setClipboard(page, 'before');
+      await drag(page, from, to);
+      await drag(page, from, to, { shift: true });
+      await stillHolds(page, 'before', "both drags are the program's");
+      await page.keyboard.down('Alt');
+      await drag(page, from, to);
+      await page.keyboard.up('Alt');
+      await until(async () => (await clipboardText(page)) === 'line 5190', 'Option+drag copied');
+      await setClipboard(page, 'copied elsewhere');
+      const [press] = await endsOf(page, 'line 5195', 'line 5195');
+      await drag(page, press, press, {
+        shift: true,
+        beforeRelease: async () => {
+          l.server.hub.input(term, Buffer.from('\r/lines 80\r'));
+          await untilScreen(page, /^line 80$/m);
+        },
+      });
+      await stillHolds(page, 'copied elsewhere', "the program's press");
+      await page.keyboard.press('Meta+C');
+      await until(async () => (await clipboardText(page)) === 'line 5190', 'Cmd+C copies it');
       assert.deepEqual(l.problems, [], 'the page reports no problem');
     },
   );

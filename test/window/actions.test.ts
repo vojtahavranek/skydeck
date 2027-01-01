@@ -885,6 +885,15 @@ test('open-link that Edge cannot open (window.links "edge") answers so', async (
   assert.deepEqual(result, refused(4, 'the link could not be opened: Edge could not be started'));
 });
 
+test('open-link that a Mac cannot open names neither Edge nor window.links', async (t) => {
+  const d = testDeck(t);
+  const deck: Deck = { ...d.deck, platform: { ...d.deck.platform, system: 'mac' } };
+  const h = harness(d, { deck, openLink: async () => false });
+  const result = await h.act({ t: 'act', id: 4, kind: 'open-link', url: 'https://example.com/' });
+  const words = 'the link could not be opened: the default browser could not be started';
+  assert.deepEqual(result, refused(4, words));
+});
+
 test('open-link of an address linkToOpen refuses gives the same refusal whatever window.links says, and opens nothing', async (t) => {
   const d = testDeck(t);
   for (const links of ['default', 'edge'] as const) {

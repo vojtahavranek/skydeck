@@ -1,9 +1,12 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess, StdioOptions } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  accessSync,
   chmodSync,
   closeSync,
+  constants,
+  existsSync,
   fchmodSync,
   fstatSync,
   fsyncSync,
@@ -34,6 +37,7 @@ import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 
 import { SkydeckError } from './errors.ts';
+import { macProc, runMacProgram } from './mac.ts';
 import { MAX_TIMER_MS, NS_PER_MS, uptimeCsFromText } from './time.ts';
 import type {
   Clock,
@@ -60,20 +64,42 @@ export interface RealPlatformOptions {
    * environment or in the one given to the child.
    */
   refuseWindows?: boolean;
+  /** Which system to be; without it this one. For the tests of a Mac's branches. */
+  system?: System;
+  /** Where a Mac has `xcode-select` and the two stubs; for the tests, which name stand-ins. */
+  developerTools?: { xcodeSelect: string; stubs: readonly string[] };
 }
 
-/** The real platform: Date/hrtime clock, node:fs, /proc, node:child_process, process.env. */
+type System = NonNullable<Platform['system']>;
+
+/**
+ * The real platform: Date/hrtime clock, node:fs, /proc (a Mac: ps and sysctl), node:child_process,
+ * process.env.
+ */
 export function realPlatform(options: RealPlatformOptions = {}): Platform {
   const env = { ...process.env };
-  const guard = windowsGuard(
+  const system = options.system ?? (process.platform === 'darwin' ? 'mac' : 'linux');
+  const windows = windowsGuard(
     options.refuseWindows === true || env['SKYDECK_TEST_NO_WINDOWS'] === '1',
     env,
   );
+  const { xcodeSelect, stubs } = options.developerTools ?? DEVELOPER_TOOLS;
+  const toolsThere = developerToolsThere(xcodeSelect);
+  const guard: StartGuard =
+    system === 'mac'
+      ? (command, given) =>
+          windows(command, given) ?? stubGuard(stubs, toolsThere, env)(command, given)
+      : windows;
   const uid = process.getuid?.() ?? -1;
   return {
+    system,
+    ...(system === 'mac' ? { developerTools: toolsThere } : {}),
     clock: realClock(),
     files: realFiles(),
-    proc: realProc(),
+    proc:
+      system === 'mac'
+        ? macProc(undefined, undefined, undefined, macPython(env, guard))
+        : realProc(),
     runner: realRunner(guard),
     processes: realProcesses(guard),
     pipes: realPipes(guard),
@@ -498,6 +524,11 @@ function isWindowsCommand(command: string): boolean {
   return command.startsWith('/mnt/') || /\.exe$/i.test(command);
 }
 
+/** What else a test never starts: a Mac's `open`, and an app's program, as each browser's is. */
+function isMacAppCommand(command: string): boolean {
+  return /^\/usr\/bin\/open$|\.app\/Contents\/MacOS\//i.test(command);
+}
+
 /** Where execvp looks when the child's environment has no PATH (glibc's default, and more). */
 const DEFAULT_PATH = '/usr/local/bin:/usr/bin:/bin';
 
@@ -545,34 +576,38 @@ function startsWithMz(path: string): boolean {
 }
 
 /**
- * Whether `candidate`, followed as the kernel follows it, is a Windows program. Judged only when it
- * exists: a PATH directory under /mnt/ that does not hold the program is no reason to refuse (the
- * command's own name is judged by the guard itself).
+ * Whether `candidate`, followed as the kernel follows it, is a program no test starts (a Windows
+ * one, a Mac's `open`, an app's). Judged only when it exists: a PATH directory under /mnt/ that
+ * does not hold the program is no reason to refuse (the command's own name is judged by the guard
+ * itself).
  */
-function leadsToWindows(candidate: string): boolean {
+function leadsToRefused(candidate: string): boolean {
   let real: string;
   try {
     real = realpathSync.native(candidate); // the kernel's resolution, `..` after the link
   } catch {
     return false; // not there: starting it fails as ENOENT
   }
-  return isWindowsCommand(candidate) || isWindowsCommand(real) || startsWithMz(real);
+  const refused = (path: string): boolean => isWindowsCommand(path) || isMacAppCommand(path);
+  return refused(candidate) || refused(real) || startsWithMz(real);
 }
 
 /**
  * Refuses a Windows program (A32): `command` itself, and every file it can lead to through `PATH`
  * (the child's, or execvp's default when it has none) and symbolic links, judged by name (under
  * /mnt/, *.exe) and by content (a file that starts with "MZ", which is what WSL interop runs).
+ * On every system it refuses `/usr/bin/open` and a program of a Mac app (`….app/Contents/MacOS/`)
+ * too, but not a developer tool inside Xcode.app.
  * Only the program itself is judged: `sh -c '/mnt/c/…'` is a shell, and runs. Active when
  * `always`, or when the environment given to the child carries SKYDECK_TEST_NO_WINDOWS=1. An Error
  * with `code` 'EWINDOWS' for a refusal, null otherwise.
  */
-type WindowsGuard = (
+type StartGuard = (
   command: string,
   options: { cwd?: string; env?: Readonly<Record<string, string>> },
 ) => Error | null;
 
-function windowsGuard(always: boolean, ownEnv: Env): WindowsGuard {
+function windowsGuard(always: boolean, ownEnv: Env): StartGuard {
   return (command, options) => {
     if (!always && options.env?.['SKYDECK_TEST_NO_WINDOWS'] !== '1') {
       return null;
@@ -580,7 +615,8 @@ function windowsGuard(always: boolean, ownEnv: Env): WindowsGuard {
     const path = (options.env ?? ownEnv)['PATH'] ?? DEFAULT_PATH;
     if (
       !isWindowsCommand(command) &&
-      !candidatesOf(command, options.cwd, path).some(leadsToWindows)
+      !isMacAppCommand(command) &&
+      !candidatesOf(command, options.cwd, path).some(leadsToRefused)
     ) {
       return null;
     }
@@ -588,6 +624,84 @@ function windowsGuard(always: boolean, ownEnv: Env): WindowsGuard {
       code: 'EWINDOWS',
     });
   };
+}
+
+/** Where every Mac has them. */
+const DEVELOPER_TOOLS = {
+  xcodeSelect: '/usr/bin/xcode-select',
+  stubs: ['/usr/bin/git', '/usr/bin/python3'],
+};
+
+/**
+ * Whether Apple's developer tools are installed: `xcode-select -p` prints their folder, and it
+ * holds a git (it installs nothing and opens nothing). Asked when called; only a yes is kept, so
+ * that a running server sees tools installed since.
+ */
+function developerToolsThere(xcodeSelect: string): () => boolean {
+  let there = false;
+  return () => {
+    if (!there) {
+      const asked = spawnSync(xcodeSelect, ['-p'], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        timeout: 2000,
+        killSignal: 'SIGKILL',
+      });
+      const folder = asked.status === 0 ? asked.stdout.trim() : '';
+      there = folder.startsWith('/') && existsSync(join(folder, 'usr/bin/git'));
+    }
+    return there;
+  };
+}
+
+/**
+ * On a Mac without Apple's developer tools `/usr/bin/git` and `/usr/bin/python3` are stubs that
+ * open an install window on the user's screen: whether `program`, the file a start resolved to, is
+ * one that must not be started. `toolsThere` is asked only for those two.
+ */
+export function isUnusableStub(
+  program: string,
+  system: System,
+  toolsThere: () => boolean,
+  stubs: readonly string[] = DEVELOPER_TOOLS.stubs,
+): boolean {
+  return system === 'mac' && stubs.includes(program) && !toolsThere();
+}
+
+/** Runs the python3 on `env`'s PATH, as the keepers do; null when there is none to run. */
+function macPython(env: Env, guard: StartGuard): Parameters<typeof macProc>[3] {
+  return (args) => {
+    const program = candidatesOf('python3', undefined, env['PATH'] ?? DEFAULT_PATH).find(
+      isExecutable,
+    );
+    return program === undefined || guard(program, {}) !== null
+      ? null
+      : runMacProgram(program, args, env);
+  };
+}
+
+/** Refuses such a stub as a program that is not there (ENOENT), so every caller's words fit. */
+function stubGuard(stubs: readonly string[], toolsThere: () => boolean, ownEnv: Env): StartGuard {
+  return (command, options) => {
+    const path = (options.env ?? ownEnv)['PATH'] ?? DEFAULT_PATH;
+    const program = candidatesOf(command, options.cwd, path).find(isExecutable);
+    if (
+      program === undefined ||
+      !isUnusableStub(realpathSync.native(program), 'mac', toolsThere, stubs)
+    ) {
+      return null;
+    }
+    return withCode(`${command} is not there: Apple's developer tools are not installed`, 'ENOENT');
+  };
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
 /** With the child already gone: how long its last output may still take to arrive. */
@@ -601,7 +715,7 @@ function abortError(what = 'run'): Error {
   return new DOMException(`the ${what} was aborted`, 'AbortError');
 }
 
-function realRunner(guard: WindowsGuard): Runner {
+function realRunner(guard: StartGuard): Runner {
   return {
     run(command, args, options: RunOptions = {}) {
       return new Promise<RunResult>((resolve, reject) => {
@@ -616,7 +730,11 @@ function realRunner(guard: WindowsGuard): Runner {
         }
         const refused = guard(command, options);
         if (refused !== null) {
-          reject(refused);
+          if (errorCode(refused) === 'ENOENT') {
+            resolve({ code: null, stdout: '', stderr: '', timedOut: false, notFound: true });
+          } else {
+            reject(refused);
+          }
           return;
         }
         const child = spawn(command, args, {
@@ -809,7 +927,11 @@ function realRunner(guard: WindowsGuard): Runner {
       return new Promise<number | null>((resolve, reject) => {
         const refused = guard(command, options);
         if (refused !== null) {
-          reject(refused);
+          if (errorCode(refused) === 'ENOENT') {
+            resolve(null);
+          } else {
+            reject(refused);
+          }
           return;
         }
         const child = spawn(command, args, {
@@ -855,7 +977,7 @@ export function assertProcessId(pid: number): void {
   }
 }
 
-function realProcesses(guard: WindowsGuard): Processes {
+function realProcesses(guard: StartGuard): Processes {
   return {
     startDetached(command, args, options) {
       return new Promise<Detached>((resolve, reject) => {
@@ -1010,7 +1132,7 @@ function lineCutter(options: {
   };
 }
 
-function realPipes(guard: WindowsGuard): Pipes {
+function realPipes(guard: StartGuard): Pipes {
   return {
     start(command, args, options) {
       return new Promise<Piped>((resolve, reject) => {

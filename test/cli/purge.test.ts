@@ -24,6 +24,7 @@ import type { TestContext } from 'node:test';
 import { CONFIG_DIR, DATA_DIR, RUNTIME_DIR, purgeDir, stateDirSpec } from '../../src/cli/purge.ts';
 import type { Spec } from '../../src/cli/purge.ts';
 import type { Platform } from '../../src/platform/types.ts';
+import { onMac } from '../helpers/mac.ts';
 import { testPlatform } from '../helpers/platform.ts';
 
 const STORE_ID = '0123abcd';
@@ -174,6 +175,35 @@ describe('purgeDir: every entry of each list is removed, with the directory', ()
       }
     });
   }
+});
+
+describe('purgeDir: the browser’s profile folder on a Mac', () => {
+  test('kept, with what it holds; foreign elsewhere, and on a Mac when it is no folder', (t) => {
+    const { platform, root } = platformOf(t);
+    const dir = join(root, 'state');
+    const profile = join(dir, 'browser-profile');
+    mkdirSync(join(profile, 'Default'), { recursive: true });
+    writeFileSync(join(dir, 'hook.log'), '');
+    const foreign = {
+      kind: 'left',
+      why: 'holds browser-profile, which skydeck did not write',
+    };
+
+    assert.deepEqual(purgeDir(platform, dir, stateDirSpec(STORE_ID)), foreign);
+    assert.deepEqual(readdirSync(dir).length, 2);
+    const mac = stateDirSpec(STORE_ID, 'mac');
+    assert.deepEqual(purgeDir(platform, dir, mac), { kind: 'kept', names: ['browser-profile'] });
+    assert.deepEqual(readdirSync(dir), ['browser-profile']);
+    assert.ok(existsSync(join(profile, 'Default')));
+    writeFileSync(join(dir, 'notes.txt'), '');
+    assert.deepEqual(purgeDir(platform, dir, mac), {
+      kind: 'left',
+      why: 'holds notes.txt, which skydeck did not write',
+    });
+    renameSync(profile, join(root, 'elsewhere'));
+    symlinkSync(join(root, 'elsewhere'), profile);
+    assert.deepEqual(purgeDir(platform, dir, mac), foreign);
+  });
 });
 
 describe("purgeDir: the update's log (F38)", () => {
@@ -484,24 +514,28 @@ describe('purgeDir: from review 2', () => {
   }
 
   for (const where of ['', 'spool'] as const) {
-    test(`a file whose name is not UTF-8${where === '' ? '' : ` inside ${where}/`} leaves the directory alone, whole`, (t) => {
-      const { platform, root } = platformOf(t);
-      const dir = join(root, 'state');
-      mkdirSync(join(dir, 'spool'), { recursive: true });
-      writeFileSync(join(dir, 'hook.log'), 'a line');
-      writeFileSync(join(dir, 'spool', '1-2-3.ev'), 'v=1');
-      latin1File(where === '' ? dir : join(dir, where));
+    test(
+      `a file whose name is not UTF-8${where === '' ? '' : ` inside ${where}/`} leaves the directory alone, whole`,
+      { skip: onMac("a Mac's file system refuses a name that is not UTF-8") },
+      (t) => {
+        const { platform, root } = platformOf(t);
+        const dir = join(root, 'state');
+        mkdirSync(join(dir, 'spool'), { recursive: true });
+        writeFileSync(join(dir, 'hook.log'), 'a line');
+        writeFileSync(join(dir, 'spool', '1-2-3.ev'), 'v=1');
+        latin1File(where === '' ? dir : join(dir, where));
 
-      const purged = purgeDir(platform, dir, stateDirSpec(STORE_ID));
+        const purged = purgeDir(platform, dir, stateDirSpec(STORE_ID));
 
-      assert.equal(purged.kind, 'left', JSON.stringify(purged));
-      assert.match(
-        purged.kind === 'left' ? purged.why : '',
-        /^holds (spool\/)?caf�\.txt, which skydeck did not write$/,
-      );
-      assert.ok(existsSync(join(dir, 'hook.log')), 'hook.log stays');
-      assert.ok(existsSync(join(dir, 'spool', '1-2-3.ev')), 'the spool file stays');
-    });
+        assert.equal(purged.kind, 'left', JSON.stringify(purged));
+        assert.match(
+          purged.kind === 'left' ? purged.why : '',
+          /^holds (spool\/)?caf�\.txt, which skydeck did not write$/,
+        );
+        assert.ok(existsSync(join(dir, 'hook.log')), 'hook.log stays');
+        assert.ok(existsSync(join(dir, 'spool', '1-2-3.ev')), 'the spool file stays');
+      },
+    );
   }
 
   test('a symbolic link where skydeck keeps a directory is never followed: left alone, the target whole', (t) => {

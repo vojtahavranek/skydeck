@@ -16,6 +16,8 @@ import {
 } from '../../src/window/env.ts';
 import {
   comparableEnvironment,
+  digestEnvironment,
+  environmentDifference,
   isSkipped,
   NO_REASON_NAMES,
   NO_REASON_PREFIXES,
@@ -698,4 +700,25 @@ test('what serverEnvironment, programEnvironment and shellEnvironment remove or 
       }
     }
   }
+});
+
+test("a Mac terminal's own variables reach no program or shell of the window, and are no difference", () => {
+  const names = ['TERM_SESSION_ID', 'ITERM_PROFILE', '__CFBundleIdentifier'];
+  const tab = (value: string): Record<string, string> => ({
+    HOME: '/Users/me',
+    ...Object.fromEntries(names.map((name) => [name, value])),
+  });
+  const options = { cwd: CWD, interop: null, hyperlinks: true, sessionHint: true };
+  for (const given of [
+    programEnvironment(tab('one'), options),
+    shellEnvironment(tab('one'), options),
+  ]) {
+    assert.equal(given['HOME'], '/Users/me');
+    for (const name of names) assert.equal(Object.hasOwn(given, name), false, name);
+  }
+  for (const name of names) assert.equal(isSkipped(name), true, name);
+  const key = new Uint8Array(32);
+  const [one, two] = [digestEnvironment(tab('one'), key), digestEnvironment(tab('two'), key)];
+  assert.deepEqual(environmentDifference(one, two), []);
+  assert.deepEqual(environmentDifference(one, digestEnvironment({ HOME: '/Users/me' }, key)), []);
 });

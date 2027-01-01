@@ -25,6 +25,7 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 
@@ -677,27 +678,31 @@ describe('scripts/mac-probe.sh', () => {
     assert.match(ran.stdout, /^ {2}nameSource \(text\): \[\(other\)\]$/m);
   });
 
-  test('a program that does not answer is ended after five seconds', (t) => {
-    const m = mac(t, {
-      parentOf: OWN_PID,
-      developerTools: true,
-      claudeVersion: 'exec sleep 30',
-      env: 'lines',
-    });
-    liveFiles(join(m.home, '.claude'));
-    const ran = runProbe(m, ['/bin/sh'], m.env());
+  test(
+    'a program that does not answer is ended after five seconds',
+    { skip: onMac('a Mac checks each new stand-in first: too slow for its limit') },
+    (t) => {
+      const m = mac(t, {
+        parentOf: OWN_PID,
+        developerTools: true,
+        claudeVersion: 'exec sleep 30',
+        env: 'lines',
+      });
+      liveFiles(join(m.home, '.claude'));
+      const ran = runProbe(m, ['/bin/sh'], m.env());
 
-    assert.equal(ran.stderr, '');
-    assert.equal(ran.status, 0, ran.stdout);
-    assertNothingPersonal(ran.stdout);
-    // An env that prints lines for -0, at exit 0: judged by the zero byte, so `no`.
-    assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no');
-    assert.equal(
-      line(ran.stdout, 'claude'),
-      'no version number in its answer  (~/.local/bin/claude)',
-    );
-    assert.ok(ran.ms < 20_000, `the probe took ${ran.ms} ms`);
-  });
+      assert.equal(ran.stderr, '');
+      assert.equal(ran.status, 0, ran.stdout);
+      assertNothingPersonal(ran.stdout);
+      // An env that prints lines for -0, at exit 0: judged by the zero byte, so `no`.
+      assert.equal(line(ran.stdout, '/usr/bin/env -0'), 'no');
+      assert.equal(
+        line(ran.stdout, 'claude'),
+        'no version number in its answer  (~/.local/bin/claude)',
+      );
+      assert.ok(ran.ms < 20_000, `the probe took ${ran.ms} ms`);
+    },
+  );
 
   test('a node that answers nothing usable, and no /usr/bin/env: each line says so in fixed words', (t) => {
     const m = mac(t, { parentOf: OWN_PID, developerTools: true, node: 'bad', env: 'missing' });

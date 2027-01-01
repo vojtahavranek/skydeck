@@ -15,6 +15,7 @@
 // launch token, but the address `--print-url` is asked for.
 import { SkydeckError, UsageError } from '../../platform/errors.ts';
 import { isoFromNs } from '../../platform/time.ts';
+import { processSource } from '../../platform/paths.ts';
 import type { Platform } from '../../platform/types.ts';
 import { resolveDeckPlaces } from '../../sessions/deck.ts';
 import type { Deck } from '../../sessions/deck.ts';
@@ -41,6 +42,14 @@ import { makeShortcut, takeShortcutAway } from '../shortcut.ts';
 import { deadline, launchWindow, POLL_MS, START_MS, windowTimes } from '../window-open.ts';
 import type { Wait, WindowTimes } from '../window-open.ts';
 
+const FLAGS: ArgSpec['flags'] = {
+  'print-url': { type: 'boolean' },
+  'new-window': { type: 'boolean' },
+  restart: { type: 'boolean' },
+  stop: { type: 'boolean' },
+  'new-secret': { type: 'boolean' },
+};
+
 const SPEC: ArgSpec = {
   usage: `skydeck window [--print-url] [--new-window] [--restart] [--stop] [--new-secret]
        skydeck window --shortcut | --remove-shortcut
@@ -62,16 +71,23 @@ none is open.
   --remove-shortcut  take that shortcut away again
 `,
   flags: {
-    'print-url': { type: 'boolean' },
-    'new-window': { type: 'boolean' },
-    restart: { type: 'boolean' },
-    stop: { type: 'boolean' },
-    'new-secret': { type: 'boolean' },
+    ...FLAGS,
     shortcut: { type: 'boolean' },
     'remove-shortcut': { type: 'boolean' },
   },
   min: 0,
   max: 0,
+};
+
+/** The help on a Mac: the browser is Chrome, or the one window.browser names, and no Start menu. */
+const SPEC_ON_A_MAC: ArgSpec = {
+  ...SPEC,
+  usage: SPEC.usage
+    .replace('a window in Edge when\nnone is open', 'a window of Google\nChrome when none is open')
+    .replace('nothing on Windows', 'no browser')
+    .replace('\n       skydeck window --shortcut | --remove-shortcut', '')
+    .replace(/\n  --shortcut .*$/s, ''),
+  flags: FLAGS,
 };
 
 const IN_CLAUDE_CODE =
@@ -91,7 +107,7 @@ interface Options {
 }
 
 /** The options; a usage error for two that cannot go together. */
-function optionsOf(parsed: ParsedArgs): Options {
+function optionsOf(parsed: ParsedArgs, usage: string): Options {
   const flag = (name: string): boolean => parsed.flags[name] === true;
   const options: Options = {
     printUrl: flag('print-url'),
@@ -115,10 +131,10 @@ function optionsOf(parsed: ParsedArgs): Options {
     options.stop &&
     (options.printUrl || options.newWindow || options.restart || options.newSecret)
   ) {
-    throw new UsageError(`--stop cannot be used with another option\n${SPEC.usage}`);
+    throw new UsageError(`--stop cannot be used with another option\n${usage}`);
   }
   if (options.printUrl && options.newWindow) {
-    throw new UsageError(`--print-url and --new-window cannot be used together\n${SPEC.usage}`);
+    throw new UsageError(`--print-url and --new-window cannot be used together\n${usage}`);
   }
   return options;
 }
@@ -127,12 +143,13 @@ export const command: Command = {
   name: 'window',
   summary: 'Open the window',
   async run(args, ctx) {
-    const parsed = parseCommandArgs(args, SPEC);
+    const spec = ctx.platform.system === 'mac' ? SPEC_ON_A_MAC : SPEC;
+    const parsed = parseCommandArgs(args, spec);
     if (parsed.help) {
-      ctx.io.stdout(SPEC.usage);
+      ctx.io.stdout(spec.usage);
       return EXIT.ok;
     }
-    const options = optionsOf(parsed);
+    const options = optionsOf(parsed, spec.usage);
     // S2 5.1: the server's environment becomes every program's, so nothing is started from a
     // Claude Code session; nothing is looked at either.
     if (ctx.platform.env.CLAUDECODE !== undefined) {
@@ -286,7 +303,7 @@ function refuseUnderServer(platform: Platform, store: Store): void {
       );
     case 'unknown':
       throw new SkydeckError(
-        `skydeck's key was not replaced: cannot tell whether the window's server (pid ${pid}) still runs: the boot id or its /proc entry cannot be read`,
+        `skydeck's key was not replaced: cannot tell whether the window's server (pid ${pid}) still runs: the boot id or ${processSource(platform.system)} cannot be read`,
       );
   }
 }

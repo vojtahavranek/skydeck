@@ -10,7 +10,7 @@
 import { isAbsolute, join } from 'node:path';
 
 import { SkydeckError } from '../platform/errors.ts';
-import { runtimeDirByRule, storeId } from '../platform/paths.ts';
+import { runtimeDirByRule, socketPathLimit, storeId } from '../platform/paths.ts';
 import { isNsText } from '../platform/time.ts';
 import type { RuntimeRule } from '../platform/paths.ts';
 import type { Files, Platform, Proc } from '../platform/types.ts';
@@ -21,8 +21,6 @@ import { parsePidLine, pidLineState } from './pidline.ts';
 import type { PidLine, PidLineState } from './pidline.ts';
 import type { NsText } from './protocol.ts';
 
-/** A unix socket path must be shorter than this many bytes (S2 4.2). */
-const SOCKET_PATH_LIMIT = 108;
 /** A terminal id (contract 2.3, A21): 12 lowercase hex characters. */
 const TERMINAL_ID = /^[0-9a-f]{12}$/;
 /** A build (S2 16.5, `computeBuild`): one plain name segment, never `.`-led or holding a `/`. */
@@ -176,18 +174,19 @@ function holdsKeepers(platform: Platform, dir: string): boolean {
 
 /**
  * Creates the directory (0o700) and terms/ (0o700); refuses (RuntimeDirError, reason) when it is
- * not the user's, not 0o700, or a socket path would be 108 bytes or more. The socket paths are
- * checked first, so a refused directory is not created. A directory it creates gets exactly
- * 0o700 whatever the umask; an existing one is never changed.
+ * not the user's, not 0o700, or a socket path would be 108 bytes or more (a Mac: 104). The socket
+ * paths are checked first, so a refused directory is not created. A directory it creates gets
+ * exactly 0o700 whatever the umask; an existing one is never changed.
  */
 export function prepareRuntimeDir(platform: Platform, files: RuntimeFiles): void {
   // The longest socket path in it is a keeper's: terms/<12 hex>.sock.
   const longest = files.termSock('0'.repeat(12));
   const bytes = Buffer.byteLength(longest);
-  if (bytes >= SOCKET_PATH_LIMIT) {
+  const limit = socketPathLimit(platform.system);
+  if (bytes >= limit) {
     throw new RuntimeDirError(
       files.dir,
-      `a socket path in it would be ${bytes} bytes (terms/<id>.sock); a unix socket path must be shorter than ${SOCKET_PATH_LIMIT} bytes`,
+      `a socket path in it would be ${bytes} bytes (terms/<id>.sock); a unix socket path must be shorter than ${limit} bytes`,
     );
   }
   privateDir(platform, files.dir, files.dir, 'it');

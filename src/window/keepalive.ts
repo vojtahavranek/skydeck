@@ -91,20 +91,21 @@ export function createKeepAlive(deps: {
   const { platform, window, files, appRoot, interop } = deps;
   const { clock } = platform;
   const mode = window.keepAlive;
+  /** A Mac has no WSL to keep running, whatever the setting says. */
+  const off = mode === 'off' || platform.system === 'mac';
   const distro = platform.env.WSL_DISTRO_NAME ?? '';
   const listeners: ((state: KeepAlivePayload) => void)[] = [];
 
-  /** Nothing ever to do: mode off, or no distribution to name (the environment does not change). */
-  const idle = mode === 'off' || distro === '';
-  let payload: KeepAlivePayload =
-    mode === 'off'
-      ? { mode, state: 'off', since: null, error: null }
-      : {
-          mode,
-          state: distro === '' ? 'failed' : 'starting',
-          since: String(clock.nowNs()),
-          error: distro === '' ? NO_DISTRO : null,
-        };
+  /** Nothing ever to do: off, or no distribution to name (the environment does not change). */
+  const idle = off || distro === '';
+  let payload: KeepAlivePayload = off
+    ? { mode, state: 'off', since: null, error: null }
+    : {
+        mode,
+        state: distro === '' ? 'failed' : 'starting',
+        since: String(clock.nowNs()),
+        error: distro === '' ? NO_DISTRO : null,
+      };
   let watched: Watched | null = null;
   /** The line of a script whose wsl.exe is gone: it holds nothing, whatever it says. */
   let orphan: PidLine | null = null;

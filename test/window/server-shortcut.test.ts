@@ -12,7 +12,7 @@ import type { TestContext } from 'node:test';
 import type { Platform } from '../../src/platform/types.ts';
 import type { ShortcutPayload } from '../../src/window/protocol.ts';
 import { buildShellLink } from '../../src/window/shell-link.ts';
-import { shortcutPayload } from '../../src/window/shortcut.ts';
+import { shortcutPayload, shortcutPlaces } from '../../src/window/shortcut.ts';
 import { run } from '../helpers/install.ts';
 import { connectTestPage, serverSandbox } from '../helpers/window.ts';
 import type { ServerSandbox, StartOptions, TestPage } from '../helpers/window.ts';
@@ -287,4 +287,20 @@ describe('act shortcut-add (S2 12.13)', () => {
     assert.deepEqual(readdirSync(programs), ['skydeck.lnk']);
     assert.deepEqual(readdirSync(dirname(shortcutPath(d))), []);
   });
+});
+
+test('a Mac has no Start menu: the shortcut there is not seen, not added and not removed', async (t) => {
+  const d = sandboxed(t);
+  putShortcut(d);
+  const before = driveOf(d);
+  const platform = (p: Platform): Platform => ({ ...p, system: 'mac' });
+
+  const page = await connected(t, d, { platform });
+  assert.equal(page.welcome.shortcut, false);
+  assert.equal(await looked(page), null);
+  const added = await page.act({ kind: 'shortcut-add' });
+  assert.deepEqual([added.ok, added.error], [false, 'skydeck cannot do that action']);
+  const places = shortcutPlaces(platform(d.platform), d.deck.config.window);
+  assert.deepEqual(places, { ok: false, why: 'a Mac has no Start menu' });
+  assert.deepEqual(driveOf(d), before);
 });

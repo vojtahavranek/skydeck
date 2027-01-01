@@ -1,0 +1,14 @@
+v=1
+event=SessionStart
+time_ns=1794474000000000000
+uptime=
+claude_pid=4242
+session_env=0b5f3c1e-8d2a-4f6b-9c3d-2e1f0a9b8c7d
+entrypoint_env=cli
+boot_id=6C1D2E3F-4A5B-4C6D-8E7F-9A0B1C2D3E4F
+stat=
+pwd=/Users/dev/projects/demo
+lstart=Thu Nov 12 08:59:58 2026    
+argv_b64=
+--
+{"session_id":"0b5f3c1e-8d2a-4f6b-9c3d-2e1f0a9b8c7d","transcript_path":"/Users/dev/.claude/projects/-Users-dev-projects-demo/0b5f3c1e-8d2a-4f6b-9c3d-2e1f0a9b8c7d.jsonl","cwd":"/Users/dev/projects/demo","hook_event_name":"SessionStart","source":"startup"}

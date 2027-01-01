@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { controlClient } from '../../src/window/client.ts';
 import { readServerJson } from '../../src/window/runtime.ts';
 import { procStartOf, stillRuns, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 import { tmuxTests as programTests } from '../helpers/tmux.ts';
@@ -52,6 +53,11 @@ const STARTUP: Record<Shell, { file: string; exported: string; ended: string }> 
 
 /** The real shell's path; null when the test is skipped for want of it. On CI that is an error. */
 function realShell(t: TestContext, shell: Shell): string | null {
+  const mac = onMac('the shortcut is for the Windows Start menu and needs setsid');
+  if (mac !== false) {
+    t.skip(mac);
+    return null;
+  }
   const path = ['/usr/bin', '/bin'].map((dir) => join(dir, shell)).find((p) => existsSync(p));
   const answer = programTests(path !== undefined, process.env['CI']);
   if (answer === 'fail') throw new Error(`${shell} is not installed on this CI machine`);

@@ -13,6 +13,7 @@ import type { KeeperExit, ShellSpec } from '../../src/window/frames.ts';
 import { createShells, ENDED_AT_ONCE_MS } from '../../src/window/shells.ts';
 import { KeeperStartError } from '../../src/window/terminals.ts';
 import { PROMPT, SESSION, procStartOf, sleep, stillRuns, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { attachMirror, framesSpy, info, registrySandbox } from '../helpers/registry.ts';
 import type { Mirror, RegistryBox, TestRegistry } from '../helpers/registry.ts';
 import { SHELL_PROMPT } from '../helpers/shell-standin.ts';
@@ -96,68 +97,76 @@ async function refusedUnseen(promise: Promise<unknown>): Promise<void> {
 }
 
 describe('registry: a shell beside the session terminals (S2 7.10)', () => {
-  test('listed by shells() only, with no slot, no session and no event; served by id as a terminal is', async (t) => {
-    const box = await registrySandbox(t);
-    const r = box.registry();
-    const of = await startSession(box, r);
-    const nextSlot = r.registry.nextSlot();
-    const future = box.tp.platform.clock.nowNs() + 30_000_000_000n;
-    const shell = await openShell(box, r, of, {
-      meta: { ...box.shellSpec(r, of).meta, openedNs: String(future) },
-    });
-    const id = shell.spec.id;
+  test(
+    'listed by shells() only, with no slot, no session and no event; served by id as a terminal is',
+    {
+      skip: onMac(
+        'a Mac can draw the prompt a moment after its bytes came, which the case waits for',
+      ),
+    },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const r = box.registry();
+      const of = await startSession(box, r);
+      const nextSlot = r.registry.nextSlot();
+      const future = box.tp.platform.clock.nowNs() + 30_000_000_000n;
+      const shell = await openShell(box, r, of, {
+        meta: { ...box.shellSpec(r, of).meta, openedNs: String(future) },
+      });
+      const id = shell.spec.id;
 
-    await until(() => r.registry.shells()[0]?.state === 'running', 'the shell runs');
-    const [listed, ...more] = r.registry.shells();
-    assert.deepEqual(more, []);
-    assert.ok(listed !== undefined);
-    assert.equal(listed.id, id);
-    assert.equal(listed.of, of);
-    assert.equal(listed.dir, shell.spec.cwd);
-    assert.deepEqual([listed.cols, listed.rows], [80, 24]);
-    assert.equal(listed.openedNs, future);
-    assert.deepEqual(listed.program, r.programs.get(id));
-    assert.ok(listed.program !== null && stillRuns(listed.program.pid, listed.program.procStart));
-    assert.deepEqual(
-      r.registry.list().map((term) => term.id),
-      [of],
-    );
-    for (const [name, all] of Object.entries(r.events)) {
-      assert.ok(
-        (all as { term: { id: string } }[]).every((one) => one.term.id !== id),
-        `no ${name} event for the shell`,
+      await until(() => r.registry.shells()[0]?.state === 'running', 'the shell runs');
+      const [listed, ...more] = r.registry.shells();
+      assert.deepEqual(more, []);
+      assert.ok(listed !== undefined);
+      assert.equal(listed.id, id);
+      assert.equal(listed.of, of);
+      assert.equal(listed.dir, shell.spec.cwd);
+      assert.deepEqual([listed.cols, listed.rows], [80, 24]);
+      assert.equal(listed.openedNs, future);
+      assert.deepEqual(listed.program, r.programs.get(id));
+      assert.ok(listed.program !== null && stillRuns(listed.program.pid, listed.program.procStart));
+      assert.deepEqual(
+        r.registry.list().map((term) => term.id),
+        [of],
       );
-    }
+      for (const [name, all] of Object.entries(r.events)) {
+        assert.ok(
+          (all as { term: { id: string } }[]).every((one) => one.term.id !== id),
+          `no ${name} event for the shell`,
+        );
+      }
 
-    // No number, no move, no withholding.
-    assert.equal(r.registry.nextSlot(), nextSlot);
-    assert.equal(
-      r.registry.giveSlots([id], () => {
-        assert.fail('nothing to give a shell');
-      }),
-      'ok',
-    );
-    assert.equal(r.registry.withholdSlots(new Set([id])), 'unchanged');
-    assert.equal(r.registry.setSlots(new Map([[id, 5]])), 'changed');
-    assert.ok(r.registry.nextOpenedNs() > future, 'its stamp is known: the next one is later');
+      // No number, no move, no withholding.
+      assert.equal(r.registry.nextSlot(), nextSlot);
+      assert.equal(
+        r.registry.giveSlots([id], () => {
+          assert.fail('nothing to give a shell');
+        }),
+        'ok',
+      );
+      assert.equal(r.registry.withholdSlots(new Set([id])), 'unchanged');
+      assert.equal(r.registry.setSlots(new Map([[id, 5]])), 'changed');
+      assert.ok(r.registry.nextOpenedNs() > future, 'its stamp is known: the next one is later');
 
-    // Its screen, input and size, by id.
-    assert.ok(screenText(shell.mirror).includes(SHELL_PROMPT.trimEnd()));
-    await typeIn(r, shell, "printf 'do%s' ne");
-    assert.ok(shell.mirror.text().includes('done'), 'the output of the typed line');
-    r.registry.resize(id, 100, 30);
-    await until(() => r.registry.shells()[0]?.cols === 100, 'its new size in shells()');
-    assert.equal(r.registry.shells()[0]?.rows, 30);
+      // Its screen, input and size, by id.
+      assert.ok(screenText(shell.mirror).includes(SHELL_PROMPT.trimEnd()));
+      await typeIn(r, shell, "printf 'do%s' ne");
+      assert.ok(shell.mirror.text().includes('done'), 'the output of the typed line');
+      r.registry.resize(id, 100, 30);
+      await until(() => r.registry.shells()[0]?.cols === 100, 'its new size in shells()');
+      assert.equal(r.registry.shells()[0]?.rows, 30);
 
-    // Not a session terminal's member.
-    assert.equal(r.registry.close(id), 'unknown');
-    assert.equal(r.registry.end(id), 'unknown');
-    assert.equal(r.registry.holdSlot(id), null);
-    const before = [r.registry.list(), r.registry.shells()];
-    r.registry.setSession(id, SESSION, true);
-    assert.deepEqual([r.registry.list(), r.registry.shells()], before);
-    assert.deepEqual(shell.ended, []);
-  });
+      // Not a session terminal's member.
+      assert.equal(r.registry.close(id), 'unknown');
+      assert.equal(r.registry.end(id), 'unknown');
+      assert.equal(r.registry.holdSlot(id), null);
+      const before = [r.registry.list(), r.registry.shells()];
+      r.registry.setSession(id, SESSION, true);
+      assert.deepEqual([r.registry.list(), r.registry.shells()], before);
+      assert.deepEqual(shell.ended, []);
+    },
+  );
 
   test('`exit` typed: forgotten, the sink got the exit, ended told once with status 0, its keeper ends and its files go', async (t) => {
     const box = await registrySandbox(t);

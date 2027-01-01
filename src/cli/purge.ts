@@ -21,6 +21,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 
 import type { FileInfo, Files, Platform } from '../platform/types.ts';
 import { describeError } from '../sessions/problems.ts';
+import { MAC_PROFILE } from '../window/edge.ts';
 
 type Kind = FileInfo['kind'];
 
@@ -29,7 +30,8 @@ interface Entry {
   name: string | RegExp;
   kinds: readonly Kind[];
   inside?: Spec;
-  /** The user's own: never looked into nor removed, and the directory stays for it. */
+  /** Not skydeck's to remove (the user's panels, a browser's profile): never looked into nor
+   *  removed, and the directory stays for it. */
   keep?: true;
 }
 export type Spec = readonly Entry[];
@@ -91,10 +93,12 @@ export const DATA_DIR: Spec = [
  * keepers.log and update.log, the log of an update started from the window (F38) —, their
  * rotations and the rotations' temporaries (S2 4.2), the window's light or dark (`theme`, issue
  * #205) and its temporary, and the runtime directory of this store when the rule put it there
- * (`run-<store id>`, S2 4.2).
+ * (`run-<store id>`, S2 4.2). On a Mac also the browser's profile folder (S2 5.4), which stays.
  */
-export function stateDirSpec(storeId: string): Spec {
+export function stateDirSpec(storeId: string, system?: Platform['system']): Spec {
+  const profile: Spec = system === 'mac' ? [{ name: MAC_PROFILE, kinds: ['dir'], keep: true }] : [];
   return [
+    ...profile,
     {
       name: 'spool',
       kinds: ['dir'],

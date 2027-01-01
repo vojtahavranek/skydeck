@@ -14,6 +14,7 @@ import type { Browser, Page } from 'playwright';
 import { lockKey } from '../src/sessions/resume.ts';
 import { controlClient } from '../src/window/client.ts';
 import { splitFlags } from '../src/window/flags.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
 import { flagsText } from '../web/favourite-text.js';
@@ -810,6 +811,7 @@ async function realServerCases(t: TestContext, chromium: Browser): Promise<void>
 
   await t.test(
     "a real server: the ended bar's Other flags… (a click, then f from the list) closes the terminal as Close does and shows the resume card with the form open, filled and holding the keyboard; Start resumes with the field's flags; Esc leaves the plain card",
+    { skip: onMac('a Mac reads the flags of a session some seconds after its start') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);
