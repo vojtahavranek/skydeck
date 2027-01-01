@@ -18,6 +18,7 @@ import {
 import type { Frame, FrameType, KeeperSpec } from '../../src/window/frames.ts';
 import type { Platform } from '../../src/platform/types.ts';
 import { PROMPT, SESSION, sleep, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   assertSameScreen,
   attachMirror,
@@ -28,6 +29,8 @@ import {
 } from '../helpers/registry.ts';
 import type { Mirror, RegistryBox, TestRegistry } from '../helpers/registry.ts';
 import { readRecords } from '../helpers/standin.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const utf8 = (text: string): Uint8Array => new TextEncoder().encode(text);
 const prompts = (m: Mirror): number => m.text().split(PROMPT).length - 1;
@@ -261,86 +264,90 @@ describe('registry: rebuilding after a restart', () => {
 });
 
 describe('registry: a keeper with a newer protocol', () => {
-  test('state newer-keeper, the notice with S2 7.7’s text, never attached; its program is left alone', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'abcdef012345';
-    const path = box.files.termSock(id);
-    const received: string[] = [];
-    const sockets: Socket[] = [];
-    const server: Server = createServer((socket) => {
-      sockets.push(socket);
-      const reader = frameReader();
-      socket.on('data', (chunk) => {
-        const frames = reader.push(chunk);
-        if ('error' in frames) return;
-        for (const frame of frames) {
-          received.push(frame.type);
-          if (frame.type === 'C') {
-            const hello = {
-              protocol: 2,
-              keeper: '9',
-              id,
-              started: true,
-              startBy: '1',
-              lock: null,
-              pid: process.pid,
-              procStart: 1,
-              cols: 90,
-              rows: 30,
-              seq: 3,
-              snapSeq: 0,
-              tailFrom: 1,
-              gap: false,
-              meta: {
-                sessionId: SESSION,
-                kind: 'resume',
-                slot: 2,
-                openedNs: '1',
-                build: 'newer',
-                label: null,
-                dir: box.s.home,
-              },
-              exited: null,
-              more: 'a field of protocol 2',
-            };
-            socket.write(encodeFrame('H', utf8(JSON.stringify(hello))));
+  test(
+    'state newer-keeper, the notice with S2 7.7’s text, never attached; its program is left alone',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'abcdef012345';
+      const path = box.files.termSock(id);
+      const received: string[] = [];
+      const sockets: Socket[] = [];
+      const server: Server = createServer((socket) => {
+        sockets.push(socket);
+        const reader = frameReader();
+        socket.on('data', (chunk) => {
+          const frames = reader.push(chunk);
+          if ('error' in frames) return;
+          for (const frame of frames) {
+            received.push(frame.type);
+            if (frame.type === 'C') {
+              const hello = {
+                protocol: 2,
+                keeper: '9',
+                id,
+                started: true,
+                startBy: '1',
+                lock: null,
+                pid: process.pid,
+                procStart: 1,
+                cols: 90,
+                rows: 30,
+                seq: 3,
+                snapSeq: 0,
+                tailFrom: 1,
+                gap: false,
+                meta: {
+                  sessionId: SESSION,
+                  kind: 'resume',
+                  slot: 2,
+                  openedNs: '1',
+                  build: 'newer',
+                  label: null,
+                  dir: box.s.home,
+                },
+                exited: null,
+                more: 'a field of protocol 2',
+              };
+              socket.write(encodeFrame('H', utf8(JSON.stringify(hello))));
+            }
           }
-        }
+        });
+        socket.on('error', () => {});
       });
-      socket.on('error', () => {});
-    });
-    await new Promise<void>((resolve) => server.listen(path, resolve));
-    t.after(() => {
-      for (const socket of sockets) socket.destroy();
-      server.close();
-    });
-    // A pid line that is alive: this test process (killKeepersIn never signals it).
-    const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
-    const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
-    box.tp.platform.files.writeText(
-      box.files.termPid(id),
-      `${process.pid} ${procStartFromStat(stat)} ${bootId} 9 1\n`,
-    );
+      await new Promise<void>((resolve) => server.listen(path, resolve));
+      t.after(() => {
+        for (const socket of sockets) socket.destroy();
+        server.close();
+      });
+      // A pid line that is alive: this test process (killKeepersIn never signals it).
+      const stat = readFileSync(`/proc/${process.pid}/stat`, 'utf8');
+      const bootId = readFileSync('/proc/sys/kernel/random/boot_id', 'utf8').trim();
+      box.tp.platform.files.writeText(
+        box.files.termPid(id),
+        `${process.pid} ${procStartFromStat(stat)} ${bootId} 9 1\n`,
+      );
 
-    const r = box.registry();
-    const found = await r.registry.rediscover();
-    assert.deepEqual(
-      found.map((x) => [x.id, x.state, x.slot]),
-      [[id, 'newer-keeper', 2]],
-    );
-    const page = await attachMirror(r.registry, box.modules, id);
-    await until(() => page.notices.length === 1, 'the notice');
-    assert.deepEqual(page.notices, [
-      {
-        kind: 'newer-keeper',
-        text: 'this terminal was started by a newer skydeck; run skydeck window --restart',
-      },
-    ]);
-    await sleep(300);
-    assert.deepEqual(received, ['C'], 'nothing but the claim was sent');
-    assert.equal(r.registry.input(id, utf8('x')), 'full');
-    assert.equal(r.registry.close(id), 'running', 'its program keeps running');
-  });
+      const r = box.registry();
+      const found = await r.registry.rediscover();
+      assert.deepEqual(
+        found.map((x) => [x.id, x.state, x.slot]),
+        [[id, 'newer-keeper', 2]],
+      );
+      const page = await attachMirror(r.registry, box.modules, id);
+      await until(() => page.notices.length === 1, 'the notice');
+      assert.deepEqual(page.notices, [
+        {
+          kind: 'newer-keeper',
+          text: 'this terminal was started by a newer skydeck; run skydeck window --restart',
+        },
+      ]);
+      await sleep(300);
+      assert.deepEqual(received, ['C'], 'nothing but the claim was sent');
+      assert.equal(r.registry.input(id, utf8('x')), 'full');
+      assert.equal(r.registry.close(id), 'running', 'its program keeps running');
+    },
+  );
 });
 
 describe('registry: closing a lost terminal', () => {
@@ -409,39 +416,43 @@ describe('registry: closing a lost terminal', () => {
   }
 
   for (const line of ['alive', 'unknown'] as const) {
-    test(`a lost terminal whose pid line is ${line}: close removes none of its keeper's files`, async (t) => {
-      const box = await registrySandbox(t);
-      const id = line === 'alive' ? 'aaaaaaaaaaaa' : 'bbbbbbbbbbbb';
-      const keeper = await fakeKeeper(t, box, id);
-      // 'unknown': the boot id cannot be read, so no line can be judged.
-      const platform: Platform =
-        line === 'alive'
-          ? box.tp.platform
-          : {
-              ...box.tp.platform,
-              proc: {
-                ...box.tp.platform.proc,
-                bootId: () => {
-                  throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+    test(
+      `a lost terminal whose pid line is ${line}: close removes none of its keeper's files`,
+      { skip: READS_PROC },
+      async (t) => {
+        const box = await registrySandbox(t);
+        const id = line === 'alive' ? 'aaaaaaaaaaaa' : 'bbbbbbbbbbbb';
+        const keeper = await fakeKeeper(t, box, id);
+        // 'unknown': the boot id cannot be read, so no line can be judged.
+        const platform: Platform =
+          line === 'alive'
+            ? box.tp.platform
+            : {
+                ...box.tp.platform,
+                proc: {
+                  ...box.tp.platform.proc,
+                  bootId: () => {
+                    throw Object.assign(new Error('unreadable'), { code: 'EACCES' });
+                  },
                 },
-              },
-            };
-      const r = box.registry({ platform });
-      const found = await r.registry.rediscover();
-      assert.deepEqual(
-        found.map((x) => x.id),
-        [id],
-        `a ${line} line is connected to`,
-      );
-      // The keeper's socket now refuses: the terminal is lost (S2 7.8), its line still not dead.
-      await keeper.stop();
-      const sock = box.files.termSock(id);
-      if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused too
-      await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
-      assert.equal(r.registry.close(id), 'ok');
-      assert.equal(existsSync(sock), true, 'the socket file stays');
-      assert.equal(existsSync(box.files.termPid(id)), true, 'the pid line stays');
-    });
+              };
+        const r = box.registry({ platform });
+        const found = await r.registry.rediscover();
+        assert.deepEqual(
+          found.map((x) => x.id),
+          [id],
+          `a ${line} line is connected to`,
+        );
+        // The keeper's socket now refuses: the terminal is lost (S2 7.8), its line still not dead.
+        await keeper.stop();
+        const sock = box.files.termSock(id);
+        if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused too
+        await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
+        assert.equal(r.registry.close(id), 'ok');
+        assert.equal(existsSync(sock), true, 'the socket file stays');
+        assert.equal(existsSync(box.files.termPid(id)), true, 'the pid line stays');
+      },
+    );
   }
 
   // Follow-up F43 (S2 7.5, 7.6): a lost terminal keeps its number while its program may still run
@@ -536,47 +547,55 @@ describe('registry: closing a lost terminal', () => {
     await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
   }
 
-  test('F43: a lost terminal whose program may still run (its stat line unreadable) keeps its number for the 60 s after the loss, then it is free and announced', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'cccccccccccc';
-    const keeper = await fakeKeeper(t, box, id);
-    const clock = shifted(box);
-    const r = box.registry({ platform: clock.platform });
-    await lost(r, keeper, box, id);
-    assert.equal(info(r.registry, id).slot, 1, 'held while its program may still run');
-    assert.equal(r.registry.nextSlot(), 2);
-    await sleep(2500);
-    assert.equal(info(r.registry, id).slot, 1, 'still held a few seconds later');
-    let changes = 0;
-    r.registry.onChange(() => {
-      changes += 1;
-    });
-    // About 5 s passed since the loss: 50 s more is still within its 60 s; 15 s more is past them.
-    clock.shift(50n * 1_000_000_000n);
-    await sleep(1500);
-    assert.equal(info(r.registry, id).slot, 1, 'held some 56 s after the loss');
-    clock.shift(15n * 1_000_000_000n);
-    await until(() => info(r.registry, id).slot === null, 'free 60 s after the loss', 5000);
-    assert.ok(changes >= 1, 'announced');
-    assert.equal(r.registry.nextSlot(), 1);
-    assert.equal(info(r.registry, id).state, 'lost', 'the lost terminal is still listed');
-  });
+  test(
+    'F43: a lost terminal whose program may still run (its stat line unreadable) keeps its number for the 60 s after the loss, then it is free and announced',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'cccccccccccc';
+      const keeper = await fakeKeeper(t, box, id);
+      const clock = shifted(box);
+      const r = box.registry({ platform: clock.platform });
+      await lost(r, keeper, box, id);
+      assert.equal(info(r.registry, id).slot, 1, 'held while its program may still run');
+      assert.equal(r.registry.nextSlot(), 2);
+      await sleep(2500);
+      assert.equal(info(r.registry, id).slot, 1, 'still held a few seconds later');
+      let changes = 0;
+      r.registry.onChange(() => {
+        changes += 1;
+      });
+      // About 5 s passed since the loss: 50 s more is still within its 60 s; 15 s more is past them.
+      clock.shift(50n * 1_000_000_000n);
+      await sleep(1500);
+      assert.equal(info(r.registry, id).slot, 1, 'held some 56 s after the loss');
+      clock.shift(15n * 1_000_000_000n);
+      await until(() => info(r.registry, id).slot === null, 'free 60 s after the loss', 5000);
+      assert.ok(changes >= 1, 'announced');
+      assert.equal(r.registry.nextSlot(), 1);
+      assert.equal(info(r.registry, id).state, 'lost', 'the lost terminal is still listed');
+    },
+  );
 
-  test('F43: forgetting a lost terminal stops its watch at once', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'ffffffffffff';
-    const keeper = await fakeKeeper(t, box, id);
-    const clock = shifted(box);
-    const r = box.registry({ platform: clock.platform });
-    await lost(r, keeper, box, id);
-    assert.equal(info(r.registry, id).slot, 1, 'held: its watch runs');
-    const before = clock.seconds();
-    assert.ok(before >= 1, 'the watch is on the clock');
-    assert.equal(r.registry.close(id), 'ok');
-    assert.equal(clock.seconds(), before - 1, 'the close took the watch off the clock');
-  });
+  test(
+    'F43: forgetting a lost terminal stops its watch at once',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'ffffffffffff';
+      const keeper = await fakeKeeper(t, box, id);
+      const clock = shifted(box);
+      const r = box.registry({ platform: clock.platform });
+      await lost(r, keeper, box, id);
+      assert.equal(info(r.registry, id).slot, 1, 'held: its watch runs');
+      const before = clock.seconds();
+      assert.ok(before >= 1, 'the watch is on the clock');
+      assert.equal(r.registry.close(id), 'ok');
+      assert.equal(clock.seconds(), before - 1, 'the close took the watch off the clock');
+    },
+  );
 
-  test("F43: stopAll stops a lost terminal's watch at once", async (t) => {
+  test("F43: stopAll stops a lost terminal's watch at once", { skip: READS_PROC }, async (t) => {
     const box = await registrySandbox(t);
     const id = 'abababababab';
     const keeper = await fakeKeeper(t, box, id);
@@ -590,49 +609,57 @@ describe('registry: closing a lost terminal', () => {
     await stopping;
   });
 
-  test('F43: a loss whose work lands after stopAll changes no slot and leaves no watch on the clock', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'cdcdcdcdcdcd';
-    const keeper = await fakeKeeper(t, box, id);
-    const clock = shifted(box);
-    const r = box.registry({ platform: clock.platform });
-    await r.registry.rediscover();
-    assert.equal(info(r.registry, id).slot, 1);
-    // The reconnect's connect waits; meanwhile the registry stops.
-    const sock = box.files.termSock(id);
-    clock.hold(sock);
-    await keeper.stop();
-    if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused
-    await until(() => clock.held() > 0, 'a reconnect waits for its connect', 10_000);
-    await r.registry.stopAll();
-    clock.release();
-    await until(() => info(r.registry, id).state === 'lost', 'lost after the stop', 10_000);
-    await sleep(1500);
-    assert.equal(info(r.registry, id).slot, 1, 'once stopped no slot changes');
-    assert.equal(clock.seconds(), 0, 'no watch is left on the clock');
-  });
+  test(
+    'F43: a loss whose work lands after stopAll changes no slot and leaves no watch on the clock',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'cdcdcdcdcdcd';
+      const keeper = await fakeKeeper(t, box, id);
+      const clock = shifted(box);
+      const r = box.registry({ platform: clock.platform });
+      await r.registry.rediscover();
+      assert.equal(info(r.registry, id).slot, 1);
+      // The reconnect's connect waits; meanwhile the registry stops.
+      const sock = box.files.termSock(id);
+      clock.hold(sock);
+      await keeper.stop();
+      if (!existsSync(sock)) writeFileSync(sock, ''); // connecting to a file is refused
+      await until(() => clock.held() > 0, 'a reconnect waits for its connect', 10_000);
+      await r.registry.stopAll();
+      clock.release();
+      await until(() => info(r.registry, id).state === 'lost', 'lost after the stop', 10_000);
+      await sleep(1500);
+      assert.equal(info(r.registry, id).slot, 1, 'once stopped no slot changes');
+      assert.equal(clock.seconds(), 0, 'no watch is left on the clock');
+    },
+  );
 
   for (const program of ['gone', 'never started'] as const) {
-    test(`F43: a lost terminal whose program is ${program} frees its number at once`, async (t) => {
-      const box = await registrySandbox(t);
-      const id = program === 'gone' ? 'dddddddddddd' : 'eeeeeeeeeeee';
-      // 'gone': the hello's process start (1) is not this process's (design 5.5: another process).
-      const keeper = await fakeKeeper(
-        t,
-        box,
-        id,
-        program === 'gone' ? {} : { started: false, pid: null, procStart: null },
-      );
-      const r = box.registry();
-      let slotAtLoss: number | null | undefined;
-      r.registry.onChange(() => {
-        const term = r.registry.list().find((one) => one.id === id);
-        if (term?.state === 'lost' && slotAtLoss === undefined) slotAtLoss = term.slot;
-      });
-      await lost(r, keeper, box, id);
-      assert.equal(slotAtLoss, null, 'no number from the change that made it lost on');
-      assert.equal(r.registry.nextSlot(), 1);
-    });
+    test(
+      `F43: a lost terminal whose program is ${program} frees its number at once`,
+      { skip: READS_PROC },
+      async (t) => {
+        const box = await registrySandbox(t);
+        const id = program === 'gone' ? 'dddddddddddd' : 'eeeeeeeeeeee';
+        // 'gone': the hello's process start (1) is not this process's (design 5.5: another process).
+        const keeper = await fakeKeeper(
+          t,
+          box,
+          id,
+          program === 'gone' ? {} : { started: false, pid: null, procStart: null },
+        );
+        const r = box.registry();
+        let slotAtLoss: number | null | undefined;
+        r.registry.onChange(() => {
+          const term = r.registry.list().find((one) => one.id === id);
+          if (term?.state === 'lost' && slotAtLoss === undefined) slotAtLoss = term.slot;
+        });
+        await lost(r, keeper, box, id);
+        assert.equal(slotAtLoss, null, 'no number from the change that made it lost on');
+        assert.equal(r.registry.nextSlot(), 1);
+      },
+    );
   }
 
   test('F43: a keeper that stops answering (reconnecting) keeps its number and comes back with it', async (t) => {
@@ -774,7 +801,7 @@ function screenLines(term: TestRegistry['terminals'][0]): string[] {
   return lines;
 }
 
-describe('registry: a keeper that misbehaves, and claims that break', () => {
+describe('registry: a keeper that misbehaves, and claims that break', { skip: READS_PROC }, () => {
   test('an attach while a found screen is being rebuilt gets the rebuilt screen, never an empty one', async (t) => {
     const box = await registrySandbox(t);
     const id = 'c00000000001';
@@ -993,40 +1020,45 @@ describe('registry: a keeper that misbehaves, and claims that break', () => {
 });
 
 describe('registry: the forced redraw', () => {
-  test('a redraw whose connection breaks inside its pause is finished on the next connection', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c00000000008';
-    const gapHello = (): string => helloOf(box, id, { seq: 3, snapSeq: 0, tailFrom: 3, gap: true });
-    let onFirstZ = (): void => {};
-    const fake = await scriptedKeeper(t, box, id, (conn, n) => {
-      conn.send('H', gapHello());
-      conn.send('D', 'three\r\n');
-      if (n === 0) {
-        const check = setInterval(() => {
-          if (conn.received.some((f) => f.type === 'Z')) {
-            clearInterval(check);
-            conn.end(); // inside the 100 ms between the two resizes
-            onFirstZ();
-          }
-        }, 5);
-        t.after(() => clearInterval(check));
-      }
-    });
-    const r = box.registry();
-    // A page's resize that sends nothing (here a size that is no size) does not cancel the way back.
-    onFirstZ = () => {
-      r.registry.resize(id, Number.NaN, 24);
-    };
-    await r.registry.rediscover();
-    await until(() => fake.conns.length === 2, 'the reconnect', 5000);
-    const sizes = (conn: FakeConn | undefined): string[] =>
-      (conn?.received ?? [])
-        .filter((f) => f.type === 'Z')
-        .map((f) => new TextDecoder().decode(f.payload));
-    await until(() => sizes(fake.conns[1]).length > 0, 'the second resize', 5000);
-    assert.deepEqual(sizes(fake.conns[0]), ['79 24']);
-    assert.deepEqual(sizes(fake.conns[1]), ['80 24'], 'back to the width, not a new redraw');
-  });
+  test(
+    'a redraw whose connection breaks inside its pause is finished on the next connection',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c00000000008';
+      const gapHello = (): string =>
+        helloOf(box, id, { seq: 3, snapSeq: 0, tailFrom: 3, gap: true });
+      let onFirstZ = (): void => {};
+      const fake = await scriptedKeeper(t, box, id, (conn, n) => {
+        conn.send('H', gapHello());
+        conn.send('D', 'three\r\n');
+        if (n === 0) {
+          const check = setInterval(() => {
+            if (conn.received.some((f) => f.type === 'Z')) {
+              clearInterval(check);
+              conn.end(); // inside the 100 ms between the two resizes
+              onFirstZ();
+            }
+          }, 5);
+          t.after(() => clearInterval(check));
+        }
+      });
+      const r = box.registry();
+      // A page's resize that sends nothing (here a size that is no size) does not cancel the way back.
+      onFirstZ = () => {
+        r.registry.resize(id, Number.NaN, 24);
+      };
+      await r.registry.rediscover();
+      await until(() => fake.conns.length === 2, 'the reconnect', 5000);
+      const sizes = (conn: FakeConn | undefined): string[] =>
+        (conn?.received ?? [])
+          .filter((f) => f.type === 'Z')
+          .map((f) => new TextDecoder().decode(f.payload));
+      await until(() => sizes(fake.conns[1]).length > 0, 'the second resize', 5000);
+      assert.deepEqual(sizes(fake.conns[0]), ['79 24']);
+      assert.deepEqual(sizes(fake.conns[1]), ['80 24'], 'back to the width, not a new redraw');
+    },
+  );
 });
 
 describe('registry: reading a keeper no faster than its screen side applies', () => {
@@ -1078,78 +1110,82 @@ describe('registry: reading a keeper no faster than its screen side applies', ()
   });
 });
 
-describe('registry: after the exit, and a keeper lost before its screen', () => {
-  test('rediscover of a keeper whose program ended returns it ended, with its exit reported and its screen rebuilt', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c00000000009';
-    const exit = { code: 0, signal: null, atNs: '5', notStarted: null };
-    await scriptedKeeper(t, box, id, (conn) => {
-      conn.send('H', helloOf(box, id, { seq: 1, exited: exit }));
-      conn.send('D', 'bye\r\n');
-      conn.send('X', JSON.stringify(exit));
-      const check = setInterval(() => {
-        if (conn.received.some((f) => f.type === 'A')) {
-          clearInterval(check);
-          conn.end(); // the keeper ends on A (S2 7.8)
+describe(
+  'registry: after the exit, and a keeper lost before its screen',
+  { skip: READS_PROC },
+  () => {
+    test('rediscover of a keeper whose program ended returns it ended, with its exit reported and its screen rebuilt', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c00000000009';
+      const exit = { code: 0, signal: null, atNs: '5', notStarted: null };
+      await scriptedKeeper(t, box, id, (conn) => {
+        conn.send('H', helloOf(box, id, { seq: 1, exited: exit }));
+        conn.send('D', 'bye\r\n');
+        conn.send('X', JSON.stringify(exit));
+        const check = setInterval(() => {
+          if (conn.received.some((f) => f.type === 'A')) {
+            clearInterval(check);
+            conn.end(); // the keeper ends on A (S2 7.8)
+          }
+        }, 1);
+        t.after(() => clearInterval(check));
+      });
+      // A slow screen side: the keeper's closing on A must not cut the rebuild short.
+      const r = box.registry({ slowWriteMs: 50 });
+      const found = await r.registry.rediscover();
+      assert.deepEqual(
+        found.map((x) => [x.id, x.state, x.exit?.code]),
+        [[id, 'ended', 0]],
+      );
+      assert.equal(r.events.exited.length, 1, 'the exit was reported when rediscover resolved');
+      assert.deepEqual(screenLines(await screenOf(r)), ['bye']);
+    });
+
+    test('a keeper lost between its hello and its snapshot: every attach gets an empty snapshot, then the loss', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c0000000000a';
+      let fake: { stop(): Promise<void> } | null = null;
+      fake = await scriptedKeeper(t, box, id, (conn) => {
+        conn.send('H', helloOf(box, id, { seq: 7, snapSeq: 5, tailFrom: 6 }));
+        setTimeout(() => void fake?.stop(), 200); // gone before its snapshot: the socket refuses
+      });
+      const r = box.registry();
+      let early: Mirror | null = null;
+      r.registry.onChange(() => {
+        if (early === null && r.registry.list().some((x) => x.id === id)) {
+          early = mirror(box.modules);
+          assert.ok(r.registry.attach(id, early));
         }
-      }, 1);
-      t.after(() => clearInterval(check));
+      });
+      await r.registry.rediscover();
+      await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
+      const late = mirror(box.modules);
+      assert.ok(r.registry.attach(id, late));
+      const first = early as Mirror | null;
+      assert.ok(first);
+      await until(() => first.calls.length === 2 && late.calls.length === 2, 'both answered');
+      assert.deepEqual(first.calls, ['S', 'x']);
+      assert.deepEqual(late.calls, ['S', 'x']);
+      assert.deepEqual([late.term.cols, late.term.rows], [80, 24], "the hello's size");
+      assert.equal(late.exits[0]?.lost, true);
+      assert.equal(r.events.exited.length, 1);
     });
-    // A slow screen side: the keeper's closing on A must not cut the rebuild short.
-    const r = box.registry({ slowWriteMs: 50 });
-    const found = await r.registry.rediscover();
-    assert.deepEqual(
-      found.map((x) => [x.id, x.state, x.exit?.code]),
-      [[id, 'ended', 0]],
-    );
-    assert.equal(r.events.exited.length, 1, 'the exit was reported when rediscover resolved');
-    assert.deepEqual(screenLines(await screenOf(r)), ['bye']);
-  });
 
-  test('a keeper lost between its hello and its snapshot: every attach gets an empty snapshot, then the loss', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c0000000000a';
-    let fake: { stop(): Promise<void> } | null = null;
-    fake = await scriptedKeeper(t, box, id, (conn) => {
-      conn.send('H', helloOf(box, id, { seq: 7, snapSeq: 5, tailFrom: 6 }));
-      setTimeout(() => void fake?.stop(), 200); // gone before its snapshot: the socket refuses
+    test('a keeper whose stream fails right after a settled claim is claimed at most once a second, and logged once', async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c0000000000b';
+      const fake = await scriptedKeeper(t, box, id, (conn) => {
+        conn.send('H', helloOf(box, id));
+        setTimeout(() => conn.raw(Uint8Array.of(0x51, 0, 0, 0, 0)), 5); // settled, then garbage
+      });
+      const r = box.registry();
+      await r.registry.rediscover();
+      await sleep(2500);
+      assert.ok(fake.conns.length <= 4, `${fake.conns.length} claims in 2.5 s`);
+      assert.equal(r.log.filter((line) => line.endsWith('codec refuses (unknown-type)')).length, 1);
     });
-    const r = box.registry();
-    let early: Mirror | null = null;
-    r.registry.onChange(() => {
-      if (early === null && r.registry.list().some((x) => x.id === id)) {
-        early = mirror(box.modules);
-        assert.ok(r.registry.attach(id, early));
-      }
-    });
-    await r.registry.rediscover();
-    await until(() => info(r.registry, id).state === 'lost', 'lost', 10_000);
-    const late = mirror(box.modules);
-    assert.ok(r.registry.attach(id, late));
-    const first = early as Mirror | null;
-    assert.ok(first);
-    await until(() => first.calls.length === 2 && late.calls.length === 2, 'both answered');
-    assert.deepEqual(first.calls, ['S', 'x']);
-    assert.deepEqual(late.calls, ['S', 'x']);
-    assert.deepEqual([late.term.cols, late.term.rows], [80, 24], "the hello's size");
-    assert.equal(late.exits[0]?.lost, true);
-    assert.equal(r.events.exited.length, 1);
-  });
-
-  test('a keeper whose stream fails right after a settled claim is claimed at most once a second, and logged once', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c0000000000b';
-    const fake = await scriptedKeeper(t, box, id, (conn) => {
-      conn.send('H', helloOf(box, id));
-      setTimeout(() => conn.raw(Uint8Array.of(0x51, 0, 0, 0, 0)), 5); // settled, then garbage
-    });
-    const r = box.registry();
-    await r.registry.rediscover();
-    await sleep(2500);
-    assert.ok(fake.conns.length <= 4, `${fake.conns.length} claims in 2.5 s`);
-    assert.equal(r.log.filter((line) => line.endsWith('codec refuses (unknown-type)')).length, 1);
-  });
-});
+  },
+);
 
 describe('registry: what a sink attached inside a change gets', () => {
   /** Attaches a mirror inside the first onChange call in which `when` holds for the terminal. */
@@ -1171,76 +1207,87 @@ describe('registry: what a sink attached inside a change gets', () => {
   }
 
   for (const end of ['ended', 'lost', 'newer-keeper'] as const) {
-    test(`a sink attached inside the change to ${end} gets the ${end === 'newer-keeper' ? 'notice' : 'exit'} once`, async (t) => {
-      const box = await registrySandbox(t);
-      const id =
-        end === 'ended' ? 'c0000000000c' : end === 'lost' ? 'c0000000000d' : 'c0000000000e';
-      let fake: { stop(): Promise<void> } | null = null;
-      fake = await scriptedKeeper(t, box, id, (conn) => {
-        if (end === 'newer-keeper') {
-          conn.send('H', helloOf(box, id, { protocol: 2 }));
-          return;
-        }
-        conn.send('H', helloOf(box, id));
-        setTimeout(() => {
-          if (end === 'ended') {
-            conn.send('D', 'bye\r\n');
-            conn.send('X', JSON.stringify({ code: 0, signal: null, atNs: '5', notStarted: null }));
-          } else {
-            void fake?.stop(); // the socket refuses from now on
+    test(
+      `a sink attached inside the change to ${end} gets the ${end === 'newer-keeper' ? 'notice' : 'exit'} once`,
+      { skip: READS_PROC },
+      async (t) => {
+        const box = await registrySandbox(t);
+        const id =
+          end === 'ended' ? 'c0000000000c' : end === 'lost' ? 'c0000000000d' : 'c0000000000e';
+        let fake: { stop(): Promise<void> } | null = null;
+        fake = await scriptedKeeper(t, box, id, (conn) => {
+          if (end === 'newer-keeper') {
+            conn.send('H', helloOf(box, id, { protocol: 2 }));
+            return;
           }
-        }, 200);
-      });
-      const r = box.registry();
-      const got = attachWhen(r, box, id, (state) => state === end);
-      await r.registry.rediscover();
-      await until(() => (got()?.calls.length ?? 0) >= 2, `the sink attached at ${end}`, 10_000);
-      await sleep(300);
-      assert.deepEqual(got()?.calls, ['S', end === 'newer-keeper' ? 'n' : 'x']);
-    });
+          conn.send('H', helloOf(box, id));
+          setTimeout(() => {
+            if (end === 'ended') {
+              conn.send('D', 'bye\r\n');
+              conn.send(
+                'X',
+                JSON.stringify({ code: 0, signal: null, atNs: '5', notStarted: null }),
+              );
+            } else {
+              void fake?.stop(); // the socket refuses from now on
+            }
+          }, 200);
+        });
+        const r = box.registry();
+        const got = attachWhen(r, box, id, (state) => state === end);
+        await r.registry.rediscover();
+        await until(() => (got()?.calls.length ?? 0) >= 2, `the sink attached at ${end}`, 10_000);
+        await sleep(300);
+        assert.deepEqual(got()?.calls, ['S', end === 'newer-keeper' ? 'n' : 'x']);
+      },
+    );
   }
 });
 
 describe('registry: a claim that starts while the screen side is behind', () => {
-  test('starts without reading: the backlog stays within one read of the mark across the reconnect', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c0000000000f';
-    const high = 128 * 1024;
-    const record = (i: number): string => `rec ${i}\r\n${'x'.repeat(64 * 1024)}\r\n`;
-    await scriptedKeeper(t, box, id, (conn, n) => {
-      // Like a keeper: every claim gets the whole tail; the second one goes on to 12 records.
-      const last = n === 0 ? 10 : 12;
-      conn.send('H', helloOf(box, id, { seq: last }));
-      for (let i = 1; i <= last; i++) conn.send('D', record(i));
-    });
-    const platform: Platform = {
-      ...box.tp.platform,
-      env: { ...box.tp.platform.env, SKYDECK_TEST_BACKLOG_BYTES: String(high) },
-    };
-    // Slow enough that the backlog is still above the low mark when the reconnect comes (its
-    // attempt waits out the one-a-second rule).
-    const r = box.registry({ platform, slowWriteMs: 700 });
-    void r.registry.rediscover();
-    await until(() => r.maxBacklog() > high, 'past the mark: reading paused');
-    // The connection ends while the screen side is still behind: the next claim must not read.
-    r.sockets.at(-1)?.destroy();
-    await until(() => r.events.hello.length === 2, 'the reconnect');
-    const screen = r.terminals.at(-1);
-    assert.ok(screen);
-    await until(() => screenLines(screen).includes('rec 12'), 'all 12 records applied', 30_000);
-    assert.equal(r.terminals.length, 1, 'the screen went on');
-    // Two records are the most: a record (65,545 or 65,546 bytes, 5 more with its header) is
-    // longer than a read (65,536), so a read completes at most one; the backlog holds whole
-    // records and is above the mark (131,072) with two, so a read lands at one record at most and
-    // adds one. A claim that read while paused would show a third.
-    assert.ok(
-      r.maxBacklog() <= 2 * record(12).length,
-      `at most two records waited: ${r.maxBacklog()} bytes`,
-    );
-  });
+  test(
+    'starts without reading: the backlog stays within one read of the mark across the reconnect',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c0000000000f';
+      const high = 128 * 1024;
+      const record = (i: number): string => `rec ${i}\r\n${'x'.repeat(64 * 1024)}\r\n`;
+      await scriptedKeeper(t, box, id, (conn, n) => {
+        // Like a keeper: every claim gets the whole tail; the second one goes on to 12 records.
+        const last = n === 0 ? 10 : 12;
+        conn.send('H', helloOf(box, id, { seq: last }));
+        for (let i = 1; i <= last; i++) conn.send('D', record(i));
+      });
+      const platform: Platform = {
+        ...box.tp.platform,
+        env: { ...box.tp.platform.env, SKYDECK_TEST_BACKLOG_BYTES: String(high) },
+      };
+      // Slow enough that the backlog is still above the low mark when the reconnect comes (its
+      // attempt waits out the one-a-second rule).
+      const r = box.registry({ platform, slowWriteMs: 700 });
+      void r.registry.rediscover();
+      await until(() => r.maxBacklog() > high, 'past the mark: reading paused');
+      // The connection ends while the screen side is still behind: the next claim must not read.
+      r.sockets.at(-1)?.destroy();
+      await until(() => r.events.hello.length === 2, 'the reconnect');
+      const screen = r.terminals.at(-1);
+      assert.ok(screen);
+      await until(() => screenLines(screen).includes('rec 12'), 'all 12 records applied', 30_000);
+      assert.equal(r.terminals.length, 1, 'the screen went on');
+      // Two records are the most: a record (65,545 or 65,546 bytes, 5 more with its header) is
+      // longer than a read (65,536), so a read completes at most one; the backlog holds whole
+      // records and is above the mark (131,072) with two, so a read lands at one record at most and
+      // adds one. A claim that read while paused would show a third.
+      assert.ok(
+        r.maxBacklog() <= 2 * record(12).length,
+        `at most two records waited: ${r.maxBacklog()} bytes`,
+      );
+    },
+  );
 });
 
-describe('registry: a claim that fell behind a flood (ruled, K1)', () => {
+describe('registry: a claim that fell behind a flood (ruled, K1)', { skip: READS_PROC }, () => {
   const high = 128 * 1024;
   const record = (i: number): string => `rec ${i}\r\n${'x'.repeat(64 * 1024)}\r\n`;
   const marked = (box: RegistryBox): Platform => ({
@@ -1315,7 +1362,7 @@ describe('registry: a claim that fell behind a flood (ruled, K1)', () => {
   });
 });
 
-describe('registry: waiting while the server does not read (K3)', () => {
+describe('registry: waiting while the server does not read (K3)', { skip: READS_PROC }, () => {
   const high = 128 * 1024;
   const record = (i: number): string => `rec ${i}\r\n${'x'.repeat(64 * 1024)}\r\n`;
 
@@ -1361,28 +1408,32 @@ describe('registry: waiting while the server does not read (K3)', () => {
 });
 
 describe('registry: a keeper that lies about falling behind (review 2, X1)', () => {
-  test('a claim the server drops itself is reclaimed at most once a second, even after a pause', async (t) => {
-    const box = await registrySandbox(t);
-    const id = 'c00000000014';
-    const high = 128 * 1024;
-    const fake = await scriptedKeeper(t, box, id, (conn, n) => {
-      // Every claim: four new records (256 KiB, past the mark, so reading pauses), then a frame no
-      // keeper sends, so that the server drops the claim itself.
-      const first = 4 * n + 1;
-      conn.send('H', helloOf(box, id, { seq: 4 * n + 4, tailFrom: first, gap: n > 0 }));
-      for (let i = first; i < first + 4; i++) {
-        conn.send('D', `rec ${i}\r\n${'x'.repeat(64 * 1024)}`);
-      }
-      conn.send('G', '');
-    });
-    const platform: Platform = {
-      ...box.tp.platform,
-      env: { ...box.tp.platform.env, SKYDECK_TEST_BACKLOG_BYTES: String(high) },
-    };
-    const r = box.registry({ platform, slowWriteMs: 5 });
-    await r.registry.rediscover();
-    await sleep(3000);
-    assert.ok(fake.conns.length <= 5, `${fake.conns.length} claims in 3 s`);
-    assert.ok(fake.conns.length >= 2, 'it is claimed again');
-  });
+  test(
+    'a claim the server drops itself is reclaimed at most once a second, even after a pause',
+    { skip: READS_PROC },
+    async (t) => {
+      const box = await registrySandbox(t);
+      const id = 'c00000000014';
+      const high = 128 * 1024;
+      const fake = await scriptedKeeper(t, box, id, (conn, n) => {
+        // Every claim: four new records (256 KiB, past the mark, so reading pauses), then a frame no
+        // keeper sends, so that the server drops the claim itself.
+        const first = 4 * n + 1;
+        conn.send('H', helloOf(box, id, { seq: 4 * n + 4, tailFrom: first, gap: n > 0 }));
+        for (let i = first; i < first + 4; i++) {
+          conn.send('D', `rec ${i}\r\n${'x'.repeat(64 * 1024)}`);
+        }
+        conn.send('G', '');
+      });
+      const platform: Platform = {
+        ...box.tp.platform,
+        env: { ...box.tp.platform.env, SKYDECK_TEST_BACKLOG_BYTES: String(high) },
+      };
+      const r = box.registry({ platform, slowWriteMs: 5 });
+      await r.registry.rediscover();
+      await sleep(3000);
+      assert.ok(fake.conns.length <= 5, `${fake.conns.length} claims in 3 s`);
+      assert.ok(fake.conns.length >= 2, 'it is claimed again');
+    },
+  );
 });

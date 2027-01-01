@@ -14,6 +14,7 @@ import { formatPidLine } from '../../src/window/pidline.ts';
 import type { KeepAlivePayload } from '../../src/window/protocol.ts';
 import { runtimeFiles } from '../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../src/window/runtime.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   BOOT_A,
   BOOT_B,
@@ -792,20 +793,24 @@ for (const [name, arrange] of [
     },
   ],
 ] as const) {
-  test(`a keep-alive found running whose keepalive.interop socket ${name} is an orphan: one SIGTERM, then a start`, async (t) => {
-    const s = setup(t);
-    scriptWritesItsLine(s);
-    arrange(s);
-    await s.keepAlive.tick();
-    assert.deepEqual(s.processes.signals, TERM_SCRIPT);
-    assert.equal(s.processes.calls.length, 1);
-    assert.equal(s.keepAlive.state().state, 'starting');
-    await s.keepAlive.tick(); // the fake TERM ends nothing: the orphan's line still lives
-    s.clock.advanceMs(300_000);
-    await s.keepAlive.tick();
-    assert.deepEqual(s.processes.signals, TERM_SCRIPT, 'exactly one SIGTERM');
-    assert.equal(s.processes.calls.length, 1);
-  });
+  test(
+    `a keep-alive found running whose keepalive.interop socket ${name} is an orphan: one SIGTERM, then a start`,
+    { skip: onMac("the keep-alive is WSL's: a Mac runs none") },
+    async (t) => {
+      const s = setup(t);
+      scriptWritesItsLine(s);
+      arrange(s);
+      await s.keepAlive.tick();
+      assert.deepEqual(s.processes.signals, TERM_SCRIPT);
+      assert.equal(s.processes.calls.length, 1);
+      assert.equal(s.keepAlive.state().state, 'starting');
+      await s.keepAlive.tick(); // the fake TERM ends nothing: the orphan's line still lives
+      s.clock.advanceMs(300_000);
+      await s.keepAlive.tick();
+      assert.deepEqual(s.processes.signals, TERM_SCRIPT, 'exactly one SIGTERM');
+      assert.equal(s.processes.calls.length, 1);
+    },
+  );
 }
 
 const NOT_JUDGED: [string, (s: Setup) => void, ((net: Net) => Net)?][] = [

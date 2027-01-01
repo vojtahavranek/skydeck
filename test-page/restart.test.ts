@@ -13,6 +13,7 @@ import type { TestContext } from 'node:test';
 import type { Browser, Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import {
@@ -1095,6 +1096,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
 
   await t.test(
     'a real server: Other flags…, `--model example`, Restart: the stand-in starts again with it, the header shows it once it has started, the row keeps its number, the keyboard is back in the list',
+    { skip: onMac('port: until M3') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);

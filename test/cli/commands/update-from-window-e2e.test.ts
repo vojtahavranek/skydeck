@@ -34,6 +34,7 @@ import type { GitCheckout } from '../../helpers/git-checkout.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
 import { procStartOf, sleep, stillRuns, until } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { readRecords } from '../../helpers/standin.ts';
 import { updateSeam } from '../../helpers/update.ts';
 import { serverSandbox, untilStartDone, WAIT_MS } from '../../helpers/window.ts';
@@ -270,184 +271,200 @@ function locks(dir: string): string[] {
 const short = (id: string): string => id.slice(0, 7);
 
 describe('Update now end to end: a real server, the real launcher, a real fast-forward', () => {
-  test('applied: the old server ends, the copy is at the pushed commit, a new server of another build runs with the same environment and core limit, the page that comes back gets `updated to <version>`, the log ends with it, no Edge, a terminal keeps running', async (t) => {
-    const h = harness(t);
-    const opened = await runSkydeck(h.platform, ['window', '--print-url']);
-    assert.equal(opened.code, 0, opened.stderr);
-    const before = await h.running();
-    const win = await openWindow(t, h, before.port);
-    await until(
-      () => h.d.deck.store.getKv('window_pages_open') === '1',
-      'the server recorded its page',
-      WAIT_MS,
-    );
-    // A terminal of the window, opened before the update.
-    const started = await win.act({
-      kind: 'new',
-      dir: h.project,
-      label: 'kept',
-      group: '',
-      flags: '',
-      cols: 80,
-      rows: 24,
-    });
-    assert.equal(started.ok, true, JSON.stringify(started));
-    await until(
-      () => readRecords(h.d.record).some((r) => r.ev === 'start'),
-      'the stand-in started',
-      WAIT_MS,
-    );
-    const standin = readRecords(h.d.record).find((r) => r.ev === 'start');
-    assert.ok(standin !== undefined);
-    const standinStart = procStartOf(standin.pid);
-    assert.ok(standinStart !== null);
-    const oldEnv = environmentOf(before.pid);
-    const oldCoreSoft = coreSoftOf(before.pid);
-    const oldStatus = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
-    // Started from the test's command, as from a terminal: a fresh environment, no carried time.
-    assert.equal(rawVariableOf(before.pid, 'SKYDECK_ENV_AT'), null);
-    assert.equal(before.envOrigin.atNs, before.startedAt);
+  test(
+    'applied: the old server ends, the copy is at the pushed commit, a new server of another build runs with the same environment and core limit, the page that comes back gets `updated to <version>`, the log ends with it, no Edge, a terminal keeps running',
+    { skip: onMac('the test reads /proc itself') },
+    async (t) => {
+      const h = harness(t);
+      const opened = await runSkydeck(h.platform, ['window', '--print-url']);
+      assert.equal(opened.code, 0, opened.stderr);
+      const before = await h.running();
+      const win = await openWindow(t, h, before.port);
+      await until(
+        () => h.d.deck.store.getKv('window_pages_open') === '1',
+        'the server recorded its page',
+        WAIT_MS,
+      );
+      // A terminal of the window, opened before the update.
+      const started = await win.act({
+        kind: 'new',
+        dir: h.project,
+        label: 'kept',
+        group: '',
+        flags: '',
+        cols: 80,
+        rows: 24,
+      });
+      assert.equal(started.ok, true, JSON.stringify(started));
+      await until(
+        () => readRecords(h.d.record).some((r) => r.ev === 'start'),
+        'the stand-in started',
+        WAIT_MS,
+      );
+      const standin = readRecords(h.d.record).find((r) => r.ev === 'start');
+      assert.ok(standin !== undefined);
+      const standinStart = procStartOf(standin.pid);
+      assert.ok(standinStart !== null);
+      const oldEnv = environmentOf(before.pid);
+      const oldCoreSoft = coreSoftOf(before.pid);
+      const oldStatus = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
+      // Started from the test's command, as from a terminal: a fresh environment, no carried time.
+      assert.equal(rawVariableOf(before.pid, 'SKYDECK_ENV_AT'), null);
+      assert.equal(before.envOrigin.atNs, before.startedAt);
 
-    h.c.git(h.c.root, 'tag', 'v0.9.0'); // the copy's one commit carries a version tag
-    const made = h.c.push('a change of the page', { 'web/added.txt': 'new\n' });
-    const checked = await win.act({ kind: 'update-check' });
-    assert.ok(checked.update?.check?.state === 'available', JSON.stringify(checked));
-    assert.equal(checked.update.check.to, made);
-    const applied = await win.act({ kind: 'update-apply', to: made });
-    assert.equal(applied.ok, true, JSON.stringify(applied));
+      h.c.git(h.c.root, 'tag', 'v0.9.0'); // the copy's one commit carries a version tag
+      const made = h.c.push('a change of the page', { 'web/added.txt': 'new\n' });
+      const checked = await win.act({ kind: 'update-check' });
+      assert.ok(checked.update?.check?.state === 'available', JSON.stringify(checked));
+      assert.equal(checked.update.check.to, made);
+      const applied = await win.act({ kind: 'update-apply', to: made });
+      assert.equal(applied.ok, true, JSON.stringify(applied));
 
-    const back = await comingBack(t, h, before.pid);
-    const told = await back.update((u) => u.result !== null, 'the result after the update');
-    // The version the dialog's look named: one past the copy's tag (the new commit's own tag has
-    // not been made).
-    assert.deepEqual(told.result, { ok: true, text: 'updated to 0.9.0+1' });
-    const after = h.server();
-    assert.ok(after !== null);
-    assert.notEqual(after.pid, before.pid);
-    assert.notEqual(after.build, before.build, 'another build');
-    assert.equal(h.c.id(), made, 'HEAD of the copy is the pushed commit');
-    assert.equal(procStartOf(before.pid), null, 'the old server has ended');
-    // The updater's last line comes once its `skydeck window` has seen the page come back.
-    const logPath = join(h.d.deck.places.stateDir, 'update.log');
-    await until(
-      () => readFileSync(logPath, 'utf8').endsWith('\nupdated to 0.9.0+1\n'),
-      'update.log ends with updated to 0.9.0+1',
-      2 * WAIT_MS,
-    );
-    assert.match(
-      readFileSync(logPath, 'utf8'),
-      new RegExp(` update to ${short(made)} started from the window\\n`),
-    );
-    assert.deepEqual(h.edgeRuns(), [], 'the Edge stub was not run');
-    assert.deepEqual(
-      environmentOf(after.pid),
-      oldEnv,
-      'the same environment, variable for variable',
-    );
-    assert.equal(softCoreLimit(after.pid), '1', "the new server's soft core limit is 1 byte");
-    assert.equal(coreSoftOf(after.pid), oldCoreSoft, "SKYDECK_CORE_SOFT is the old server's");
-    assert.deepEqual(locks(join(h.root, '.git')), []);
-    const status = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
-    assert.equal(status.envOrigin.dir, oldStatus.envOrigin.dir);
-    // S2 16.5: the new server has the old one's environment, and records the time it was taken.
-    assert.equal(after.envOrigin.atNs, before.envOrigin.atNs, "server.json: the old copy's time");
-    assert.notEqual(after.startedAt, before.startedAt);
-    assert.equal(
-      status.envOrigin.atNs,
-      oldStatus.envOrigin.atNs,
-      "GET /status: the old copy's time",
-    );
-    assert.equal(rawVariableOf(after.pid, 'SKYDECK_ENV_AT'), before.envOrigin.atNs);
-    assert.ok(stillRuns(standin.pid, standinStart), 'the terminal opened before still runs');
-    assert.equal(h.d.deck.store.getKv('window_update_run'), null, 'the entry was read and removed');
+      const back = await comingBack(t, h, before.pid);
+      const told = await back.update((u) => u.result !== null, 'the result after the update');
+      // The version the dialog's look named: one past the copy's tag (the new commit's own tag has
+      // not been made).
+      assert.deepEqual(told.result, { ok: true, text: 'updated to 0.9.0+1' });
+      const after = h.server();
+      assert.ok(after !== null);
+      assert.notEqual(after.pid, before.pid);
+      assert.notEqual(after.build, before.build, 'another build');
+      assert.equal(h.c.id(), made, 'HEAD of the copy is the pushed commit');
+      assert.equal(procStartOf(before.pid), null, 'the old server has ended');
+      // The updater's last line comes once its `skydeck window` has seen the page come back.
+      const logPath = join(h.d.deck.places.stateDir, 'update.log');
+      await until(
+        () => readFileSync(logPath, 'utf8').endsWith('\nupdated to 0.9.0+1\n'),
+        'update.log ends with updated to 0.9.0+1',
+        2 * WAIT_MS,
+      );
+      assert.match(
+        readFileSync(logPath, 'utf8'),
+        new RegExp(` update to ${short(made)} started from the window\\n`),
+      );
+      assert.deepEqual(h.edgeRuns(), [], 'the Edge stub was not run');
+      assert.deepEqual(
+        environmentOf(after.pid),
+        oldEnv,
+        'the same environment, variable for variable',
+      );
+      assert.equal(softCoreLimit(after.pid), '1', "the new server's soft core limit is 1 byte");
+      assert.equal(coreSoftOf(after.pid), oldCoreSoft, "SKYDECK_CORE_SOFT is the old server's");
+      assert.deepEqual(locks(join(h.root, '.git')), []);
+      const status = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
+      assert.equal(status.envOrigin.dir, oldStatus.envOrigin.dir);
+      // S2 16.5: the new server has the old one's environment, and records the time it was taken.
+      assert.equal(after.envOrigin.atNs, before.envOrigin.atNs, "server.json: the old copy's time");
+      assert.notEqual(after.startedAt, before.startedAt);
+      assert.equal(
+        status.envOrigin.atNs,
+        oldStatus.envOrigin.atNs,
+        "GET /status: the old copy's time",
+      );
+      assert.equal(rawVariableOf(after.pid, 'SKYDECK_ENV_AT'), before.envOrigin.atNs);
+      assert.ok(stillRuns(standin.pid, standinStart), 'the terminal opened before still runs');
+      assert.equal(
+        h.d.deck.store.getKv('window_update_run'),
+        null,
+        'the entry was read and removed',
+      );
 
-    // A session started on the server that came back: its program does not get the variable that
-    // server's own environment holds (S2 7.4).
-    const later = await back.act({
-      kind: 'new',
-      dir: h.project,
-      label: 'after',
-      group: '',
-      flags: '',
-      cols: 80,
-      rows: 24,
-    });
-    assert.equal(later.ok, true, JSON.stringify(later));
-    await until(
-      () => readRecords(h.d.record).filter((r) => r.ev === 'start').length === 2,
-      'the second stand-in started',
-      WAIT_MS,
-    );
-    const second = readRecords(h.d.record).filter((r) => r.ev === 'start')[1];
-    assert.ok(second !== undefined && second.ev === 'start');
-    assert.notEqual(second.pid, standin.pid);
-    const secondStart = procStartOf(second.pid);
-    assert.ok(second.envNames.length > 0, 'the stand-in recorded its environment names');
-    assert.equal(second.envNames.includes('SKYDECK_ENV_AT'), false, second.envNames.join(' '));
+      // A session started on the server that came back: its program does not get the variable that
+      // server's own environment holds (S2 7.4).
+      const later = await back.act({
+        kind: 'new',
+        dir: h.project,
+        label: 'after',
+        group: '',
+        flags: '',
+        cols: 80,
+        rows: 24,
+      });
+      assert.equal(later.ok, true, JSON.stringify(later));
+      await until(
+        () => readRecords(h.d.record).filter((r) => r.ev === 'start').length === 2,
+        'the second stand-in started',
+        WAIT_MS,
+      );
+      const second = readRecords(h.d.record).filter((r) => r.ev === 'start')[1];
+      assert.ok(second !== undefined && second.ev === 'start');
+      assert.notEqual(second.pid, standin.pid);
+      const secondStart = procStartOf(second.pid);
+      assert.ok(second.envNames.length > 0, 'the stand-in recorded its environment names');
+      assert.equal(second.envNames.includes('SKYDECK_ENV_AT'), false, second.envNames.join(' '));
 
-    // The terminals end before the sandbox goes: the server stopped, its keepers killed, the
-    // stand-ins gone, so that nothing writes into the sandbox while it is removed.
-    await stopCopy(h);
-    killKeepersIn(h.d.s, h.d.box.runtimeDir);
-    await until(() => !stillRuns(standin.pid, standinStart), 'the stand-in ended', WAIT_MS);
-    if (secondStart !== null) {
-      await until(() => !stillRuns(second.pid, secondStart), 'the second stand-in ended', WAIT_MS);
-    }
-  });
+      // The terminals end before the sandbox goes: the server stopped, its keepers killed, the
+      // stand-ins gone, so that nothing writes into the sandbox while it is removed.
+      await stopCopy(h);
+      killKeepersIn(h.d.s, h.d.box.runtimeDir);
+      await until(() => !stillRuns(standin.pid, standinStart), 'the stand-in ended', WAIT_MS);
+      if (secondStart !== null) {
+        await until(
+          () => !stillRuns(second.pid, secondStart),
+          'the second stand-in ended',
+          WAIT_MS,
+        );
+      }
+    },
+  );
 
-  test('an untracked file where the new commit puts one: the merge is refused, a server of the same build comes back, the page gets the reason, HEAD unmoved', async (t) => {
-    const h = harness(t);
-    const opened = await runSkydeck(h.platform, ['window', '--print-url']);
-    assert.equal(opened.code, 0, opened.stderr);
-    const before = await h.running();
-    const win = await openWindow(t, h, before.port);
-    await until(
-      () => h.d.deck.store.getKv('window_pages_open') === '1',
-      'the server recorded its page',
-      WAIT_MS,
-    );
-    const oldStatus = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
-    assert.equal(rawVariableOf(before.pid, 'SKYDECK_ENV_AT'), null);
-    const old = h.c.id();
-    const made = h.c.push('add new.txt', { 'new.txt': 'from the remote\n' });
-    writeFileSync(join(h.root, 'new.txt'), 'my own\n');
-    const checked = await win.act({ kind: 'update-check' });
-    assert.ok(checked.update?.check?.state === 'available', JSON.stringify(checked));
-    assert.equal(checked.update.check.blocked, null, 'an untracked file blocks nothing');
-    const applied = await win.act({ kind: 'update-apply', to: made });
-    assert.equal(applied.ok, true, JSON.stringify(applied));
+  test(
+    'an untracked file where the new commit puts one: the merge is refused, a server of the same build comes back, the page gets the reason, HEAD unmoved',
+    { skip: onMac('the test reads /proc itself') },
+    async (t) => {
+      const h = harness(t);
+      const opened = await runSkydeck(h.platform, ['window', '--print-url']);
+      assert.equal(opened.code, 0, opened.stderr);
+      const before = await h.running();
+      const win = await openWindow(t, h, before.port);
+      await until(
+        () => h.d.deck.store.getKv('window_pages_open') === '1',
+        'the server recorded its page',
+        WAIT_MS,
+      );
+      const oldStatus = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
+      assert.equal(rawVariableOf(before.pid, 'SKYDECK_ENV_AT'), null);
+      const old = h.c.id();
+      const made = h.c.push('add new.txt', { 'new.txt': 'from the remote\n' });
+      writeFileSync(join(h.root, 'new.txt'), 'my own\n');
+      const checked = await win.act({ kind: 'update-check' });
+      assert.ok(checked.update?.check?.state === 'available', JSON.stringify(checked));
+      assert.equal(checked.update.check.blocked, null, 'an untracked file blocks nothing');
+      const applied = await win.act({ kind: 'update-apply', to: made });
+      assert.equal(applied.ok, true, JSON.stringify(applied));
 
-    const back = await comingBack(t, h, before.pid);
-    const told = await back.update((u) => u.result !== null, 'the result after the update');
-    assert.equal(told.result?.ok, false);
-    assert.match(
-      told.result?.text ?? '',
-      /^the update could not be applied: error: .*; the checkout is as it was$/,
-    );
-    const after = h.server();
-    assert.ok(after !== null);
-    assert.notEqual(after.pid, before.pid);
-    assert.equal(after.build, before.build, 'the same build');
-    assert.equal(h.c.id(), old, 'HEAD unmoved');
-    assert.equal(after.envOrigin.atNs, before.envOrigin.atNs, "server.json: the old copy's time");
-    assert.notEqual(after.startedAt, before.startedAt);
-    const status = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
-    assert.equal(
-      status.envOrigin.atNs,
-      oldStatus.envOrigin.atNs,
-      "GET /status: the old copy's time",
-    );
-    assert.equal(rawVariableOf(after.pid, 'SKYDECK_ENV_AT'), before.envOrigin.atNs);
-    assert.equal(readFileSync(join(h.root, 'new.txt'), 'utf8'), 'my own\n');
-    // The updater's last line comes once its `skydeck window` has seen the page come back: the
-    // cleanup starts only after it, as in the first case.
-    const logPath = join(h.d.deck.places.stateDir, 'update.log');
-    await until(
-      () => /; the checkout is as it was\n$/.test(readFileSync(logPath, 'utf8')),
-      'update.log ends with the refused merge',
-      2 * WAIT_MS,
-    );
-  });
+      const back = await comingBack(t, h, before.pid);
+      const told = await back.update((u) => u.result !== null, 'the result after the update');
+      assert.equal(told.result?.ok, false);
+      assert.match(
+        told.result?.text ?? '',
+        /^the update could not be applied: error: .*; the checkout is as it was$/,
+      );
+      const after = h.server();
+      assert.ok(after !== null);
+      assert.notEqual(after.pid, before.pid);
+      assert.equal(after.build, before.build, 'the same build');
+      assert.equal(h.c.id(), old, 'HEAD unmoved');
+      assert.equal(after.envOrigin.atNs, before.envOrigin.atNs, "server.json: the old copy's time");
+      assert.notEqual(after.startedAt, before.startedAt);
+      const status = await controlClient(h.d.platform.net, h.d.files.serverSock).status();
+      assert.equal(
+        status.envOrigin.atNs,
+        oldStatus.envOrigin.atNs,
+        "GET /status: the old copy's time",
+      );
+      assert.equal(rawVariableOf(after.pid, 'SKYDECK_ENV_AT'), before.envOrigin.atNs);
+      assert.equal(readFileSync(join(h.root, 'new.txt'), 'utf8'), 'my own\n');
+      // The updater's last line comes once its `skydeck window` has seen the page come back: the
+      // cleanup starts only after it, as in the first case.
+      const logPath = join(h.d.deck.places.stateDir, 'update.log');
+      await until(
+        () => /; the checkout is as it was\n$/.test(readFileSync(logPath, 'utf8')),
+        'update.log ends with the refused merge',
+        2 * WAIT_MS,
+      );
+    },
+  );
 
   test('a tracked file changed between the check and the click: update-apply refused, nothing started, the server never stopped', async (t) => {
     const h = harness(t);

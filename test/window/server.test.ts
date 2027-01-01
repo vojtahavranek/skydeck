@@ -29,6 +29,7 @@ import type { ListMessage, RowPayload } from '../../src/window/protocol.ts';
 import { readServerJson } from '../../src/window/runtime.ts';
 import { ServeExit } from '../../src/window/server.ts';
 import { procStartOf, sleep, startProgram, stillRuns, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { S1, S2 } from '../helpers/platform.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import {
@@ -759,130 +760,137 @@ describe('Windows programs (A32)', () => {
 });
 
 describe('places (S2 4.2, 17.3)', () => {
-  test('with SKYDECK_HOME set the server, its keepers and the keep-alive script create nothing outside the sandbox', async (t) => {
-    // The keep-alive (S2 6.1) is set to "wsl" on FAKE processes (ruled, review 1): wsl.exe is
-    // never run; the script it would run (`--exec /bin/sh <checkout>/bin/skydeck-keepalive
-    // <runtimeDir>`) runs here in its place, a process this test started and ends itself. The
-    // server's signals are recorded and never sent (task 19's rule for such tests).
-    let script: { child: Detached; procStart: number | null } | null = null;
-    t.after(async () => {
-      const own = script;
-      if (own === null) return;
-      if (own.procStart !== null && stillRuns(own.child.pid, own.procStart)) {
-        process.kill(own.child.pid, 'SIGTERM'); // it traps TERM and removes its pid file
-      }
-      await Promise.race([own.child.exited, sleep(10_000)]);
-    });
-    // Every XDG directory points at an empty directory of the sandbox: none may be used.
-    const xdg = [
-      'XDG_RUNTIME_DIR',
-      'XDG_STATE_HOME',
-      'XDG_DATA_HOME',
-      'XDG_CONFIG_HOME',
-      'XDG_CACHE_HOME',
-    ];
-    const d = serverSandbox(t, { env: { WSL_DISTRO_NAME: 'Test' }, window: { keepAlive: 'wsl' } });
-    const dirs = xdg.map((name) => join(d.s.root, name.toLowerCase()));
-    for (const dir of dirs) mkdirSync(dir, { mode: 0o700 });
-    const written: string[] = [];
-    const windows: string[][] = [];
-    const signals: number[] = [];
-    const recording = (p: Platform): Platform => {
-      const record =
-        <A extends unknown[], R>(call: (path: string, ...rest: A) => R) =>
-        (path: string, ...rest: A): R => {
-          written.push(path);
-          return call(path, ...rest);
-        };
-      return {
-        ...p,
-        env: { ...p.env, ...Object.fromEntries(xdg.map((name, i) => [name, dirs[i]])) },
-        files: {
-          ...p.files,
-          writeText: record(p.files.writeText),
-          createExclusive: record(p.files.createExclusive),
-          mkdirp: record(p.files.mkdirp),
-          remove: record(p.files.remove),
-          removeTree: record(p.files.removeTree),
-          chmod: record(p.files.chmod),
-          rename: (from, to) => {
-            written.push(from, to);
-            p.files.rename(from, to);
-          },
-          symlink: (target, path) => {
+  test(
+    'with SKYDECK_HOME set the server, its keepers and the keep-alive script create nothing outside the sandbox',
+    { skip: onMac("the keep-alive is WSL's: a Mac runs none") },
+    async (t) => {
+      // The keep-alive (S2 6.1) is set to "wsl" on FAKE processes (ruled, review 1): wsl.exe is
+      // never run; the script it would run (`--exec /bin/sh <checkout>/bin/skydeck-keepalive
+      // <runtimeDir>`) runs here in its place, a process this test started and ends itself. The
+      // server's signals are recorded and never sent (task 19's rule for such tests).
+      let script: { child: Detached; procStart: number | null } | null = null;
+      t.after(async () => {
+        const own = script;
+        if (own === null) return;
+        if (own.procStart !== null && stillRuns(own.child.pid, own.procStart)) {
+          process.kill(own.child.pid, 'SIGTERM'); // it traps TERM and removes its pid file
+        }
+        await Promise.race([own.child.exited, sleep(10_000)]);
+      });
+      // Every XDG directory points at an empty directory of the sandbox: none may be used.
+      const xdg = [
+        'XDG_RUNTIME_DIR',
+        'XDG_STATE_HOME',
+        'XDG_DATA_HOME',
+        'XDG_CONFIG_HOME',
+        'XDG_CACHE_HOME',
+      ];
+      const d = serverSandbox(t, {
+        env: { WSL_DISTRO_NAME: 'Test' },
+        window: { keepAlive: 'wsl' },
+      });
+      const dirs = xdg.map((name) => join(d.s.root, name.toLowerCase()));
+      for (const dir of dirs) mkdirSync(dir, { mode: 0o700 });
+      const written: string[] = [];
+      const windows: string[][] = [];
+      const signals: number[] = [];
+      const recording = (p: Platform): Platform => {
+        const record =
+          <A extends unknown[], R>(call: (path: string, ...rest: A) => R) =>
+          (path: string, ...rest: A): R => {
             written.push(path);
-            p.files.symlink(target, path);
+            return call(path, ...rest);
+          };
+        return {
+          ...p,
+          env: { ...p.env, ...Object.fromEntries(xdg.map((name, i) => [name, dirs[i]])) },
+          files: {
+            ...p.files,
+            writeText: record(p.files.writeText),
+            createExclusive: record(p.files.createExclusive),
+            mkdirp: record(p.files.mkdirp),
+            remove: record(p.files.remove),
+            removeTree: record(p.files.removeTree),
+            chmod: record(p.files.chmod),
+            rename: (from, to) => {
+              written.push(from, to);
+              p.files.rename(from, to);
+            },
+            symlink: (target, path) => {
+              written.push(path);
+              p.files.symlink(target, path);
+            },
           },
-        },
-        processes: {
-          async startDetached(command, args, options) {
-            for (const path of [options.stdoutTo, options.stderrTo]) {
-              if (path !== undefined) written.push(path);
-            }
-            if (command !== WSL_EXE) return p.processes.startDetached(command, args, options);
-            windows.push([command, ...args]);
-            const at = args.indexOf('--exec');
-            const child = await p.processes.startDetached(
-              args[at + 1] ?? '',
-              args.slice(at + 2),
-              options, // in the stand-in C: drive of the sandbox
-            );
-            script = { child, procStart: procStartOf(child.pid) };
-            return child;
+          processes: {
+            async startDetached(command, args, options) {
+              for (const path of [options.stdoutTo, options.stderrTo]) {
+                if (path !== undefined) written.push(path);
+              }
+              if (command !== WSL_EXE) return p.processes.startDetached(command, args, options);
+              windows.push([command, ...args]);
+              const at = args.indexOf('--exec');
+              const child = await p.processes.startDetached(
+                args[at + 1] ?? '',
+                args.slice(at + 2),
+                options, // in the stand-in C: drive of the sandbox
+              );
+              script = { child, procStart: procStartOf(child.pid) };
+              return child;
+            },
+            signal(pid) {
+              signals.push(pid);
+              return false;
+            },
           },
-          signal(pid) {
-            signals.push(pid);
-            return false;
+          net: {
+            ...p.net,
+            listenHttp(where, handlers) {
+              if ('path' in where) written.push(where.path);
+              return p.net.listenHttp(where, handlers);
+            },
           },
-        },
-        net: {
-          ...p.net,
-          listenHttp(where, handlers) {
-            if ('path' in where) written.push(where.path);
-            return p.net.listenHttp(where, handlers);
-          },
-        },
+        };
       };
-    };
-    d.resumable(S1);
-    const test = await d.start({ platform: recording });
-    assert.equal(test.server.runtimeDir, join(d.s.skydeckHome, 'run'));
-    const page = await connectTestPage(t, d, test.server);
-    const result = await page.act({ kind: 'resume', sessionId: S1, cols: 80, rows: 24 });
-    assert.equal(result.ok, true, JSON.stringify(result));
-    const client = controlClient(d.platform.net, d.files.serverSock);
-    const deadline = performance.now() + WAIT_MS;
-    let state = (await client.status()).keepAlive;
-    while (state.state !== 'running') {
-      assert.ok(performance.now() < deadline, `the keep-alive running: ${JSON.stringify(state)}`);
-      await sleep(100);
-      state = (await client.status()).keepAlive;
-    }
-    assert.deepEqual(windows, [
-      [
-        WSL_EXE,
-        '-d',
-        'Test',
-        '-u',
-        d.platform.userName,
-        '--exec',
-        '/bin/sh',
-        join(d.platform.appRoot, 'bin', 'skydeck-keepalive'),
-        d.box.runtimeDir,
-      ],
-    ]);
-    await test.server.stop('done');
+      d.resumable(S1);
+      const test = await d.start({ platform: recording });
+      assert.equal(test.server.runtimeDir, join(d.s.skydeckHome, 'run'));
+      const page = await connectTestPage(t, d, test.server);
+      const result = await page.act({ kind: 'resume', sessionId: S1, cols: 80, rows: 24 });
+      assert.equal(result.ok, true, JSON.stringify(result));
+      const client = controlClient(d.platform.net, d.files.serverSock);
+      const deadline = performance.now() + WAIT_MS;
+      let state = (await client.status()).keepAlive;
+      while (state.state !== 'running') {
+        assert.ok(performance.now() < deadline, `the keep-alive running: ${JSON.stringify(state)}`);
+        await sleep(100);
+        state = (await client.status()).keepAlive;
+      }
+      assert.deepEqual(windows, [
+        [
+          WSL_EXE,
+          '-d',
+          'Test',
+          '-u',
+          d.platform.userName,
+          '--exec',
+          '/bin/sh',
+          join(d.platform.appRoot, 'bin', 'skydeck-keepalive'),
+          d.box.runtimeDir,
+        ],
+      ]);
+      await test.server.stop('done');
 
-    assert.ok(written.length > 0);
-    for (const path of written) {
-      assert.ok(path.startsWith(`${d.s.root}/`), `${path} is outside the sandbox`);
-    }
-    // The script's own files are in the runtime directory, and it wrote nowhere else.
-    assert.ok(existsSync(d.files.keepalivePid), 'keepalive.pid');
-    assert.ok(existsSync(d.files.keepaliveInterop), 'keepalive.interop');
-    for (const dir of dirs) {
-      assert.deepEqual(readdirSync(dir), [], `${dir} stays empty`);
-    }
-    assert.deepEqual(signals, [], 'the server signalled nothing');
-  });
+      assert.ok(written.length > 0);
+      for (const path of written) {
+        assert.ok(path.startsWith(`${d.s.root}/`), `${path} is outside the sandbox`);
+      }
+      // The script's own files are in the runtime directory, and it wrote nowhere else.
+      assert.ok(existsSync(d.files.keepalivePid), 'keepalive.pid');
+      assert.ok(existsSync(d.files.keepaliveInterop), 'keepalive.interop');
+      for (const dir of dirs) {
+        assert.deepEqual(readdirSync(dir), [], `${dir} stays empty`);
+      }
+      assert.deepEqual(signals, [], 'the server signalled nothing');
+    },
+  );
 });

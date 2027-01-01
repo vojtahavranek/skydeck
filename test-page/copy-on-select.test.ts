@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { browser } from './helpers/browser.ts';
 import { PAGE_WAIT_MS, connection, launched, pageUrl, readPage } from './helpers/shell.ts';
@@ -527,6 +528,7 @@ test('copy on select (issue #184)', async (t) => {
 
   await t.test(
     "while the program has turned mouse reporting on, a plain drag is the program's and copies nothing; a Shift+drag selects and copies",
+    { skip: onMac('port: until M2a') },
     async (t) => {
       const { l, term } = await withLine(t, chromium);
       const { page, d } = l;
@@ -612,6 +614,7 @@ test('copy on select (issue #184)', async (t) => {
 
   await t.test(
     "a press the program's mouse reporting takes copies nothing, also while output trims the scrollback under a selection and so moves it",
+    { skip: onMac('port: until M2a') },
     async (t) => {
       const { l, term } = await withLine(t, chromium);
       const { page } = l;

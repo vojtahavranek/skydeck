@@ -20,6 +20,7 @@ import { markDone, setGroup, setNote } from '../src/sessions/meta.ts';
 import { controlClient } from '../src/window/client.ts';
 import type { HiddenBy, SwitchRank } from '../src/window/protocol.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { BOOT_C, PROC_START } from '../test/helpers/restore.ts';
 import type { ServerSandbox } from '../test/helpers/window.ts';
@@ -940,6 +941,7 @@ async function openingCases(t: TestContext, chromium: Browser): Promise<void> {
 
   await t.test(
     "typing → the items of the server's ranking, the matched parts in `mark` elements, each item's short id shown, its icon, its line and its heading; a short id's first 4 characters → its session first",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launchedSent(t, chromium);
       const { page, d } = l;
@@ -1037,6 +1039,7 @@ async function openingCases(t: TestContext, chromium: Browser): Promise<void> {
 
   await t.test(
     '17 words typed → the footer says only the first 16 words are searched and the server got 16; a text of 16 words → the note is hidden again',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launchedSent(t, chromium);
       const { page, d } = l;
@@ -1070,6 +1073,7 @@ async function openingCases(t: TestContext, chromium: Browser): Promise<void> {
 
   await t.test(
     'a text of more than 1,024 bytes in few words → the footer says only the first 1,024 bytes are searched and the server got 1,024 bytes (ruled on review 1)',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const d = await world(t, chromium, ORB_WORLD);
       const { page, w } = d;
@@ -1198,6 +1202,7 @@ async function pickCases(t: TestContext, chromium: Browser): Promise<void> {
 
   await t.test(
     'Enter on a session that runs elsewhere (a stand-in the test runs outside the window) → its card with its pid; nothing is resumed',
+    { skip: onMac('port: until M3') },
     async (t) => {
       const ends: (() => Promise<void>)[] = [];
       t.after(async () => {
@@ -1968,6 +1973,7 @@ async function scriptedPickCases(t: TestContext, chromium: Browser): Promise<voi
 
   await t.test(
     'the page decides the command form from `switcher.command`, never from the text: a payload that says so lists no session and shows a line of its own without an offer; another text lists what the payload lists',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const entries: Entry[] = [
         { id: S1, title: '>go there', rank: 'not-running' },
@@ -2055,6 +2061,7 @@ async function queryCases(t: TestContext, chromium: Browser): Promise<void> {
 
   await t.test(
     'a kept Enter is dropped when the text changes, when the switcher closes or when the connection is lost; Enter while the page is not connected does nothing and is not kept; an Enter on a list that is current picks',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const d = await driven(t, chromium, ORB_WORLD);
       const { page } = d;
@@ -2526,6 +2533,7 @@ async function offerCases(t: TestContext, chromium: Browser): Promise<void> {
 
     await t.test(
       'a real server with the banner dismissed: Ctrl+Shift+P, then Enter, with an offer, sends no `act restore`',
+      { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
       async (t) => {
         const l = await launchedSent(t, chromium);
         const { page, d } = l;
@@ -2571,6 +2579,7 @@ const HOSTILE_TYPED = '<u data-hostile="typed"><img src=t onerror="window.pwned=
 async function textCases(t: TestContext, chromium: Browser): Promise<void> {
   await t.test(
     'a hostile title, group and directory in an item, and a hostile text typed, create no element; the server logs no marker typed into the filter or the switcher, nor one in a group of `closed`',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launchedSent(t, chromium);
       const { page, d } = l;

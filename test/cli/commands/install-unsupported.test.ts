@@ -1,6 +1,6 @@
 // `skydeck install` on a system skydeck cannot work on (follow-up F23): with no boot id
-// (/proc/sys/kernel/random/boot_id, design 5.5), as on macOS, no hook event would be recorded and no
-// session would show as running. Install says so in one line and ends with exit 1 before it asks,
+// (/proc/sys/kernel/random/boot_id, design 5.5) no hook event would be recorded and no session
+// would show as running. Install says so in one line and ends with exit 1 before it asks,
 // reads or changes anything. It is decided by the boot id, not by the system's name: these tests
 // run on Linux with the fake /proc's boot id taken away.
 import assert from 'node:assert/strict';
@@ -24,8 +24,8 @@ import { testPlatform } from '../../helpers/platform.ts';
 import type { TestPlatform } from '../../helpers/platform.ts';
 
 const REFUSAL =
-  'skydeck works on Linux and on Windows with WSL2 (run inside WSL) only: this system has no ' +
-  '/proc/sys/kernel/random/boot_id (macOS is not supported yet); nothing was changed\n';
+  'skydeck works on Linux, on Windows with WSL2 (run inside WSL) and on a Mac only: this system ' +
+  'has no /proc/sys/kernel/random/boot_id; nothing was changed\n';
 
 /** A settings file in other formatting than skydeck's, so that any write of it changes bytes. */
 const SETTINGS = '{ "model": "opus",\n  "hooks": {} }';
@@ -176,6 +176,22 @@ describe('install: a system without a boot id is refused before anything', () =>
     assert.deepEqual(r.reads, []);
     assert.deepEqual(d.runner.calls, []);
     assert.deepEqual(tree(d.sandbox.root), before);
+  });
+
+  test('on a Mac the lines name what the boot id is read from there', async (t) => {
+    const d = machine(t, true);
+    d.proc.setBootId(null);
+    const none = await install({ ...d.platform, system: 'mac' });
+    assert.equal(none.code, 1);
+    assert.match(none.stderr, /this system has no kern\.bootsessionuuid; nothing was changed\n$/);
+
+    const bootId = (): string => {
+      throw Object.assign(new SkydeckError('x'), { code: 'ENOENT' });
+    };
+    const proc = { ...d.platform.proc, bootId };
+    const failed = await install({ ...d.platform, system: 'mac', proc });
+    assert.equal(failed.code, 1);
+    assert.match(failed.stderr, /^skydeck: cannot read kern\.bootsessionuuid \(ENOENT\), which/);
   });
 
   test('install --help still prints the usage with no boot id', async (t) => {

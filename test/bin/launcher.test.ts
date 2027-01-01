@@ -18,6 +18,7 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
 
@@ -420,8 +421,11 @@ function launchReported(
   };
 }
 
+const READS_PROC = onMac('the stand-in for node reads its limits from /proc');
+
 /** The hard core limit of this test process: a number of bytes, or `unlimited`. */
 function ownCoreHardLimit(): string {
+  if (READS_PROC !== false) return 'not read'; // this file must load; each case that asks skips
   const line = readFileSync('/proc/self/limits', 'utf8')
     .split('\n')
     .find((l) => l.startsWith('Max core file size'));
@@ -500,7 +504,7 @@ const LIMIT_NOT_SET =
 describe('bin/skydeck serve: the core limit (S2 2)', () => {
   test(
     'with python3: node sees the soft limit it had in SKYDECK_CORE_SOFT, runs with a soft limit of 1 byte and the same hard limit',
-    { skip: needsHardAboveZero },
+    { skip: READS_PROC || needsHardAboveZero },
     (t) => {
       const s = serveSandbox(t, true);
 
@@ -517,7 +521,7 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
 
   test(
     'a soft and a hard limit that are numbers: the soft one in bytes, the hard one kept',
-    { skip: needsUnlimitedHard },
+    { skip: READS_PROC || needsUnlimitedHard },
     (t) => {
       const s = serveSandbox(t, true);
 
@@ -532,20 +536,24 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
     },
   );
 
-  test('an unlimited soft limit is recorded as unlimited', { skip: needsUnlimitedHard }, (t) => {
-    const s = serveSandbox(t, true);
+  test(
+    'an unlimited soft limit is recorded as unlimited',
+    { skip: READS_PROC || needsUnlimitedHard },
+    (t) => {
+      const s = serveSandbox(t, true);
 
-    const r = launchReported('ulimit -S -c unlimited', ['serve'], s.env());
+      const r = launchReported('ulimit -S -c unlimited', ['serve'], s.env());
 
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.field('core-soft'), 'unlimited');
-    assert.equal(r.field('limit-soft'), '1');
-    assert.equal(r.field('limit-hard'), 'unlimited');
-  });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.field('core-soft'), 'unlimited');
+      assert.equal(r.field('limit-soft'), '1');
+      assert.equal(r.field('limit-hard'), 'unlimited');
+    },
+  );
 
   test(
     'a SKYDECK_CORE_SOFT the caller had is replaced by the limit found',
-    { skip: needsHardAboveZero },
+    { skip: READS_PROC || needsHardAboveZero },
     (t) => {
       const s = serveSandbox(t, true);
 
@@ -555,61 +563,73 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
     },
   );
 
-  test('hard limit 0: node still runs, without SKYDECK_CORE_SOFT, and server.log gains one line', (t) => {
-    const s = serveSandbox(t, true);
-    const log = serverLogWithOneLine(join(s.skydeckHome, 'state'));
+  test(
+    'hard limit 0: node still runs, without SKYDECK_CORE_SOFT, and server.log gains one line',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
+      const log = serverLogWithOneLine(join(s.skydeckHome, 'state'));
 
-    const r = launchReported(
-      'ulimit -S -c 0 && ulimit -H -c 0',
-      ['serve'],
-      s.env({ SKYDECK_CORE_SOFT: '12345' }),
-    );
+      const r = launchReported(
+        'ulimit -S -c 0 && ulimit -H -c 0',
+        ['serve'],
+        s.env({ SKYDECK_CORE_SOFT: '12345' }),
+      );
 
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.field('node'), 'reporting');
-    assert.equal(r.field('core-soft'), 'unset');
-    assert.equal(r.field('limit-soft'), '0');
-    assert.equal(r.field('limit-hard'), '0');
-    const lines = readFileSync(log, 'utf8').split('\n');
-    assert.equal(lines.length, 3, lines.join('\n')); // the earlier line, the new one, ''
-    assert.match(lines[1] ?? '', LIMIT_NOT_SET);
-    assert.match(lines[1] ?? '', /hard limit is 0/);
-    assert.equal(r.stderr, '');
-  });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.field('node'), 'reporting');
+      assert.equal(r.field('core-soft'), 'unset');
+      assert.equal(r.field('limit-soft'), '0');
+      assert.equal(r.field('limit-hard'), '0');
+      const lines = readFileSync(log, 'utf8').split('\n');
+      assert.equal(lines.length, 3, lines.join('\n')); // the earlier line, the new one, ''
+      assert.match(lines[1] ?? '', LIMIT_NOT_SET);
+      assert.match(lines[1] ?? '', /hard limit is 0/);
+      assert.equal(r.stderr, '');
+    },
+  );
 
-  test('hard limit 0 and no state directory yet: the line goes to stderr, nothing is created', (t) => {
-    const s = serveSandbox(t, true);
+  test(
+    'hard limit 0 and no state directory yet: the line goes to stderr, nothing is created',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
 
-    const r = launchReported('ulimit -S -c 0 && ulimit -H -c 0', ['serve'], s.env());
+      const r = launchReported('ulimit -S -c 0 && ulimit -H -c 0', ['serve'], s.env());
 
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.field('node'), 'reporting');
-    assert.match(r.stderr.trimEnd(), LIMIT_NOT_SET);
-    assert.equal(existsSync(join(s.skydeckHome, 'state')), false);
-  });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.field('node'), 'reporting');
+      assert.match(r.stderr.trimEnd(), LIMIT_NOT_SET);
+      assert.equal(existsSync(join(s.skydeckHome, 'state')), false);
+    },
+  );
 
-  test('the state directory is found as the launcher finds the data directory (D26)', (t) => {
-    const s = serveSandbox(t, true);
-    const xdgState = join(s.root, 'xdg-state');
-    const cases: ReadonlyArray<readonly [Record<string, string | undefined>, string]> = [
-      [{ SKYDECK_HOME: undefined, XDG_STATE_HOME: xdgState }, join(xdgState, 'skydeck')],
-      [{ SKYDECK_HOME: '', XDG_STATE_HOME: xdgState }, join(xdgState, 'skydeck')],
-      [
-        { SKYDECK_HOME: 'rel-home', XDG_STATE_HOME: 'rel-state' },
-        join(s.home, '.local/state/skydeck'),
-      ],
-      [{ SKYDECK_HOME: undefined }, join(s.home, '.local/state/skydeck')],
-    ];
-    for (const [extra, stateDir] of cases) {
-      const log = serverLogWithOneLine(stateDir);
+  test(
+    'the state directory is found as the launcher finds the data directory (D26)',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
+      const xdgState = join(s.root, 'xdg-state');
+      const cases: ReadonlyArray<readonly [Record<string, string | undefined>, string]> = [
+        [{ SKYDECK_HOME: undefined, XDG_STATE_HOME: xdgState }, join(xdgState, 'skydeck')],
+        [{ SKYDECK_HOME: '', XDG_STATE_HOME: xdgState }, join(xdgState, 'skydeck')],
+        [
+          { SKYDECK_HOME: 'rel-home', XDG_STATE_HOME: 'rel-state' },
+          join(s.home, '.local/state/skydeck'),
+        ],
+        [{ SKYDECK_HOME: undefined }, join(s.home, '.local/state/skydeck')],
+      ];
+      for (const [extra, stateDir] of cases) {
+        const log = serverLogWithOneLine(stateDir);
 
-      const r = launchReported('ulimit -S -c 0 && ulimit -H -c 0', ['serve'], s.env(extra));
+        const r = launchReported('ulimit -S -c 0 && ulimit -H -c 0', ['serve'], s.env(extra));
 
-      assert.equal(r.field('node'), 'reporting', JSON.stringify(extra));
-      assert.equal(readFileSync(log, 'utf8').split('\n').length, 3, JSON.stringify(extra));
-      assert.equal(r.stderr, '', JSON.stringify(extra));
-    }
-  });
+        assert.equal(r.field('node'), 'reporting', JSON.stringify(extra));
+        assert.equal(readFileSync(log, 'utf8').split('\n').length, 3, JSON.stringify(extra));
+        assert.equal(r.stderr, '', JSON.stringify(extra));
+      }
+    },
+  );
 
   test('without python3: node runs directly, with its limits as they were and no SKYDECK_CORE_SOFT', (t) => {
     const s = serveSandbox(t, false);
@@ -623,38 +643,50 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
     assert.equal(r.field('limit-hard'), r.field('before-hard'));
   });
 
-  test('without python3: server.log gains one line saying the dumps are not prevented', (t) => {
-    const s = serveSandbox(t, false);
-    const log = serverLogWithOneLine(join(s.skydeckHome, 'state'));
+  test(
+    'without python3: server.log gains one line saying the dumps are not prevented',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, false);
+      const log = serverLogWithOneLine(join(s.skydeckHome, 'state'));
 
-    const r = launchReported('', ['serve'], s.env());
+      const r = launchReported('', ['serve'], s.env());
 
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.field('node'), 'reporting');
-    const lines = readFileSync(log, 'utf8').split('\n');
-    assert.equal(lines.length, 3, lines.join('\n'));
-    assert.match(lines[1] ?? '', NO_PYTHON3);
-    assert.equal(r.stderr, '');
-  });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.field('node'), 'reporting');
+      const lines = readFileSync(log, 'utf8').split('\n');
+      assert.equal(lines.length, 3, lines.join('\n'));
+      assert.match(lines[1] ?? '', NO_PYTHON3);
+      assert.equal(r.stderr, '');
+    },
+  );
 
-  test('without python3 and no state directory: the line goes to stderr, nothing is created', (t) => {
-    const s = serveSandbox(t, false);
+  test(
+    'without python3 and no state directory: the line goes to stderr, nothing is created',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, false);
 
-    const r = launchReported('', ['serve'], s.env());
+      const r = launchReported('', ['serve'], s.env());
 
-    assert.equal(r.field('node'), 'reporting');
-    assert.match(r.stderr.trimEnd(), NO_PYTHON3);
-    assert.equal(existsSync(join(s.skydeckHome, 'state')), false);
-  });
+      assert.equal(r.field('node'), 'reporting');
+      assert.match(r.stderr.trimEnd(), NO_PYTHON3);
+      assert.equal(existsSync(join(s.skydeckHome, 'state')), false);
+    },
+  );
 
-  test('without python3, no state directory and stderr a pipe nobody reads: node still runs', (t) => {
-    const s = serveSandbox(t, false);
+  test(
+    'without python3, no state directory and stderr a pipe nobody reads: node still runs',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, false);
 
-    const r = launchReported(stderrToAPipeNobodyReads(s), ['serve'], s.env());
+      const r = launchReported(stderrToAPipeNobodyReads(s), ['serve'], s.env());
 
-    assert.equal(r.status, 0);
-    assert.equal(r.field('node'), 'reporting');
-  });
+      assert.equal(r.status, 0);
+      assert.equal(r.field('node'), 'reporting');
+    },
+  );
 
   test('with python3: every argument reaches node untouched', (t) => {
     const s = serveSandbox(t, true);
@@ -675,20 +707,24 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
     assert.equal(r.field('node'), 'explicit');
   });
 
-  test('with python3: a node that cannot be executed is one line on stderr and exit 127, as without', (t) => {
-    const s = serveSandbox(t, true);
-    // Where the limit cannot be set (a hard limit of 0), its line goes to server.log, not stderr.
-    serverLogWithOneLine(join(s.skydeckHome, 'state'));
-    // Executable, so the launcher's check passes, but its interpreter does not exist.
-    const broken = join(s.root, 'broken-node');
-    writeFileSync(broken, '#!/no/such/interpreter\n');
-    chmodSync(broken, 0o755);
+  test(
+    'with python3: a node that cannot be executed is one line on stderr and exit 127, as without',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
+      // Where the limit cannot be set (a hard limit of 0), its line goes to server.log, not stderr.
+      serverLogWithOneLine(join(s.skydeckHome, 'state'));
+      // Executable, so the launcher's check passes, but its interpreter does not exist.
+      const broken = join(s.root, 'broken-node');
+      writeFileSync(broken, '#!/no/such/interpreter\n');
+      chmodSync(broken, 0o755);
 
-    const r = launchReported('', ['serve'], s.env({ SKYDECK_NODE: broken }));
+      const r = launchReported('', ['serve'], s.env({ SKYDECK_NODE: broken }));
 
-    assert.equal(r.status, 127);
-    assert.match(r.stderr, /^skydeck: cannot run '.*broken-node': .+\n$/);
-  });
+      assert.equal(r.status, 127);
+      assert.match(r.stderr, /^skydeck: cannot run '.*broken-node': .+\n$/);
+    },
+  );
 
   test('with python3: hard limit 0, no state directory and stderr closed: node still runs', (t) => {
     const s = serveSandbox(t, true);
@@ -700,30 +736,38 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
     assert.equal(r.field('core-soft'), 'unset');
   });
 
-  test('with python3: hard limit 0, no state directory and stderr a pipe nobody reads: node still runs', (t) => {
-    const s = serveSandbox(t, true);
-    const setup = `ulimit -S -c 0 && ulimit -H -c 0\n${stderrToAPipeNobodyReads(s)}`;
+  test(
+    'with python3: hard limit 0, no state directory and stderr a pipe nobody reads: node still runs',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
+      const setup = `ulimit -S -c 0 && ulimit -H -c 0\n${stderrToAPipeNobodyReads(s)}`;
 
-    const r = launchReported(setup, ['serve'], s.env());
+      const r = launchReported(setup, ['serve'], s.env());
 
-    assert.equal(r.status, 0);
-    assert.equal(r.field('node'), 'reporting');
-  });
+      assert.equal(r.status, 0);
+      assert.equal(r.field('node'), 'reporting');
+    },
+  );
 
-  test('with python3: a node that cannot be executed, with stderr a pipe nobody reads, still exits 127', (t) => {
-    const s = serveSandbox(t, true);
-    const broken = join(s.root, 'broken-node');
-    writeFileSync(broken, '#!/no/such/interpreter\n');
-    chmodSync(broken, 0o755);
+  test(
+    'with python3: a node that cannot be executed, with stderr a pipe nobody reads, still exits 127',
+    { skip: READS_PROC },
+    (t) => {
+      const s = serveSandbox(t, true);
+      const broken = join(s.root, 'broken-node');
+      writeFileSync(broken, '#!/no/such/interpreter\n');
+      chmodSync(broken, 0o755);
 
-    const r = launchReported(
-      stderrToAPipeNobodyReads(s),
-      ['serve'],
-      s.env({ SKYDECK_NODE: broken }),
-    );
+      const r = launchReported(
+        stderrToAPipeNobodyReads(s),
+        ['serve'],
+        s.env({ SKYDECK_NODE: broken }),
+      );
 
-    assert.equal(r.status, 127);
-  });
+      assert.equal(r.status, 127);
+    },
+  );
 
   test('with python3: a node that cannot be executed, with stderr closed, still exits 127', (t) => {
     const s = serveSandbox(t, true);
@@ -746,7 +790,7 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
 
   test(
     'with python3: node gets the environment any command gets, plus SKYDECK_CORE_SOFT only',
-    { skip: needsHardAboveZero },
+    { skip: READS_PROC || needsHardAboveZero },
     (t) => {
       const s = serveSandbox(t, true);
       // No LANG or LC_*: python3 would set LC_CTYPE=C.UTF-8 in its own environment (PEP 538).
@@ -792,7 +836,7 @@ describe('bin/skydeck serve: the core limit (S2 2)', () => {
       ['the caller ignores SIGPIPE, SIGXFSZ and SIGUSR1', "trap '' PIPE XFSZ USR1"],
     ];
     for (const [name, setup] of callers) {
-      test(name, (t) => {
+      test(name, { skip: READS_PROC }, (t) => {
         const withPython = serveSandbox(t, true);
         const without = serveSandbox(t, false);
 

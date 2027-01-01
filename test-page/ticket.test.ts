@@ -15,6 +15,7 @@ import type { Browser, Page } from 'playwright';
 import { setLabel, setTicket } from '../src/sessions/meta.ts';
 import { windowChip } from '../src/window/view/chip.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import {
@@ -487,6 +488,7 @@ test("F18: a session's ticket in the header, its dialog and the filter", async (
 
   await t.test(
     "the dialog: `t` and the header's button open it with one field — the address, or empty —, its placeholder `a link` and the key only with ticketUrl; Enter sends `act ticket`; a refusal stays in the dialog with the server's words and the text; `ok` closes it with the keyboard where it was; Esc closes it; `t` before the list carries `selected` says to press it again",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const s = await scripted(t, chromium, {
         open: [resting(S1, { title: 'first' }), resting(S2, { title: 'second' })],
@@ -595,6 +597,7 @@ test("F18: a session's ticket in the header, its dialog and the filter", async (
 
   await t.test(
     'the real server with ticketUrl: `t`, a key and Enter save the filled address and the chip shows the key, its click opens the address; the header button, a whole link and Enter replace it; a refusal shows its words; the filter finds the session by the ticket; an empty text removes it',
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium, {
         config: { ticketUrl: 'https://example.com/browse/{key}' },
