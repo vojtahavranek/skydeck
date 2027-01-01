@@ -13,7 +13,8 @@ import type { EnvDigestAnswer } from './protocol.ts';
 
 /**
  * Different in every shell for no reason: no restart of the server makes them equal. Not from
- * env.ts, so the test that ties the list to env.ts does not look for them there.
+ * env.ts, so the test that ties the list to env.ts does not look for them there; the last is, but
+ * that test finds only names in capitals.
  */
 export const NO_REASON_NAMES: readonly string[] = [
   'SHLVL',
@@ -27,6 +28,7 @@ export const NO_REASON_NAMES: readonly string[] = [
   'ATUIN_HISTORY_ID',
   'SSH_CONNECTION',
   'SSH_CLIENT',
+  '__CFBundleIdentifier',
 ];
 /** A terminal program's own per-window variables, by family. Not from env.ts either. */
 export const NO_REASON_PREFIXES: readonly string[] = [
@@ -61,6 +63,8 @@ export const SKIPPED_NAMES: readonly string[] = [
   'VTE_VERSION',
   'KITTY_WINDOW_ID',
   'ITERM_SESSION_ID',
+  'TERM_SESSION_ID',
+  'ITERM_PROFILE',
   'CLAUDE_CODE_SSE_PORT',
   'ENABLE_IDE_INTEGRATION',
   'GPG_TTY',

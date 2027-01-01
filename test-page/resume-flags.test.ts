@@ -14,6 +14,7 @@ import type { Browser, Page } from 'playwright';
 import { lockKey } from '../src/sessions/resume.ts';
 import { controlClient } from '../src/window/client.ts';
 import { splitFlags } from '../src/window/flags.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
 import { flagsText } from '../web/favourite-text.js';
@@ -756,6 +757,7 @@ async function endAndClose(t: TestContext, l: Launched, term: string): Promise<v
 async function realServerCases(t: TestContext, chromium: Browser): Promise<void> {
   await t.test(
     'a real server: resumed with other flags, the stand-in runs with them in place of the recorded ones; the header shows them once it has started, in a second window too; after /exit and Close, Will run and the field hold them, and a plain Resume here passes them on',
+    { skip: onMac('port: until M3') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);
@@ -810,6 +812,7 @@ async function realServerCases(t: TestContext, chromium: Browser): Promise<void>
 
   await t.test(
     "a real server: the ended bar's Other flags… (a click, then f from the list) closes the terminal as Close does and shows the resume card with the form open, filled and holding the keyboard; Start resumes with the field's flags; Esc leaves the plain card",
+    { skip: onMac('port: until M3') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);

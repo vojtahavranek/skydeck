@@ -6,9 +6,9 @@ import { join } from 'node:path';
 import { nsFromMs } from '../platform/time.ts';
 import type { Files, Ns, Proc } from '../platform/types.ts';
 import { isSessionId } from './launch.ts';
-import { procStartFromStat } from './procstat.ts';
+import { procStartFromLstart, procStartFromStat } from './procstat.ts';
 
-/** A process as recorded: the boot it ran in, its pid, and field 22 of its stat line. */
+/** A process as recorded: the boot it ran in, its pid and its start (field 22 of its stat line). */
 export interface ProcessKey {
   bootId: string;
   pid: number;
@@ -20,7 +20,7 @@ export interface LiveFile {
   pid: number;
   sessionId: string;
   cwd: string | null;
-  procStart: number | null; // the file's procStart string parsed as an integer
+  procStart: number | null; // the file's procStart as a number (procStartOf)
   entrypoint: string | null;
   name: string | null;
   status: string | null; // 'idle' | 'busy' | 'waiting' | anything else, as found
@@ -54,14 +54,16 @@ function nsFromEpochMs(value: unknown): Ns | null {
   return nsFromMs(Math.trunc(value));
 }
 
-/** `procStart` is a decimal string (D2); a safe non-negative integer is taken as it is. */
+/**
+ * `procStart` is a decimal string (D2); a safe non-negative integer is taken as it is. On a Mac it
+ * is the text of `ps -o lstart=` in UTC (design 14).
+ */
 function procStartOf(value: unknown): number | null {
+  if (typeof value === 'string' && !/^[0-9]+$/.test(value)) {
+    return procStartFromLstart(value, 'utc');
+  }
   const number =
-    typeof value === 'string' && /^[0-9]+$/.test(value)
-      ? Number(value)
-      : typeof value === 'number'
-        ? value
-        : null;
+    typeof value === 'string' ? Number(value) : typeof value === 'number' ? value : null;
   return number !== null && Number.isSafeInteger(number) && number >= 0 ? number : null;
 }
 

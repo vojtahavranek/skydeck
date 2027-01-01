@@ -21,6 +21,7 @@ import type { TestContext } from 'node:test';
 import type { Browser, Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { HANDLE_TITLE, LIST_WIDTH_KEY } from '../web/list-width-text.js';
 import { browser, newContext, newPage } from './helpers/browser.ts';
@@ -1145,6 +1146,7 @@ await test('the list’s width (issue #192)', async (t) => {
   for (const where of ['terminal', 'list'] as const) {
     await t.test(
       `the keyboard in the ${where}: a press, a drag over the rows and over the terminal, a double click, a secondary and a middle press leave it there, select no text and no row, and send the terminal’s program nothing (it asked for the mouse); the next key goes where it went before`,
+      { skip: onMac("a Mac's Chromium selects at a secondary press") },
       async (t) => {
         const { page, d, problems } = await opened(t, chromium, {
           snap: '\x1b[?1003h\x1b[?1006hready',

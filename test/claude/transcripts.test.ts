@@ -22,6 +22,7 @@ import {
 import type { TranscriptFacts, TranscriptFile } from '../../src/claude/transcripts.ts';
 import { isoFromNs, nsFromIso } from '../../src/platform/time.ts';
 import type { Files, Ns } from '../../src/platform/types.ts';
+import { onMac } from '../helpers/mac.ts';
 import { S1, S2, S3, SEC, T0, testPlatform } from '../helpers/platform.ts';
 
 const recordsFixture = (): string[] =>
@@ -72,37 +73,44 @@ const ALL_NULL: TranscriptFacts = {
 
 // --- listTranscriptFiles -------------------------------------------------------------------------
 
-test('listTranscriptFiles returns the uuid.jsonl files two levels deep, sorted by path', (t) => {
-  const { platform, places } = testPlatform(t);
-  const c = places.claudeHome;
-  const demo = join(c, 'projects', '-home-dev-projects-demo');
-  const other = join(c, 'projects', 'other');
-  mkdirSync(join(demo, S1, 'subagents'), { recursive: true });
-  mkdirSync(join(demo, `${S3}.jsonl`), { recursive: true });
-  mkdirSync(other, { recursive: true });
-  writeFileSync(join(other, `${S2}.jsonl`), 'xy\n');
-  writeFileSync(join(demo, `${S1}.jsonl`), 'abc\n');
-  writeFileSync(join(demo, S1, 'subagents', 'agent-1.jsonl'), 'nested\n');
-  writeFileSync(join(demo, `${S1}.jsonl.bak`), 'bak\n');
-  writeFileSync(join(demo, `${S1} (copy).jsonl`), 'copy\n');
-  writeFileSync(join(demo, `${S1.toUpperCase()}.jsonl`), 'upper\n');
-  writeFileSync(join(demo, 'notes.txt'), 'notes\n');
-  writeFileSync(join(c, 'projects', `${S3}.jsonl`), 'one level deep\n');
-  writeFileSync(join(demo, S1, 'subagents', `${S3}.jsonl`), 'three levels\n');
-  writeFileSync(join(c, 'projects', 'README.md'), 'text\n');
+test(
+  'listTranscriptFiles returns the uuid.jsonl files two levels deep, sorted by path',
+  { skip: onMac("a Mac's file system does not tell A from a") },
+  (t) => {
+    const { platform, places } = testPlatform(t);
+    const c = places.claudeHome;
+    const demo = join(c, 'projects', '-home-dev-projects-demo');
+    const other = join(c, 'projects', 'other');
+    mkdirSync(join(demo, S1, 'subagents'), { recursive: true });
+    mkdirSync(join(demo, `${S3}.jsonl`), { recursive: true });
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, `${S2}.jsonl`), 'xy\n');
+    writeFileSync(join(demo, `${S1}.jsonl`), 'abc\n');
+    writeFileSync(join(demo, S1, 'subagents', 'agent-1.jsonl'), 'nested\n');
+    writeFileSync(join(demo, `${S1}.jsonl.bak`), 'bak\n');
+    writeFileSync(join(demo, `${S1} (copy).jsonl`), 'copy\n');
+    writeFileSync(join(demo, `${S1.toUpperCase()}.jsonl`), 'upper\n');
+    writeFileSync(join(demo, 'notes.txt'), 'notes\n');
+    writeFileSync(join(c, 'projects', `${S3}.jsonl`), 'one level deep\n');
+    writeFileSync(join(demo, S1, 'subagents', `${S3}.jsonl`), 'three levels\n');
+    writeFileSync(join(c, 'projects', 'README.md'), 'text\n');
 
-  const { files: listed, unreadable } = listTranscriptFiles(platform.files, c);
-  assert.deepEqual(
-    listed.map((f) => [f.path, f.sessionId, f.size]),
-    [
-      [join(demo, `${S1}.jsonl`), S1, 4],
-      [join(other, `${S2}.jsonl`), S2, 3],
-    ],
-  );
-  assert.equal(listed[0]?.mtimeNs, statSync(join(demo, `${S1}.jsonl`), { bigint: true }).mtimeNs);
-  assert.equal(listed[1]?.mtimeNs, statSync(join(other, `${S2}.jsonl`), { bigint: true }).mtimeNs);
-  assert.deepEqual(unreadable, []);
-});
+    const { files: listed, unreadable } = listTranscriptFiles(platform.files, c);
+    assert.deepEqual(
+      listed.map((f) => [f.path, f.sessionId, f.size]),
+      [
+        [join(demo, `${S1}.jsonl`), S1, 4],
+        [join(other, `${S2}.jsonl`), S2, 3],
+      ],
+    );
+    assert.equal(listed[0]?.mtimeNs, statSync(join(demo, `${S1}.jsonl`), { bigint: true }).mtimeNs);
+    assert.equal(
+      listed[1]?.mtimeNs,
+      statSync(join(other, `${S2}.jsonl`), { bigint: true }).mtimeNs,
+    );
+    assert.deepEqual(unreadable, []);
+  },
+);
 
 test('listTranscriptFiles sorts by the whole path, not by folder name then file name', (t) => {
   const { platform, places } = testPlatform(t);

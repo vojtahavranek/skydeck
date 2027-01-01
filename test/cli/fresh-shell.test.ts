@@ -23,6 +23,7 @@ import type { FreshShell } from '../../src/cli/fresh-shell.ts';
 import type { Platform } from '../../src/platform/types.ts';
 import { comparableEnvironment } from '../../src/window/env-compare.ts';
 import { procStartOf, stillRuns, until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { realTestPlatform } from '../helpers/platform.ts';
 import { loginShellStandin, shellStandin } from '../helpers/shell-standin.ts';
 
@@ -142,37 +143,41 @@ function platformWith(t: TestContext, shell?: (root: string) => string | null): 
 }
 
 describe('the fresh shell: the run (the stand-in only)', () => {
-  test('it is started once, as -i -l -c <the command>, in the home, a session leader, stdin and stderr /dev/null, with exactly the base environment', async (t) => {
-    const { platform, sandbox } = realTestPlatform(t);
-    const standin = loginShellStandin(sandbox, 'bash', { before: 'export ADDED=1' });
-    const on = {
-      ...platform,
-      loginShell: standin.path,
-      env: { ...platform.env, LANG: 'C.UTF-8', MARKED: 'not-in-the-base' },
-    };
+  test(
+    'it is started once, as -i -l -c <the command>, in the home, a session leader, stdin and stderr /dev/null, with exactly the base environment',
+    { skip: onMac('a Mac cannot tell the stand-in what its input is') },
+    async (t) => {
+      const { platform, sandbox } = realTestPlatform(t);
+      const standin = loginShellStandin(sandbox, 'bash', { before: 'export ADDED=1' });
+      const on = {
+        ...platform,
+        loginShell: standin.path,
+        env: { ...platform.env, LANG: 'C.UTF-8', MARKED: 'not-in-the-base' },
+      };
 
-    const result = await freshShellEnvironment(on, 5000);
+      const result = await freshShellEnvironment(on, 5000);
 
-    assert.deepEqual(compared(result), { ADDED: '1' });
-    const starts = standin.starts();
-    assert.equal(starts.length, 1);
-    const [start] = starts;
-    assert.ok(start !== undefined);
-    assert.equal(start.args.length, 4);
-    assert.deepEqual(start.args.slice(0, 3), ['-i', '-l', '-c']);
-    const markers =
-      /^\/bin\/sh -c 'printf "%s\\0" ([0-9a-f]{32}); \/usr\/bin\/env -0; printf "%s\\0" ([0-9a-f]{32})'$/.exec(
-        start.args[3] ?? '',
-      );
-    assert.ok(markers !== null, start.args[3]);
-    assert.notEqual(markers[1], markers[2], 'two markers, each of its own');
-    assert.equal(start.stdin, '/dev/null');
-    assert.equal(start.stderr, '/dev/null');
-    assert.equal(start.sessionLeader, true);
-    assert.deepEqual(start.env, baseEnvironment(on));
-    assert.equal(start.env['HOME'], sandbox.home);
-    assert.equal(start.cwd, realpathSync(sandbox.home), 'started in the home');
-  });
+      assert.deepEqual(compared(result), { ADDED: '1' });
+      const starts = standin.starts();
+      assert.equal(starts.length, 1);
+      const [start] = starts;
+      assert.ok(start !== undefined);
+      assert.equal(start.args.length, 4);
+      assert.deepEqual(start.args.slice(0, 3), ['-i', '-l', '-c']);
+      const markers =
+        /^\/bin\/sh -c 'printf "%s\\0" ([0-9a-f]{32}); \/usr\/bin\/env -0; printf "%s\\0" ([0-9a-f]{32})'$/.exec(
+          start.args[3] ?? '',
+        );
+      assert.ok(markers !== null, start.args[3]);
+      assert.notEqual(markers[1], markers[2], 'two markers, each of its own');
+      assert.equal(start.stdin, '/dev/null');
+      assert.equal(start.stderr, '/dev/null');
+      assert.equal(start.sessionLeader, true);
+      assert.deepEqual(start.env, baseEnvironment(on));
+      assert.equal(start.env['HOME'], sandbox.home);
+      assert.equal(start.cwd, realpathSync(sandbox.home), 'started in the home');
+    },
+  );
 
   test('it runs in the platform’s home folder, not where the runner would start it', async (t) => {
     const { platform, sandbox } = realTestPlatform(t);

@@ -383,6 +383,8 @@ export interface WelcomeMessage {
    */
   shortcut?: boolean;
   nowNs: NsText;
+  /** Sent only by a server on a Mac: the page's words and the terminal's font (S2 8.2.2, 12.6). */
+  system?: 'mac';
 }
 export interface PongMessage {
   t: 'pong';

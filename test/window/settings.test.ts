@@ -58,6 +58,7 @@ const SHOWN_ONLY = [
   'claudeHome',
   'ticketStatus',
   'buttons',
+  'window.browser',
   'window.edge',
   'window.profileDir',
   'window.appId',
@@ -1060,5 +1061,72 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.ok(!UNSAFE.test(payload.problem), JSON.stringify(payload.problem));
     const refused = w.settings.set('prRefreshMinutes', 9);
     assert.ok(!refused.ok && !UNSAFE.test(refused.payload.problem ?? ''));
+  });
+});
+
+describe('the settings on a Mac', () => {
+  const onAMac = (w: World): Settings =>
+    createSettings({
+      deck: {
+        ...w.d.deck,
+        platform: {
+          ...w.d.deck.platform,
+          env: { ...w.d.deck.platform.env, SKYDECK_TEST_CONFIG_SYSTEM: undefined },
+          system: 'mac',
+        },
+      },
+      log: () => {},
+    });
+  const WSL_ONLY = ['window.edge', 'window.appId', 'window.keepAlive', 'window.links'];
+
+  test("the rows that are not a Mac's are not sent, every other one is; its words name a Mac's things", (t) => {
+    const w = world(t, {});
+    const keys = (settings: Settings): string[] => settings.payload().settings.map((s) => s.key);
+    assert.deepEqual(keys(w.settings), Object.keys(SETTINGS), 'elsewhere every row');
+    assert.deepEqual(
+      keys(onAMac(w)),
+      Object.keys(SETTINGS).filter((key) => !WSL_ONLY.includes(key)),
+    );
+    const { settings } = onAMac(w).payload();
+    for (const { key, meaning } of settings) {
+      assert.doesNotMatch(meaning, /WSL|Windows|Edge|window\.edge/, key);
+    }
+    const profile = (p: SettingsPayload): string => setting(p, 'window.profileDir').meaning;
+    assert.match(profile(onAMac(w).payload()), /a folder of skydeck’s own/);
+    assert.match(profile(w.settings.payload()), /an absolute Windows path/);
+  });
+
+  test('a change of one of them is refused, the file as it was; another key is changed', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    const mac = onAMac(w);
+    for (const [key, value] of [
+      ['window.keepAlive', 'off'],
+      ['window.links', 'edge'],
+      ['window.edge', '/e'],
+      ['window.appId', 'off'],
+    ] as const) {
+      const set = mac.set(key, value);
+      assert.equal(set.ok ? null : set.error, `${key} is not a setting on a Mac`);
+      assert.equal(mac.reset(key).ok, false);
+    }
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
+    assert.equal(mac.set('prRefreshMinutes', 9).ok, true);
+  });
+
+  test('a file only a Mac takes: another key is changed in it', (t) => {
+    const w = world(t, { window: { profileDir: '/x' } });
+    const set = onAMac(w).set('prRefreshMinutes', 9);
+    assert.equal(set.ok ? null : set.error, null);
+    assert.deepEqual(w.json(), { window: { profileDir: '/x' }, prRefreshMinutes: 9 });
+  });
+
+  test('a file with window.edge: a problem on a Mac, on the screen and for a change; none elsewhere', (t) => {
+    const w = world(t, { window: { edge: '/e' } });
+    assert.equal(w.settings.payload().problem, null);
+    assert.equal(w.settings.set('prRefreshMinutes', 9).ok, true);
+    const mac = onAMac(w);
+    assert.match(String(mac.payload().problem), /"window\.edge" is a program of Windows/);
+    const set = mac.set('prRefreshMinutes', 8);
+    assert.match(set.ok ? '' : set.error, /"window\.edge" is a program of Windows/);
   });
 });

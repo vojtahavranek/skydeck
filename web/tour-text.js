@@ -69,9 +69,10 @@ const SWITCH = { ui: 'Switch…', at: '#switch-button' };
 /**
  * The steps, in their order, in the words of `mode`.
  * @param {Mode} mode
+ * @param {boolean} [mac] the server runs on a Mac
  * @returns {TourStep[]}
  */
-export function tourSteps(mode) {
+export function tourSteps(mode, mac = false) {
   return [
     {
       region: 'list',
@@ -170,7 +171,7 @@ export function tourSteps(mode) {
       region: 'list',
       title: 'After a restart',
       lines: [
-        ['A restart of the PC or of WSL ends the running sessions.'],
+        [`A restart of the ${mac ? 'Mac' : 'PC or of WSL'} ends the running sessions.`],
         [
           'Run ',
           { typed: 'skydeck window' },

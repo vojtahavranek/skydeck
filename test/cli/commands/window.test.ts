@@ -22,6 +22,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -56,9 +57,12 @@ import type { Presented } from '../../fixtures/fake-edge/page.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
 import { procStartOf, sleep, stillRuns, until } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { readRecords } from '../../helpers/standin.ts';
 import { connectTestPage, serverSandbox, untilStartDone, WAIT_MS } from '../../helpers/window.ts';
 import type { ServerSandbox } from '../../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const FAKE_EDGE = fileURLToPath(new URL('../../fixtures/fake-edge/msedge', import.meta.url));
 const FAKE_SERVE = fileURLToPath(new URL('../../fixtures/fake-serve/bin/skydeck', import.meta.url));
@@ -152,6 +156,8 @@ interface RunOptions {
   net?: (net: Net) => Net;
   /** The command's working directory (default: `project`). */
   cwd?: string;
+  /** Which system the command runs on (the server started is a child on the real one). */
+  system?: Platform['system'];
 }
 
 interface Harness {
@@ -433,6 +439,7 @@ function windowHarness(
         net: options.net?.(net) ?? net,
         appRoot: options.appRoot ?? d.platform.appRoot,
         proc: options.proc?.(d.platform.proc) ?? d.platform.proc,
+        ...(options.system === undefined ? {} : { system: options.system }),
       };
       const before = requests.length;
       const startedAt = performance.now();
@@ -1979,6 +1986,83 @@ describe('foreign text, test seams and fixtures (review 2 of task 25)', () => {
   });
 });
 
+describe('skydeck window on a Mac (S2 5.3, 5.4)', () => {
+  /** A harness whose config.json is a Mac's: the fake Edge as window.browser, no key of WSL's. */
+  function macHarness(t: TestContext, browser = FAKE_EDGE): Harness {
+    const h = windowHarness(t);
+    writeFileSync(
+      h.d.deck.places.configPath,
+      JSON.stringify({ window: { browser, updateCheck: 'off' } }),
+    );
+    return h;
+  }
+  const MAC = { system: 'mac', env: { SKYDECK_TEST_CONFIG_SYSTEM: undefined } } as const;
+
+  test('the browser gets the four arguments, with skydeck’s own profile folder, in the home folder; the line, exit 0', async (t) => {
+    const h = macHarness(t);
+
+    const r = await h.run([], { ...MAC, env: { ...MAC.env, FAKE_EDGE_PAGE: 'once' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, SUCCESS);
+    const [run, ...more] = h.edgeRuns();
+    assert.ok(run !== undefined && more.length === 0, 'the browser started once');
+    const { port, token } = appOf(run);
+    const profile = join(h.d.deck.places.stateDir, 'browser-profile');
+    assert.deepEqual(run.argv, [
+      `--app=http://127.0.0.1:${port}/#t=${token}`,
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+    ]);
+    assert.equal(realpathSync(run.cwd), realpathSync(h.d.platform.homeDir));
+    assert.equal(statSync(profile).mode & 0o777, 0o700);
+    assert.deepEqual(h.mntAsked, []);
+  });
+
+  test('a browser that is not there: named, with window.browser; exit 1, the server keeps running', async (t) => {
+    const h = macHarness(t, '/nowhere/Chromium');
+
+    const r = await h.run([], MAC);
+
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stderr,
+      `skydeck: Chromium was not found at /nowhere/Chromium; set window.browser to a Chromium-family browser in ${h.d.deck.places.configPath}, or open the window in any browser with skydeck window --print-url\n`,
+    );
+    assert.ok(typeof (await h.client().ping()) === 'object', 'the server keeps running');
+  });
+
+  test('a browser whose page does not connect: the line names the browser, not Edge', async (t) => {
+    const h = macHarness(t);
+
+    const r = await h.run([], { ...MAC, times: { pageMs: 1500 } });
+
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stderr,
+      'skydeck: msedge was started, but no window connected within 1.5 seconds; open the window in any browser with skydeck window --print-url\n',
+    );
+  });
+
+  test('--help and usage errors name Google Chrome, not Edge, Windows or WSL', async (t) => {
+    const h = macHarness(t);
+    for (const [args, code] of [
+      [['--help'], 0],
+      [['--bogus'], 2],
+      [['--stop', '--restart'], 2],
+      [['--print-url', '--new-window'], 2],
+      [['--shortcut'], 2],
+      [['--remove-shortcut'], 2],
+    ] as const) {
+      const r = await h.run([...args], MAC);
+      assert.equal(r.code, code);
+      assert.match(r.stdout + r.stderr, /and a window of Google\nChrome when none is open/);
+      assert.doesNotMatch(r.stdout + r.stderr, /Edge|Windows|WSL/);
+    }
+  });
+});
+
 describe('skydeck window: usage', () => {
   test('--help prints the usage; an unknown option or argument and the contradicting options are usage errors (exit 2)', async (t) => {
     const h = windowHarness(t);
@@ -2365,25 +2449,33 @@ describe('a server that is starting is found by every command (ruled, server-fin
     assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
   });
 
-  test('--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done', async (t) => {
-    const h = windowHarness(t);
-    const first = await startingServer(h, 5000);
+  test(
+    '--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done',
+    { skip: READS_PROC },
+    async (t) => {
+      const h = windowHarness(t);
+      const first = await startingServer(h, 5000);
 
-    const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
-    assertTruthfulStarter(h, await first.done);
+      const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
+      assertTruthfulStarter(h, await first.done);
 
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(
-      r.stdout,
-      "stopped skydeck's window server; 0 terminals in the window keep running\n",
-    );
-    assert.deepEqual(
-      h.signals.map(({ pid, signal }) => ({ pid, signal })),
-      [{ pid: first.pid, signal: 'SIGTERM' }],
-    );
-    assert.ok(ended(first));
-    assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
-  });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(
+        r.stdout,
+        "stopped skydeck's window server; 0 terminals in the window keep running\n",
+      );
+      assert.deepEqual(
+        h.signals.map(({ pid, signal }) => ({ pid, signal })),
+        [{ pid: first.pid, signal: 'SIGTERM' }],
+      );
+      assert.ok(ended(first));
+      assert.equal(
+        h.d.deck.store.getKv('window_server'),
+        null,
+        'its lock released: an orderly stop',
+      );
+    },
+  );
 
   test('--restart while a server starts: that server is stopped and a new one started, with the restart line', async (t) => {
     const h = windowHarness(t);
@@ -2825,31 +2917,35 @@ describe('a server that answers but has not finished its start (ruled, server-fi
   });
 
   for (const distro of [true, false]) {
-    test(`doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`, async (t) => {
-      const h = windowHarness(t, { keepAlive: 'wsl' });
-      slowServerStart(h, 8);
-      const url = await h.run(['--print-url'], {
-        env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
-      }); // done once the server answers; its start goes on
-      assert.equal(url.code, 0, url.stderr);
-      const state = (await h.client().status()).keepAlive.state;
-      assert.equal(state, distro ? 'starting' : 'failed');
+    test(
+      `doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`,
+      { skip: onMac('a server on a Mac runs no keep-alive') },
+      async (t) => {
+        const h = windowHarness(t, { keepAlive: 'wsl' });
+        slowServerStart(h, 8);
+        const url = await h.run(['--print-url'], {
+          env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
+        }); // done once the server answers; its start goes on
+        assert.equal(url.code, 0, url.stderr);
+        const state = (await h.client().status()).keepAlive.state;
+        assert.equal(state, distro ? 'starting' : 'failed');
 
-      const r = await h.exec(['doctor']);
+        const r = await h.exec(['doctor']);
 
-      const info =
-        /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
-      if (distro) {
-        assert.match(r.stdout, info);
-        assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
-      } else {
-        assert.doesNotMatch(r.stdout, info);
-        assert.match(
-          r.stdout,
-          /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
-        );
-      }
-    });
+        const info =
+          /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
+        if (distro) {
+          assert.match(r.stdout, info);
+          assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
+        } else {
+          assert.doesNotMatch(r.stdout, info);
+          assert.match(
+            r.stdout,
+            /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
+          );
+        }
+      },
+    );
   }
 });
 

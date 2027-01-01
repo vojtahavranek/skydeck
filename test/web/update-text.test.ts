@@ -385,3 +385,24 @@ describe('Update now, its running form and the bars (milestone 2)', () => {
     assert.equal(resultText({ ok: false, text: why }), why);
   });
 });
+
+test('on a Mac no text names WSL: a terminal is one of your own', () => {
+  const cannot = { state: 'cannot', summary: 'why' } as const;
+  const linesOf = (mac: boolean): string[] =>
+    dialogModel(cannot, null, mac).before.flatMap((block) =>
+      block.kind === 'note' ? [] : [block.runs.map((run) => run.text).join('')],
+    );
+  assert.deepEqual(linesOf(true).slice(1), [
+    'Once that is set right, in a terminal of your own: skydeck update',
+  ]);
+  assert.deepEqual(
+    linesOf(false),
+    linesOf(true).map((line) => line.replace('in a t', 'in a WSL t')),
+  );
+  const away = (mac: boolean): string =>
+    awayParts('14:02:11', '/x/update.log', mac)
+      .map((part) => part.text)
+      .join('');
+  assert.match(away(true), /read it first; then, in a terminal: skydeck window$/);
+  assert.equal(away(false), away(true).replace('in a t', 'in a WSL t'));
+});

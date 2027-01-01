@@ -1,7 +1,7 @@
 // The opened skydeck (design 9.1): configuration, places, directories and the database.
 import { join } from 'node:path';
 
-import { loadConfig } from '../platform/config.ts';
+import { configSystem, loadConfig } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
 import { ConfigError, SkydeckError } from '../platform/errors.ts';
 import { resolveConfigDir, resolvePlaces } from '../platform/paths.ts';
@@ -27,7 +27,7 @@ export function resolveDeckPlaces(platform: Platform): { places: Places; config:
   const configPath = join(resolveConfigDir(platform.env, platform.homeDir), 'config.json');
   let config: Config;
   try {
-    config = loadConfig(platform.files, configPath);
+    config = loadConfig(platform.files, configPath, configSystem(platform));
   } catch (error) {
     if (error instanceof ConfigError) throw error;
     throw new ConfigError(`${configPath}: cannot be read (${describeError(error)})`);

@@ -415,3 +415,48 @@ describe('doctor: the system line (follow-up F20)', () => {
     assert.match(line, /^info {5}system: \S.*, Linux 6\.6\.0-test$/);
   });
 });
+
+describe('a Mac', () => {
+  const PLIST = '/System/Library/CoreServices/SystemVersion.plist';
+  const plist = (version: string): string =>
+    `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>\n\t<key>ProductBuildVersion</key>\n\t<string>25A1</string>\n\t<key>ProductVersion</key>\n\t<string>${version}</string>\n</dict>\n</plist>\n`;
+
+  /** doctor on a Mac whose version file holds `text` (null: none). */
+  async function onAMac(
+    t: TestContext,
+    text: string | null,
+    platform: Partial<Platform> = {},
+  ): Promise<DoctorRun> {
+    const d = await installedMachine(t);
+    const { files, proc } = d.platform;
+    return doctor(t, d, {
+      platform: {
+        system: 'mac',
+        files: { ...files, readText: (path) => (path === PLIST ? text : files.readText(path)) },
+        proc: { ...proc, kernelRelease: () => '25.6.0' },
+        ...platform,
+      },
+    });
+  }
+
+  test('the system line names macOS and Darwin', async (t) => {
+    const named = await onAMac(t, plist('26.7.1'));
+    assert.equal(named.lines[2], 'info     system: macOS 26.7.1, Darwin 25.6.0');
+    const unknown = await onAMac(t, null);
+    assert.equal(unknown.lines[2], 'info     system: macOS unknown, Darwin 25.6.0');
+  });
+
+  test("Apple's developer tools: a problem when they are missing, no line when they are there or on Linux", async (t) => {
+    const said = (run: DoctorRun): string[] =>
+      run.lines.filter((line) => line.includes('developer tools'));
+    const missing = await onAMac(t, plist('26.7.1'), { developerTools: () => false });
+    assert.deepEqual(said(missing), [
+      "problem  Apple's developer tools are not installed: skydeck needs their git and python3; run: xcode-select --install",
+    ]);
+    assert.equal(missing.code, 1);
+    const at = missing.lines.findIndex((line) => line.includes('developer tools'));
+    assert.match(missing.lines[at - 1] ?? '', /Node\.js/);
+    assert.deepEqual(said(await onAMac(t, plist('26.7.1'), { developerTools: () => true })), []);
+    assert.deepEqual(said(await doctor(t, await installedMachine(t))), []);
+  });
+});

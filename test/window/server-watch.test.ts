@@ -14,6 +14,7 @@ import { controlClient } from '../../src/window/client.ts';
 import { WATCH_OPEN_TEXTS, WATCH_SESSION_PREFIX } from '../../src/window/watches.ts';
 import type { ListMessage, WatchPayload } from '../../src/window/protocol.ts';
 import { until } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { S1, S2, S3 } from '../helpers/platform.ts';
 import { readRecords } from '../helpers/standin.ts';
 import { hasTmux, testTmux } from '../helpers/tmux.ts';
@@ -88,86 +89,94 @@ const others = (list: ListMessage): unknown => ({
 });
 
 describe('a watch through the server (S2 7.11)', () => {
-  test('act watch lists it, at the size of the focused page, beside unchanged rows, numbers and terminals; its screen comes, typing does nothing; act unwatch ends it', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t);
-    const { page, tmux } = w;
+  test(
+    'act watch lists it, at the size of the focused page, beside unchanged rows, numbers and terminals; its screen comes, typing does nothing; act unwatch ends it',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t);
+      const { page, tmux } = w;
 
-    const { watch, list } = await watched(w);
-    assert.deepEqual(
-      { ...watch, id: '', state: '' },
-      { id: '', sessionId: S3, target: 'dev:0.0', state: '', ...AREA, ownsSize: false },
-    );
-    assert.deepEqual(others(list), others(w.before));
-    assert.equal(w.server.server.hub.list().length, 1, "only S1's terminal");
+      const { watch, list } = await watched(w);
+      assert.deepEqual(
+        { ...watch, id: '', state: '' },
+        { id: '', sessionId: S3, target: 'dev:0.0', state: '', ...AREA, ownsSize: false },
+      );
+      assert.deepEqual(others(list), others(w.before));
+      assert.equal(w.server.server.hub.list().length, 1, "only S1's terminal");
 
-    page.send({ t: 'attach', term: watch.id, ...AREA });
-    const snap = await page.next('snap', 'the snap of the watch');
-    assert.equal(snap.term, watch.id);
-    const screen = (): string => snap.data + page.output(snap.ch);
-    await until(
-      () => screen().includes(`standin ${S3.slice(0, 8)}>`),
-      "the session's screen",
-      WAIT_MS,
-    );
-    const owned = await page.list(
-      (one) => one.watches?.[0]?.ownsSize === true,
-      'the page that shows it owns its size',
-    );
-    assert.equal(owned.watches?.[0]?.id, watch.id);
+      page.send({ t: 'attach', term: watch.id, ...AREA });
+      const snap = await page.next('snap', 'the snap of the watch');
+      assert.equal(snap.term, watch.id);
+      const screen = (): string => snap.data + page.output(snap.ch);
+      await until(
+        () => screen().includes(`standin ${S3.slice(0, 8)}>`),
+        "the session's screen",
+        WAIT_MS,
+      );
+      const owned = await page.list(
+        (one) => one.watches?.[0]?.ownsSize === true,
+        'the page that shows it owns its size',
+      );
+      assert.equal(owned.watches?.[0]?.id, watch.id);
 
-    page.send({ t: 'input', term: watch.id, data: 'from-the-page' });
-    // Again: the same one (and the server has read the input before it answers).
-    assert.equal((await page.act({ kind: 'watch', sessionId: S3 })).ok, true);
-    assert.equal(w.server.server.hub.watches?.().length, 1);
-    tmux.run('send-keys', '-t', 'dev', 'in-tmux');
-    await until(() => screen().includes('in-tmux'), 'what was typed in tmux', WAIT_MS);
-    const typed = readRecords(w.d.record)
-      .flatMap((record) => ('hex' in record ? [String(record.hex)] : []))
-      .map((hex) => Buffer.from(hex, 'hex').toString('utf8'))
-      .join('');
-    assert.ok(!typed.includes('from-the-page'), typed);
+      page.send({ t: 'input', term: watch.id, data: 'from-the-page' });
+      // Again: the same one (and the server has read the input before it answers).
+      assert.equal((await page.act({ kind: 'watch', sessionId: S3 })).ok, true);
+      assert.equal(w.server.server.hub.watches?.().length, 1);
+      tmux.run('send-keys', '-t', 'dev', 'in-tmux');
+      await until(() => screen().includes('in-tmux'), 'what was typed in tmux', WAIT_MS);
+      const typed = readRecords(w.d.record)
+        .flatMap((record) => ('hex' in record ? [String(record.hex)] : []))
+        .map((hex) => Buffer.from(hex, 'hex').toString('utf8'))
+        .join('');
+      assert.ok(!typed.includes('from-the-page'), typed);
 
-    assert.equal((await page.act({ kind: 'unwatch', term: watch.id })).ok, true);
-    const after = await page.list(noWatch, 'the watch gone from the list');
-    assert.deepEqual(others(after), others(w.before));
-    await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
-  });
+      assert.equal((await page.act({ kind: 'unwatch', term: watch.id })).ok, true);
+      const after = await page.list(noWatch, 'the watch gone from the list');
+      assert.deepEqual(others(after), others(w.before));
+      await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+    },
+  );
 
-  test('a watched session is no session of the window (S2 11.4): GET /status does not list the watch, a command under its claude starts nothing, but its label is taken', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t);
-    const { d, server } = w;
-    setLabel(d.deck, S3, 'docs');
-    await watched(w);
-    const own = server.server.hub.list()[0];
-    assert.ok(own?.program != null);
-    const status = await controlClient(d.platform.net, d.files.serverSock).status();
-    assert.deepEqual(
-      status.terminals.map((one) => one.id),
-      [own.id],
-    );
-    const start = async (caller: object): Promise<unknown> => {
-      const body = { dir: d.s.home, label: 'Docs', group: null, flags: [], caller };
-      return (await post(d, '/new', body)).body;
-    };
-    const elsewhere = rowsOf(w.before).find((row) => row.id === S3)?.elsewhere;
-    assert.ok(elsewhere != null);
-    const procStart = procStartFromStat(d.platform.proc.stat(elsewhere.pid) ?? '');
-    assert.deepEqual(await start({ pid: elsewhere.pid, procStart }), {
-      code: 4,
-      lines: [
-        'skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing',
-      ],
-      sessionId: null,
-    });
-    assert.deepEqual(await start(own.program), {
-      code: 2,
-      lines: ['skydeck: a running session is already called that; choose another label'],
-      sessionId: null,
-    });
-    assert.equal(server.server.hub.list().length, 1);
-  });
+  test(
+    'a watched session is no session of the window (S2 11.4): GET /status does not list the watch, a command under its claude starts nothing, but its label is taken',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t);
+      const { d, server } = w;
+      setLabel(d.deck, S3, 'docs');
+      await watched(w);
+      const own = server.server.hub.list()[0];
+      assert.ok(own?.program != null);
+      const status = await controlClient(d.platform.net, d.files.serverSock).status();
+      assert.deepEqual(
+        status.terminals.map((one) => one.id),
+        [own.id],
+      );
+      const start = async (caller: object): Promise<unknown> => {
+        const body = { dir: d.s.home, label: 'Docs', group: null, flags: [], caller };
+        return (await post(d, '/new', body)).body;
+      };
+      const elsewhere = rowsOf(w.before).find((row) => row.id === S3)?.elsewhere;
+      assert.ok(elsewhere != null);
+      const procStart = procStartFromStat(d.platform.proc.stat(elsewhere.pid) ?? '');
+      assert.deepEqual(await start({ pid: elsewhere.pid, procStart }), {
+        code: 4,
+        lines: [
+          'skydeck: skydeck cannot tell which session of the window this command belongs to, so it starts nothing',
+        ],
+        sessionId: null,
+      });
+      assert.deepEqual(await start(own.program), {
+        code: 2,
+        lines: ['skydeck: a running session is already called that; choose another label'],
+        sessionId: null,
+      });
+      assert.equal(server.server.hub.list().length, 1);
+    },
+  );
 
   test('a refusal reaches the page in its words, and nothing is started', async (t) => {
     if (!hasTmux(t)) return;
@@ -181,97 +190,113 @@ describe('a watch through the server (S2 7.11)', () => {
     assert.deepEqual(tmux.sessions(), ['dev']);
   });
 
-  test('its session ends and the pane stays: the watch ends by itself', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t);
-    w.tmux.run('set-option', '-t', 'dev', 'remain-on-exit', 'on');
-    const { watch } = await watched(w);
-    assert.ok(w.tmux.sessions().includes(`${WATCH_SESSION_PREFIX}${watch.id}`));
+  test(
+    'its session ends and the pane stays: the watch ends by itself',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t);
+      w.tmux.run('set-option', '-t', 'dev', 'remain-on-exit', 'on');
+      const { watch } = await watched(w);
+      assert.ok(w.tmux.sessions().includes(`${WATCH_SESSION_PREFIX}${watch.id}`));
 
-    w.tmux.run('send-keys', '-t', 'dev', '/exit', 'Enter');
+      w.tmux.run('send-keys', '-t', 'dev', '/exit', 'Enter');
 
-    await w.page.list(noWatch, 'the watch gone from the list', WAIT_MS);
-    await until(() => w.tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
-  });
+      await w.page.list(noWatch, 'the watch gone from the list', WAIT_MS);
+      await until(() => w.tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+    },
+  );
 
-  test('a name with characters that turn the text around reaches the page without them', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t, 'a\u202eb');
-    const { watch } = await watched(w);
-    assert.equal(watch.target, 'ab:0.0');
-  });
+  test(
+    'a name with characters that turn the text around reaches the page without them',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t, 'a\u202eb');
+      const { watch } = await watched(w);
+      assert.equal(watch.target, 'ab:0.0');
+    },
+  );
 
-  test('POST /end-watches ends the watch, not the session or its shell, and no watch is opened after it; the port of the page has no such route; after the stop no keeper of the watch is left', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t);
-    const { d, page, tmux, server } = w;
-    const { watch } = await watched(w);
-    const term = w.before.terminals[0]?.id as string;
-    const shell = await page.act({ kind: 'shell', term, cols: 80, rows: 12 });
-    assert.equal(shell.ok, true, JSON.stringify(shell));
-    const kept = [term, server.server.hub.shells?.()[0]?.id as string];
+  test(
+    'POST /end-watches ends the watch, not the session or its shell, and no watch is opened after it; the port of the page has no such route; after the stop no keeper of the watch is left',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t);
+      const { d, page, tmux, server } = w;
+      const { watch } = await watched(w);
+      const term = w.before.terminals[0]?.id as string;
+      const shell = await page.act({ kind: 'shell', term, cols: 80, rows: 12 });
+      assert.equal(shell.ok, true, JSON.stringify(shell));
+      const kept = [term, server.server.hub.shells?.()[0]?.id as string];
 
-    // What a program without the page's key can reach: nothing there acts.
-    const answer = await fetch(`http://127.0.0.1:${server.server.port}/end-watches`, {
-      method: 'POST',
-    });
-    await answer.arrayBuffer();
-    assert.ok(answer.status >= 400, String(answer.status));
-    assert.equal(server.server.hub.watches?.().length, 1);
+      // What a program without the page's key can reach: nothing there acts.
+      const answer = await fetch(`http://127.0.0.1:${server.server.port}/end-watches`, {
+        method: 'POST',
+      });
+      await answer.arrayBuffer();
+      assert.ok(answer.status >= 400, String(answer.status));
+      assert.equal(server.server.hub.watches?.().length, 1);
 
-    assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 1);
-    await page.list(noWatch, 'the watch gone from the list');
-    await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
-    const refused = await page.act({ kind: 'watch', sessionId: S3 });
-    assert.equal(refused.error, WATCH_OPEN_TEXTS.stopping);
-    assert.deepEqual(
-      [...server.server.hub.list(), ...(server.server.hub.shells?.() ?? [])].map((one) => one.id),
-      kept,
-    );
+      assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 1);
+      await page.list(noWatch, 'the watch gone from the list');
+      await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+      const refused = await page.act({ kind: 'watch', sessionId: S3 });
+      assert.equal(refused.error, WATCH_OPEN_TEXTS.stopping);
+      assert.deepEqual(
+        [...server.server.hub.list(), ...(server.server.hub.shells?.() ?? [])].map((one) => one.id),
+        kept,
+      );
 
-    await server.server.stop('the test stops it');
-    await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
-    for (const id of kept) assert.ok(existsSync(d.files.termPid(id)), 'the others run on');
-  });
+      await server.server.stop('the test stops it');
+      await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
+      for (const id of kept) assert.ok(existsSync(d.files.termPid(id)), 'the others run on');
+    },
+  );
 
-  test('a server stopped without it leaves its watch; POST /end-watches while the next one still looks for its keepers ends it once it is found', async (t) => {
-    if (!hasTmux(t)) return;
-    const w = await inTmux(t);
-    const { d, tmux } = w;
-    const { watch } = await watched(w);
-    await w.server.server.stop('the test stops it');
-    assert.ok(tmux.sessions().includes(`${WATCH_SESSION_PREFIX}${watch.id}`));
+  test(
+    'a server stopped without it leaves its watch; POST /end-watches while the next one still looks for its keepers ends it once it is found',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      if (!hasTmux(t)) return;
+      const w = await inTmux(t);
+      const { d, tmux } = w;
+      const { watch } = await watched(w);
+      await w.server.server.stop('the test stops it');
+      assert.ok(tmux.sessions().includes(`${WATCH_SESSION_PREFIX}${watch.id}`));
 
-    let open = (): void => {};
-    const gate = new Promise<void>((resolve) => (open = resolve));
-    let reach = (): void => {};
-    const reached = new Promise<void>((resolve) => (reach = resolve));
-    const starting = d.start({
-      platform: (p) => ({
-        ...p,
-        env: { ...p.env, ...tmux.env() },
-        runner: {
-          ...p.runner,
-          // runServer's python3 check: server.sock answers, no keeper is looked for yet.
-          async run(command, args, options) {
-            if (command === 'python3') {
-              reach();
-              await gate;
-            }
-            return p.runner.run(command, args, options);
+      let open = (): void => {};
+      const gate = new Promise<void>((resolve) => (open = resolve));
+      let reach = (): void => {};
+      const reached = new Promise<void>((resolve) => (reach = resolve));
+      const starting = d.start({
+        platform: (p) => ({
+          ...p,
+          env: { ...p.env, ...tmux.env() },
+          runner: {
+            ...p.runner,
+            // runServer's python3 check: server.sock answers, no keeper is looked for yet.
+            async run(command, args, options) {
+              if (command === 'python3') {
+                reach();
+                await gate;
+              }
+              return p.runner.run(command, args, options);
+            },
           },
-        },
-      }),
-    });
-    try {
-      await reached;
-      assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 0);
-    } finally {
-      open();
-    }
-    const again = await starting;
-    assert.deepEqual(again.server.hub.watches?.(), []);
-    await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
-    await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
-  });
+        }),
+      });
+      try {
+        await reached;
+        assert.equal(await controlClient(d.platform.net, d.files.serverSock).endWatches(5000), 0);
+      } finally {
+        open();
+      }
+      const again = await starting;
+      assert.deepEqual(again.server.hub.watches?.(), []);
+      await until(() => tmux.sessions().join() === 'dev', 'its tmux session gone', WAIT_MS);
+      await until(() => !existsSync(d.files.termPid(watch.id)), 'its keeper ended', WAIT_MS);
+    },
+  );
 });

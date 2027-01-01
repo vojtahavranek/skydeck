@@ -14,8 +14,10 @@
 // applies that to what these checks report.
 import { isAbsolute, join } from 'node:path';
 
+import { browserProgram } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
+import { processSource } from '../platform/paths.ts';
 import type { Places, RuntimeRule } from '../platform/paths.ts';
 import type { Env, Ns, Platform } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -27,6 +29,7 @@ import { isoFromNs } from '../platform/time.ts';
 import { computeBuild } from '../window/build.ts';
 import { controlClient } from '../window/client.ts';
 import { driveC, readablePath } from '../window/drive.ts';
+import { browserName, edgeKeyAdvice, macProfileDir } from '../window/edge.ts';
 import { APP_OFF, appPayload } from '../window/edge-app.ts';
 import { digestEnvironment, environmentDifference } from '../window/env-compare.ts';
 import { startedByWindow } from '../window/env.ts';
@@ -189,6 +192,9 @@ function stillStarting(server: Server): boolean {
 // ---------------------------------------------------------------------------------------------
 // The checks, in the order doctor prints them
 
+/** What the checks of WSL and Windows ask first: a Mac has neither, so they say nothing there. */
+const onMac = (view: WindowView): boolean => view.facts.platform.system === 'mac';
+
 export const WINDOW_CHECKS: readonly WindowCheck[] = [
   { name: 'python3', needs: 'nothing', run: checkPython },
   { name: 'python3 for the core limit', needs: 'nothing', run: checkCoreLimit },
@@ -232,7 +238,12 @@ async function checkPython({ facts }: WindowView, report: Report): Promise<void>
  * limit; it is used when it is an absolute path to an executable file, as the launcher checks it.
  * In a test sandbox SKYDECK_TEST_PYTHON3 takes its place, exactly as for the launcher (A31).
  */
-function checkCoreLimit({ facts }: WindowView, report: Report): void {
+function checkCoreLimit(view: WindowView, report: Report): void {
+  const { facts } = view;
+  if (onMac(view)) {
+    report('ok', "core dumps: a Mac writes none by default; the window's server needs no limit");
+    return;
+  }
   const { env, files } = facts.platform;
   const path =
     env.SKYDECK_TEST_NO_WINDOWS === '1' && env.SKYDECK_TEST_PYTHON3 !== undefined
@@ -400,7 +411,12 @@ async function checkPort(view: WindowView, report: Report): Promise<void> {
   const where = `port ${port} on 127.0.0.1`;
   const listening = platform.proc.tcpListening(port);
   if (listening === null) {
-    report('info', `${where}: /proc/net/tcp cannot be read, so what holds it is not known`);
+    report(
+      'info',
+      onMac(view)
+        ? `${where}: what holds it is not known on a Mac`
+        : `${where}: /proc/net/tcp cannot be read, so what holds it is not known`,
+    );
     return;
   }
   if (!listening) {
@@ -503,6 +519,13 @@ function checkUpdate(view: WindowView, report: Report): void {
  * as the server judges one it did not start, its `keepalive.interop` socket.
  */
 async function checkKeepAlive(view: WindowView, report: Report): Promise<void> {
+  if (onMac(view)) {
+    report(
+      'ok',
+      'keep-alive: a Mac needs none; while it sleeps, every session stands still until it wakes',
+    );
+    return;
+  }
   const { config } = view.deck ?? unreachable();
   const wslconfig = readWslconfig(view);
   if (wslconfig.on) {
@@ -679,6 +702,7 @@ function decodeText(bytes: Uint8Array): string {
  * (a keeper's socket is never connected to, S2 7.1).
  */
 async function checkInterop(view: WindowView, report: Report): Promise<void> {
+  if (onMac(view)) return;
   const { platform } = view.facts;
   const { files: fs } = platform;
   const own = platform.env.WSL_INTEROP;
@@ -736,7 +760,9 @@ async function checkInterop(view: WindowView, report: Report): Promise<void> {
 }
 
 /** All of stage A expects C: at /mnt/c: Edge's working directory, wsl.exe, the users' folders. */
-function checkDrive({ facts }: WindowView, report: Report): void {
+function checkDrive(view: WindowView, report: Report): void {
+  if (onMac(view)) return;
+  const { facts } = view;
   const drive = driveC(facts.platform.env);
   if (drive !== null && facts.platform.files.stat(join(drive, 'Windows'))?.kind === 'dir') {
     report('ok', `the C: drive is mounted at ${drive}`);
@@ -748,10 +774,24 @@ function checkDrive({ facts }: WindowView, report: Report): void {
   }
 }
 
-/** S2 16.3 Edge: window.edge exists (it is never started here). */
-function checkEdge({ facts }: WindowView, report: Report): void {
+/** S2 16.3 Edge: browserProgram exists (it is never started here). */
+function checkEdge(view: WindowView, report: Report): void {
+  const { facts } = view;
   const { platform, places } = facts;
-  const { edge } = (facts.config ?? unreachable()).window;
+  const { window } = facts.config ?? unreachable();
+  const edge = browserProgram(window, platform.system);
+  if (onMac(view)) {
+    const info = platform.files.stat(edge);
+    const advice = `set window.browser to a Chromium-family browser in ${places.configPath}`;
+    if (info === null) {
+      report('problem', `${browserName(edge)} was not found at ${edge}; ${advice}`);
+    } else if (info.kind !== 'file') {
+      report('problem', `window.browser ${edge} is not a file; ${advice}`);
+    } else {
+      report('ok', `the window's browser: ${edge}`);
+    }
+    return;
+  }
   const path = readablePath(platform.env, edge);
   if (path === null) {
     report('problem', `Edge at ${edge} cannot be checked: ${NOT_MOUNTED}`);
@@ -759,18 +799,35 @@ function checkEdge({ facts }: WindowView, report: Report): void {
   }
   const info = platform.files.stat(path);
   if (info === null) {
-    report('problem', `Edge was not found at ${edge}; set window.edge in ${places.configPath}`);
+    report(
+      'problem',
+      `Edge was not found at ${edge}; ${edgeKeyAdvice(window)} in ${places.configPath}`,
+    );
   } else if (info.kind !== 'file') {
-    report('problem', `window.edge ${edge} is not a file; set window.edge in ${places.configPath}`);
+    const key = window.browser === null ? 'window.edge' : 'window.browser';
+    report(
+      'problem',
+      `${key} ${edge} is not a file; ${edgeKeyAdvice(window)} in ${places.configPath}`,
+    );
   } else {
     report('ok', `Edge: ${edge}`);
   }
 }
 
 /** S2 16.3 profile folder (5.4): window.profileDir, or derived without starting a Windows program. */
-function checkProfileFolder({ facts }: WindowView, report: Report): void {
+function checkProfileFolder(view: WindowView, report: Report): void {
+  const { facts } = view;
   const { platform, places } = facts;
-  const { profileDir } = (facts.config ?? unreachable()).window;
+  const { window } = facts.config ?? unreachable();
+  const { profileDir } = window;
+  if (onMac(view)) {
+    const whose = profileDir === null ? "skydeck's own" : 'window.profileDir';
+    report(
+      'ok',
+      `the window's browser profile folder: ${macProfileDir(window, places)} (${whose})`,
+    );
+    return;
+  }
   if (profileDir !== null) {
     report('ok', `the window's Edge profile folder: ${profileDir} (window.profileDir)`);
     return;
@@ -797,6 +854,7 @@ function checkProfileFolder({ facts }: WindowView, report: Report): void {
  */
 function checkApp({ facts }: WindowView, report: Report): void {
   const { platform } = facts;
+  if (platform.system === 'mac') return;
   const { window } = facts.config ?? unreachable();
   const plain = 'skydeck window opens the plain window';
   if (window.appId === APP_OFF) {
@@ -820,6 +878,7 @@ function checkApp({ facts }: WindowView, report: Report): void {
 
 /** S2 16.3 shortcut (5.6): the one in the Windows Start menu, and what it starts. */
 function checkShortcut({ facts }: WindowView, report: Report): void {
+  if (facts.platform.system === 'mac') return;
   const { window } = facts.config ?? unreachable();
   const { kind, text } = shortcutLine(facts.platform, window);
   report(kind, text);
@@ -835,8 +894,8 @@ const HOW: Record<RuntimeRule | 'record', string> = {
 /**
  * S2 16.3 runtime directory (4.2): the one the store records, or the rule's; a problem when `serve`
  * would refuse it (prepareRuntimeDir's rule: not the user's, not 700, a socket path of 108 bytes or
- * more), judged without creating anything. `info` when XDG_RUNTIME_DIR was passed over because the
- * user does not linger.
+ * more, on a Mac 104), judged without creating anything. `info` when XDG_RUNTIME_DIR was passed
+ * over because the user does not linger.
  */
 function checkRuntimeDir(view: WindowView, report: Report): void {
   const { platform } = view.facts;
@@ -944,7 +1003,7 @@ async function checkKeepers(view: WindowView, report: Report): Promise<void> {
     } else if (state === 'unknown') {
       report(
         'info',
-        `keeper ${id}: whether it runs cannot be told (pid ${line.pid}; the boot id or its /proc entry cannot be read)`,
+        `keeper ${id}: whether it runs cannot be told (pid ${line.pid}; the boot id or ${processSource(view.facts.platform.system)} cannot be read)`,
       );
     } else {
       const keeper = line.keeper;

@@ -10,7 +10,7 @@
 #   3. `node` from PATH
 # so the launcher does not depend on the shell's default Node version. For `serve` (the window's
 # server) node is started through a short program run by /usr/bin/python3 that keeps its core
-# dumps from being written (S2 2; see below).
+# dumps from being written (S2 2; see below); not on a Mac.
 #
 # It also runs the handoff `skydeck resume --here` asks for (design 7.6): node writes a shell
 # fragment to the file named by $SKYDECK_HANDOFF, and once node has exited the launcher runs it, so
@@ -217,6 +217,10 @@ skydeck_python3=/usr/bin/python3
 if [ "${SKYDECK_TEST_NO_WINDOWS-}" = 1 ] && [ -n "${SKYDECK_TEST_PYTHON3+set}" ]; then
   skydeck_python3=$SKYDECK_TEST_PYTHON3
 fi
+# A Mac, told by its missing /proc, writes no core file by default, so `serve` needs no python3
+# there. SKYDECK_TEST_PROC, an absolute path, is the tests' /proc.
+skydeck_proc=/proc
+case ${SKYDECK_TEST_PROC-} in /*) skydeck_proc=$SKYDECK_TEST_PROC ;; esac
 
 skydeck_status=0
 # Node runs in a subshell: the variables set for it here never reach the launcher's own
@@ -229,6 +233,9 @@ skydeck_status=0
     export SKYDECK_LAUNCHER_CACHE
   fi
   if [ "${1-}" != serve ]; then
+    exec "$skydeck_node" "$skydeck_root/bin/bootstrap.mjs" "$@"
+  elif [ ! -r "$skydeck_proc/self/stat" ]; then
+    unset SKYDECK_CORE_SOFT
     exec "$skydeck_node" "$skydeck_root/bin/bootstrap.mjs" "$@"
   elif absolute_executable "$skydeck_python3"; then
     # The signals this shell ignores are the ones the caller ignored (a non-interactive shell

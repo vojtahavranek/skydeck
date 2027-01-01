@@ -1,7 +1,7 @@
 import { isAbsolute } from 'node:path';
 
 import { ConfigError } from './errors.ts';
-import type { Files } from './types.ts';
+import type { Files, Platform } from './types.ts';
 
 /**
  * F38 (S2 16.5): how often the window's server looks for a newer skydeck by itself, in this order
@@ -18,8 +18,10 @@ function isUpdateCheck(value: unknown): value is UpdateCheck {
 /** The keys of `window` (S2 16.4). */
 export interface WindowConfig {
   port: number; // 1..65535 (A6)
+  /** The browser that shows the window; null: the system's own (browserProgram). */
+  browser: string | null; // absolute path
   edge: string; // absolute path
-  profileDir: string | null; // an absolute Windows path, `<letter>:\…`
+  profileDir: string | null; // an absolute Windows path, `<letter>:\…`; on a Mac an absolute path
   /** S2 5.3: which Edge app `skydeck window` opens. null: skydeck's own, when it is installed in
    *  the window's profile, else the plain window; an app id: that app; "off": the plain window. */
   appId: string | null;
@@ -106,6 +108,7 @@ export const DEFAULT_CONFIG: Config = {
   buttons: [],
   window: {
     port: 47613,
+    browser: null,
     edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
     profileDir: null,
     appId: null,
@@ -119,6 +122,17 @@ export const DEFAULT_CONFIG: Config = {
     sessionHint: 'on',
   },
 };
+
+/** Where Google Chrome's installer puts it on a Mac. */
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+/** The program that shows the window: the one place that chooses between keys and system. */
+export function browserProgram(
+  window: Pick<WindowConfig, 'browser' | 'edge'>,
+  system: Platform['system'],
+): string {
+  return window.browser ?? (system === 'mac' ? CHROME : window.edge);
+}
 
 /** A copy of the defaults that the caller may change. */
 function defaults(): Config {
@@ -317,12 +331,14 @@ function readButtons(value: unknown, fail: (problem: string) => never): ButtonRu
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` (issue #184) or `oneLineHeader` neither true nor false,
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
- * `sessionHint` neither "on" nor "off" (S2 7.4).
+ * `sessionHint` neither "on" nor "off" (S2 7.4), `browser` neither null nor an absolute path, or
+ * set beside `edge`. For a Mac (`system`): `edge` at all, `links` "edge", and `profileDir` is an
+ * absolute path of the Mac's own.
  *
  * `claudeHome`, `ticketUrl` and `wezterm.domain` may also be `null`, which is their default; an
  * empty `wezterm.domain` is an error like an empty `claudeCommand`.
  */
-export function parseConfig(text: string, source: string): Config {
+export function parseConfig(text: string, source: string, system?: Platform['system']): Config {
   function fail(problem: string): never {
     throw new ConfigError(`${source}: ${problem}`);
   }
@@ -440,14 +456,30 @@ export function parseConfig(text: string, source: string): Config {
               }
               config.window.port = item;
               break;
+            case 'browser':
+              if (item !== null && (typeof item !== 'string' || !isAbsolute(item))) {
+                fail('"window.browser" must be an absolute path or null');
+              }
+              config.window.browser = item;
+              break;
             case 'edge':
+              if (system === 'mac') {
+                fail('"window.edge" is a program of Windows; on a Mac set "window.browser"');
+              }
               if (typeof item !== 'string' || !isAbsolute(item)) {
                 fail('"window.edge" must be an absolute path');
               }
               config.window.edge = item;
               break;
             case 'profileDir':
-              if (item !== null && (typeof item !== 'string' || !WINDOWS_ABSOLUTE.test(item))) {
+              if (system === 'mac') {
+                if (item !== null && (typeof item !== 'string' || !isAbsolute(item))) {
+                  fail('"window.profileDir" must be an absolute path or null');
+                }
+              } else if (
+                item !== null &&
+                (typeof item !== 'string' || !WINDOWS_ABSOLUTE.test(item))
+              ) {
                 fail('"window.profileDir" must be an absolute Windows path (C:\\…) or null');
               }
               config.window.profileDir = item;
@@ -468,6 +500,9 @@ export function parseConfig(text: string, source: string): Config {
               config.window.keepAlive = item;
               break;
             case 'links':
+              if (system === 'mac' && item !== 'default') {
+                fail('"window.links" must be "default" on a Mac');
+              }
               if (item !== 'default' && item !== 'edge') {
                 fail('"window.links" must be "default" or "edge"');
               }
@@ -513,6 +548,9 @@ export function parseConfig(text: string, source: string): Config {
               fail(`unknown key "window.${name}"`);
           }
         }
+        if (config.window.browser !== null && Object.hasOwn(value, 'edge')) {
+          fail('"window.browser" and "window.edge" name the same program: set only one of them');
+        }
         break;
       default:
         fail(`unknown key "${key}"`);
@@ -521,8 +559,19 @@ export function parseConfig(text: string, source: string): Config {
   return config;
 }
 
-/** DEFAULT_CONFIG when the file does not exist, else parseConfig(content, path). */
-export function loadConfig(files: Files, configPath: string): Config {
+/**
+ * By which system's rules config.json is judged: the platform's. In a marked test sandbox
+ * SKYDECK_TEST_CONFIG_SYSTEM=linux says that the file is the suite's one for every system.
+ */
+export function configSystem(platform: Pick<Platform, 'env' | 'system'>): Platform['system'] {
+  const { env, system } = platform;
+  const linux =
+    env['SKYDECK_TEST_NO_WINDOWS'] === '1' && env['SKYDECK_TEST_CONFIG_SYSTEM'] === 'linux';
+  return linux ? undefined : system;
+}
+
+/** DEFAULT_CONFIG when the file does not exist, else parseConfig(content, path, system). */
+export function loadConfig(files: Files, configPath: string, system?: Platform['system']): Config {
   const text = files.readText(configPath);
-  return text === null ? defaults() : parseConfig(text, configPath);
+  return text === null ? defaults() : parseConfig(text, configPath, system);
 }

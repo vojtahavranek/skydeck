@@ -10,6 +10,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  rmSync,
   readdirSync,
   statSync,
   unlinkSync,
@@ -25,8 +26,14 @@ import {
   WINDOW_MARKER_QUIET,
   WINDOW_MARKER_SPEAKING,
 } from '../../src/window/env.ts';
+import { parseSpoolFile } from '../../src/claude/hookinput.ts';
+import { procStartFromStat } from '../../src/claude/procstat.ts';
+import { realPlatform } from '../../src/platform/real.ts';
+import { needsMac, onMac } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const hook = fileURLToPath(new URL('../../bin/skydeck-hook', import.meta.url));
 
@@ -212,44 +219,48 @@ function split(content: string): { head: string[]; body: string } {
 }
 
 describe('hook: the spool file', () => {
-  test('SessionStart writes every key, then -- and the input unchanged', async (t) => {
-    const s = hookSandbox(t);
-    const pid = await startProcess(t);
-    const spool = join(s.skydeckHome, 'state', 'spool');
+  test(
+    'SessionStart writes every key, then -- and the input unchanged',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = hookSandbox(t);
+      const pid = await startProcess(t);
+      const spool = join(s.skydeckHome, 'state', 'spool');
 
-    const before = uptimeCs();
-    const ran = run(s, 'SessionStart', { CLAUDE_PID: String(pid) });
-    const after = uptimeCs();
+      const before = uptimeCs();
+      const ran = run(s, 'SessionStart', { CLAUDE_PID: String(pid) });
+      const after = uptimeCs();
 
-    assertSilent(ran);
-    const [name, content] = onlySpoolFile(spool);
-    const { head, body } = split(content);
-    assertUptime(head[3], before, after);
-    const timeLine = head[2] ?? '';
-    assert.match(timeLine, /^time_ns=[0-9]{19}$/);
-    const timeNs = timeLine.slice('time_ns='.length);
-    assert.ok(
-      BigInt(timeNs) - nowNs() < 5_000_000_000n && nowNs() - BigInt(timeNs) < 5_000_000_000n,
-    );
-    assert.ok(name.startsWith(`${timeNs}-${pid}-`), name);
-    assert.match(name, new RegExp(`^[0-9]{19}-${pid}-[0-9]+\\.ev$`));
-    assert.deepEqual(head, [
-      'v=1',
-      'event=SessionStart',
-      `time_ns=${timeNs}`,
-      head[3],
-      `claude_pid=${pid}`,
-      `session_env=${S1}`,
-      'entrypoint_env=cli',
-      `boot_id=${bootId()}`,
-      `stat=${readStat(pid)}`,
-      `pwd=${s.root}`,
-      `argv_b64=${SLEEP_ARGV_B64}`,
-    ]);
-    assert.equal(body, INPUT);
-  });
+      assertSilent(ran);
+      const [name, content] = onlySpoolFile(spool);
+      const { head, body } = split(content);
+      assertUptime(head[3], before, after);
+      const timeLine = head[2] ?? '';
+      assert.match(timeLine, /^time_ns=[0-9]{19}$/);
+      const timeNs = timeLine.slice('time_ns='.length);
+      assert.ok(
+        BigInt(timeNs) - nowNs() < 5_000_000_000n && nowNs() - BigInt(timeNs) < 5_000_000_000n,
+      );
+      assert.ok(name.startsWith(`${timeNs}-${pid}-`), name);
+      assert.match(name, new RegExp(`^[0-9]{19}-${pid}-[0-9]+\\.ev$`));
+      assert.deepEqual(head, [
+        'v=1',
+        'event=SessionStart',
+        `time_ns=${timeNs}`,
+        head[3],
+        `claude_pid=${pid}`,
+        `session_env=${S1}`,
+        'entrypoint_env=cli',
+        `boot_id=${bootId()}`,
+        `stat=${readStat(pid)}`,
+        `pwd=${s.root}`,
+        `argv_b64=${SLEEP_ARGV_B64}`,
+      ]);
+      assert.equal(body, INPUT);
+    },
+  );
 
-  test('SessionEnd has the same keys except argv_b64', async (t) => {
+  test('SessionEnd has the same keys except argv_b64', { skip: READS_PROC }, async (t) => {
     const s = hookSandbox(t);
     const pid = await startProcess(t);
 
@@ -714,7 +725,7 @@ describe('hook: where the state directory is', () => {
 });
 
 describe('hook: concurrency and the programs it uses', () => {
-  test('ten hooks at once write ten distinct files', async (t) => {
+  test('ten hooks at once write ten distinct files', { skip: READS_PROC }, async (t) => {
     const s = hookSandbox(t);
     const pid = await startProcess(t);
     const exits: Promise<unknown>[] = [];
@@ -812,7 +823,7 @@ describe('hook: the uptime beside the time (#207, design 5.2)', () => {
   for (const shell of SHELLS) {
     test(
       `${shell.name}: the line is /proc/uptime's first field, written after time_ns`,
-      { skip: shell.skip },
+      { skip: READS_PROC || shell.skip },
       (t) => {
         const s = hookSandbox(t);
         const before = uptimeCs();
@@ -1064,25 +1075,29 @@ describe('hook: the one line of context (#236, design 5.1)', () => {
     assertStartSpoolFile(s);
   });
 
-  test('a stdout that is full (/dev/full): exit 0, nothing on stderr, the spool file written', (t) => {
-    const s = hookSandbox(t);
-    const full = openSync('/dev/full', 'w');
-    try {
-      const result = spawnSync(hook, ['SessionStart'], {
-        input: INPUT,
-        stdio: ['pipe', full, 'pipe'],
-        env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...SPEAK }),
-        cwd: s.root,
-        encoding: 'utf8',
-      });
+  test(
+    'a stdout that is full (/dev/full): exit 0, nothing on stderr, the spool file written',
+    { skip: onMac('a Mac has no /dev/full') },
+    (t) => {
+      const s = hookSandbox(t);
+      const full = openSync('/dev/full', 'w');
+      try {
+        const result = spawnSync(hook, ['SessionStart'], {
+          input: INPUT,
+          stdio: ['pipe', full, 'pipe'],
+          env: s.env({ CLAUDE_CODE_SESSION_ID: S1, CLAUDE_CODE_ENTRYPOINT: 'cli', ...SPEAK }),
+          cwd: s.root,
+          encoding: 'utf8',
+        });
 
-      assert.equal(result.error, undefined);
-      assert.deepEqual([result.status, result.signal, result.stderr], [0, null, '']);
-    } finally {
-      closeSync(full);
-    }
-    assertStartSpoolFile(s);
-  });
+        assert.equal(result.error, undefined);
+        assert.deepEqual([result.status, result.signal, result.stderr], [0, null, '']);
+      } finally {
+        closeSync(full);
+      }
+      assertStartSpoolFile(s);
+    },
+  );
 
   test('a reader that went away (a broken pipe): exit 0, no signal, nothing on stderr', async (t) => {
     const s = hookSandbox(t);
@@ -1127,4 +1142,130 @@ describe('hook: the sentence in the docs (#236)', () => {
       assert.equal(quoted(text), 1);
     });
   }
+});
+
+describe('hook: a Mac, which has no /proc', () => {
+  const LSTART = 'Thu Nov  5 09:12:33 2026    ';
+  const BOOT = '6C1D2E3F-4A5B-4C6D-8E7F-9A0B1C2D3E4F';
+
+  /** The Mac path on any system: an empty /proc and stand-ins of what the hook asks there. */
+  function standIns(t: TestContext, scripts: Record<string, string> = {}) {
+    const s = sandbox(t);
+    s.link('sh', 'cat', 'mkdir', 'mv');
+    const proc = join(s.root, 'no-proc');
+    mkdirSync(proc);
+    const asked = join(s.root, 'asked');
+    const all = {
+      date: 'echo 1794474000123456789',
+      ps: `echo "ps [$LC_ALL] [$TZ] $*" >>'${asked}'\necho '${LSTART}'`,
+      sysctl: `echo "sysctl $*" >>'${asked}'\necho ${BOOT}`,
+      perl: "printf '%s' 1794474000123456000",
+      ...scripts,
+    };
+    for (const [name, body] of Object.entries(all)) {
+      writeFileSync(join(s.bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+    const env = { SKYDECK_TEST_PROC: proc, CLAUDE_PID: '4242' };
+    const spooled = (): string[] =>
+      split(onlySpoolFile(join(s.skydeckHome, 'state', 'spool'))[1]).head;
+    return { s, env, spooled, asked: () => readFileSync(asked, 'utf8') };
+  }
+
+  for (const event of ['SessionStart', 'SessionEnd']) {
+    test(`${event}: the text of ps in English and UTC and sysctl's boot id, as they are`, (t) => {
+      const { s, env, spooled, asked } = standIns(t);
+      assertSilent(run(s, event, env));
+      const head = spooled();
+      assert.match(head[3] ?? '', /^uptime=/);
+      assert.deepEqual(head, [
+        'v=1',
+        `event=${event}`,
+        'time_ns=1794474000123456789',
+        head[3],
+        'claude_pid=4242',
+        `session_env=${S1}`,
+        'entrypoint_env=cli',
+        `boot_id=${BOOT}`,
+        'stat=',
+        `pwd=${s.root}`,
+        `lstart=${LSTART}`,
+        ...(event === 'SessionStart' ? ['argv_b64='] : []),
+      ]);
+      assert.equal(asked(), 'ps [C] [UTC] -o lstart= -p 4242\nsysctl -n kern.bootsessionuuid\n');
+    });
+  }
+
+  test('a date without nanoseconds: perl gives the time', (t) => {
+    const { s, env, spooled } = standIns(t, { date: 'echo 1794474000N' });
+    assertSilent(run(s, 'SessionEnd', env));
+    assert.equal(spooled()[2], 'time_ns=1794474000123456000');
+  });
+
+  test('neither date nor perl gives a time: logged, nothing written', (t) => {
+    const { s, env } = standIns(t, { date: 'echo 1794474000N', perl: 'exit 1' });
+    assertSilent(run(s, 'SessionEnd', env));
+    assert.equal(existsSync(join(s.skydeckHome, 'state', 'spool')), false);
+    assert.match(
+      readFileSync(join(s.skydeckHome, 'state', 'hook.log'), 'utf8'),
+      /date gave '1794474000N'/,
+    );
+  });
+
+  test('an uptime that cannot be read is written empty', (t) => {
+    const { s, env, spooled } = standIns(t);
+    const copy = join(s.root, 'hook-copy');
+    const text = readFileSync(hook, 'utf8').replace('/proc/uptime', join(s.root, 'no-uptime'));
+    writeFileSync(copy, text, { mode: 0o755 });
+    assertSilent(runWith(s, '/bin/sh', copy, 'SessionEnd', env));
+    assert.equal(spooled()[3], 'uptime=');
+  });
+
+  test('ps and sysctl that fail, or print more than one line: empty values', (t) => {
+    for (const scripts of [
+      { ps: 'echo x\nexit 1', sysctl: 'echo x\nexit 1' },
+      { ps: 'echo a\necho b=c', sysctl: 'echo a\necho b=c' },
+    ]) {
+      const { s, env, spooled } = standIns(t, scripts);
+      assertSilent(run(s, 'SessionEnd', env));
+      const head = spooled();
+      assert.ok(head.includes('boot_id='));
+      assert.equal(head.length, 10);
+    }
+  });
+
+  test('whatever its programs print, the hook prints nothing, or its one line in the window', (t) => {
+    const noise = 'echo out\necho err >&2\necho more';
+    const noisy = { ps: noise, sysctl: noise, perl: noise, date: 'echo N\necho err >&2' };
+    for (const event of ['SessionStart', 'SessionEnd']) {
+      const quiet = standIns(t, noisy);
+      assertSilent(run(quiet.s, event, quiet.env));
+    }
+    const window = standIns(t, { ps: noise, sysctl: noise });
+    assert.deepEqual(run(window.s, 'SessionStart', { ...window.env, ...SPEAK }), {
+      status: 0,
+      stdout: LINE,
+      stderr: '',
+    });
+  });
+
+  test(
+    'for real: the start and the boot id skydeck reads itself, on a PATH without their folders',
+    { skip: needsMac() },
+    (t) => {
+      const { proc } = realPlatform();
+      for (const event of ['SessionStart', 'SessionEnd']) {
+        const s = hookSandbox(t);
+        for (const name of ['ps', 'sysctl']) rmSync(join(s.bin, name));
+        assertSilent(run(s, event, { CLAUDE_PID: String(process.pid) }));
+        const [name, content] = onlySpoolFile(join(s.skydeckHome, 'state', 'spool'));
+        assert.ok(split(content).head.includes('uptime='));
+        const spooled = parseSpoolFile(name, content, () => false);
+        assert.equal(spooled.bootId, proc.bootId());
+        assert.equal(spooled.procStart, procStartFromStat(proc.stat(process.pid) ?? ''));
+        assert.notEqual(spooled.procStart, null);
+        const behind = nowNs() - spooled.timeNs;
+        assert.ok(behind > -5_000_000_000n && behind < 5_000_000_000n);
+      }
+    },
+  );
 });

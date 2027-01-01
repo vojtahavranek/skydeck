@@ -2906,7 +2906,7 @@ screen had no Advanced, and step 2's click on it is left out); the window open.
    ~/config.json.skydeck-backup.before-w41`.
 2. **Open it.** Click the gear at the right end of the title bar. Expected: a dialog over the page,
    `Settings`, its short screen (Appearance, Links, The window; W44 checks it) and at its end
-   `Advanced (16 more settings)`; the keyboard is on `Mode`. Click `Advanced (16 more settings)`.
+   `Advanced (17 more settings)`; the keyboard is on `Mode`. Click `Advanced (17 more settings)`.
    Expected: under it `The file: <your config.json>` and where its copy is kept (and, when step 1
    found no `config.json`, `The file does not exist yet: a change creates it.`); under `Pull
    requests` the line `prRefreshMinutes`, its field holding your value (or `5`), `default 5 · set
@@ -3158,7 +3158,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    a switch, and its hint `In a session’s terminal; Ctrl+Shift+C copies either way.`; `One-line header`,
    a switch, and its hint `The session’s header in one line.`),
    `Updates` (follow-up F38: the choice `Check for updates`, the line of the last check
-   and `Check now`; W43 tries them), and at the end `Advanced (16 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
+   and `Check now`; W43 tries them), and at the end `Advanced (17 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
    is on `Mode`. Write down what Mode and Colour theme show.
 4. **The theme.** Choose the other of `Light` and `Dark` in Mode (from `Auto`, `Dark`). Expected:
    the whole window behind the dialog changes at once, the terminal too. Choose another `Colour
@@ -3177,7 +3177,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    in W, `grep -n ticketUrl ~/.config/skydeck/config.json` prints what it printed before (or
    nothing). Press Ctrl+A, type back what you wrote down and click on `Mode`: `Saved.` or nothing
    beside the field (when the text is what the file holds, nothing is sent).
-7. **Advanced, by keyboard.** Press Tab until `Advanced (16 more settings)` has the keyboard (a
+7. **Advanced, by keyboard.** Press Tab until `Advanced (17 more settings)` has the keyboard (a
    ring around it), then Enter: it opens, `The file: <your config.json>` at its top, then the
    settings of W41. Space closes it again. Press Esc: the dialog closes and the key bar says
    `Focus: terminal`. Open Settings with the gear once more: Advanced is closed. Press Esc.

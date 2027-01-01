@@ -16,6 +16,7 @@ import { markParked } from '../../src/sessions/meta.ts';
 import { readLock } from '../../src/sessions/resume.ts';
 import type { ListMessage, RestoreStreamLine } from '../../src/window/protocol.ts';
 import { procStartOf, stillRuns, until, within } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { hookInput, spoolName, spoolText } from '../helpers/spool.ts';
 import type { SpoolFields } from '../helpers/spool.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
@@ -472,32 +473,36 @@ describe('a restore from a command (S2 8.3, 11.4; plan C5, C22)', () => {
     assert.deepEqual(test.server.hub.list(), []);
   });
 
-  test('restoreMinFreeMb 999999999: `stopped: only …`, nothing started, code 5', async (t) => {
-    const r = restoreSandbox(t, { config: { restoreMinFreeMb: 999_999_999 } });
-    const { d } = r;
-    threeSessions(r);
-    await d.start();
-    const answer = postRestore(d, { sessionIds: [X1, X2], all: false });
-    assert.equal((await answer.ended).status, 200);
-    const texts = answer.texts();
-    assert.match(
-      texts[0] ?? '',
-      /^stopped: only [0-9]+ MiB of memory available, less than restoreMinFreeMb \(999999999 MiB\)$/,
-    );
-    assert.deepEqual(
-      texts.slice(1).map((line) => line.split(' ').slice(0, 3).join(' ')),
-      [`not started ${X1.slice(0, 8)}`, `not started ${X2.slice(0, 8)}`, 'restore finished: 2'],
-    );
-    assert.equal(texts.at(-1), 'restore finished: 2 not started');
-    assert.deepEqual(outcomeOf(answer.lines), {
-      code: 5,
-      started: 0,
-      timedOut: 0,
-      failed: 0,
-      notStarted: 2,
-    });
-    assert.equal(r.waiting(X1) || r.waiting(X2), false, 'no program');
-  });
+  test(
+    'restoreMinFreeMb 999999999: `stopped: only …`, nothing started, code 5',
+    { skip: onMac('port: until M3') },
+    async (t) => {
+      const r = restoreSandbox(t, { config: { restoreMinFreeMb: 999_999_999 } });
+      const { d } = r;
+      threeSessions(r);
+      await d.start();
+      const answer = postRestore(d, { sessionIds: [X1, X2], all: false });
+      assert.equal((await answer.ended).status, 200);
+      const texts = answer.texts();
+      assert.match(
+        texts[0] ?? '',
+        /^stopped: only [0-9]+ MiB of memory available, less than restoreMinFreeMb \(999999999 MiB\)$/,
+      );
+      assert.deepEqual(
+        texts.slice(1).map((line) => line.split(' ').slice(0, 3).join(' ')),
+        [`not started ${X1.slice(0, 8)}`, `not started ${X2.slice(0, 8)}`, 'restore finished: 2'],
+      );
+      assert.equal(texts.at(-1), 'restore finished: 2 not started');
+      assert.deepEqual(outcomeOf(answer.lines), {
+        code: 5,
+        started: 0,
+        timedOut: 0,
+        failed: 0,
+        notStarted: 2,
+      });
+      assert.equal(r.waiting(X1) || r.waiting(X2), false, 'no program');
+    },
+  );
 
   test('a restore asked for by a command stops when its asker goes: the server lives, the opened sessions go on, the rest not started; one `restore finished:` line; a later act restore is accepted', async (t) => {
     const r = restoreSandbox(t, { config: { restoreStartTimeoutSeconds: 120 } });

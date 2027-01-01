@@ -15,8 +15,9 @@ AI agents asked to install or change skydeck read [AGENTS.md](AGENTS.md) first.
 - Inside WSL: Node.js 24.12 or newer, `git`, Claude Code (installed inside WSL and started once),
   and python3 3.9 or newer for the window's terminals.
 - `gh`, logged in, only for the status of pull requests and of GitHub issues.
-- On plain Linux the command line works alone, without the window. macOS is not supported yet
-  ([the plan for porting it](docs/plans/mac-port.md)).
+- On plain Linux the command line works alone, without the window. A Mac needs Apple's
+  developer tools (`xcode-select --install`) and, for the window, Google Chrome or another browser
+  made from Chromium ([On a Mac](docs/install.md#on-a-mac)).
 
 ## Install
 
@@ -86,7 +87,7 @@ skydeck comes with none, and a panel's program runs only after you turned it on.
 | `skydeck restore [--all] [--dry-run] [--yes]`                                                     | Bring back what was open before the last restart.                                                                                                                                                                                                                    |
 | `skydeck panel add <owner/repo>` / `skydeck panel update <name>` / `skydeck panel remove <name>`  | Fetch a panel of the window from GitHub, turned off (`owner/repo/folder`: one of many in a repository) / fetch it again / take any panel away ([docs/panels.md](docs/panels.md)).                                                                                    |
 | `skydeck install` / `skydeck uninstall [--purge]` / `skydeck doctor`                              | Set up, undo and check the installation.                                                                                                                                                                                                                             |
-| `skydeck window [--print-url] [--new-window] [--restart] [--stop] [--new-secret]`                 | Open the window: start its server when none runs, and an Edge window when none is open. `--print-url` prints an address for any browser instead; `--restart` and `--stop` restart or stop the server (sessions keep running); `--new-secret` replaces skydeck's key. |
+| `skydeck window [--print-url] [--new-window] [--restart] [--stop] [--new-secret]`                 | Open the window: start its server when none runs, and its own window when none is open. `--print-url` prints an address for any browser instead; `--restart` and `--stop` restart or stop the server (sessions keep running); `--new-secret` replaces skydeck's key. |
 | `skydeck update [--check]`                                                                        | Bring this checkout up to date (`git fetch`, then a fast-forward of its branch) and restart the window's server for the new code: the window stays open and reloads itself, sessions keep running. `--check` only lists the new commits.                             |
 | `skydeck serve [--foreground]`                                                                    | The window's server, started by `skydeck window`; `--foreground` runs it in the terminal, logging to stderr, for debugging.                                                                                                                                          |
 

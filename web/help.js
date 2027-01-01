@@ -101,13 +101,25 @@ const SECTIONS = [
   },
 ];
 
+const TAB_NOTE =
+  'In a browser tab (skydeck window --print-url) the browser keeps Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab and their Shift forms for itself: use Ctrl+Shift+O for the previous session and + New in the key bar for a new one.';
+
 const NOTES = [
   'Esc in the terminal is Claude Code’s and never leaves the terminal; so are F5, Shift+F5, Ctrl+F5 and Ctrl+R while the terminal has the keyboard (while the page has it — the new form, a card, the find bar — they reload the page, as in the list). Esc in the new form closes it, and Esc in a resume card’s Other flags… goes back to the card.',
   'In a dialog (label, group, note, ticket, pull requests) Enter saves — Ctrl+Enter in the note, where Enter is a new line — and Esc, Cancel or Close closes it; a changed note needs Esc twice. While a dialog is open the window’s keys do nothing but Ctrl+Shift+H, and the reload keys while no text was changed: close it first (Esc).',
   'The gear at the right of the title bar (or > settings in the quick switcher) opens Settings: the window’s theme and the settings worth changing, each saved as you pick it; every other one under Advanced, where a program, a folder or the port is changed in the file only. In it Tab walks the settings, Enter saves the field you are in (so does leaving it), Esc closes and drops a text not saved.',
-  'In a browser tab (skydeck window --print-url) the browser keeps Ctrl+W, Ctrl+T, Ctrl+N, Ctrl+Tab and their Shift forms for itself: use Ctrl+Shift+O for the previous session and + New in the key bar for a new one.',
+  TAB_NOTE,
   'The window takes Ctrl+Shift with a letter or a digit, and Ctrl+Tab, for itself. A Claude Code binding on one of them (ctrl+shift+<key>, which a terminal with the kitty keyboard protocol could send) never reaches Claude Code; Ctrl+Shift+-, Alt, Ctrl with a letter and the function keys stay Claude Code’s.',
 ];
+
+/** What differs where the server runs on a Mac: Cmd for the clipboard, no Alt+F4. */
+const MAC_TERMINAL = /** @type {[string[], string][]} */ ([
+  [['Cmd+C', 'Cmd+V'], 'copy the selection; paste text'],
+  [['Shift+Enter'], 'a new line'],
+  [['Cmd+click'], 'open a link'],
+]);
+const MAC_TAB_NOTE =
+  'The browser keeps Ctrl+Tab and Ctrl+Shift+Tab for itself: use Ctrl+Shift+O for the previous session.';
 
 /**
  * @param {string} tag
@@ -151,6 +163,34 @@ function lineOf([keys, what]) {
  */
 export function createHelp(root, deps) {
   const panelLine = element('div', 'help-panels');
+  /** Whether what is drawn is a Mac's help: the welcome, which says it, comes after the page. */
+  let drawn = false;
+  const onMac = () => document.documentElement.dataset['system'] === 'mac';
+  root.replaceChildren(helpBox(deps, drawn, panelLine));
+  root.hidden = true;
+  return {
+    toggle() {
+      if (root.hidden && onMac() !== drawn) {
+        drawn = onMac();
+        root.replaceChildren(helpBox(deps, drawn, panelLine));
+      }
+      panelLine.replaceChildren(...(deps.panels() ? [lineOf(PANEL_LINE)] : []));
+      root.hidden = !root.hidden;
+    },
+    hide() {
+      root.hidden = true;
+    },
+    /** @returns {boolean} */
+    shown: () => !root.hidden,
+  };
+}
+
+/**
+ * @param {{ tour: () => void }} deps
+ * @param {boolean} mac
+ * @param {HTMLElement} panelLine  the line of the panels' key, empty while there is no panel
+ */
+function helpBox(deps, mac, panelLine) {
   const box = element('div', 'help-box');
   const title = element('div', 'help-title');
   title.append('Keys ', element('span', 'help-close', '· Ctrl+Shift+H closes this'));
@@ -170,7 +210,7 @@ export function createHelp(root, deps) {
     const part = element('div', 'help-section');
     part.dataset['zone'] = section.zone;
     part.append(element('div', 'help-heading', section.title));
-    part.append(...section.lines.map(lineOf));
+    part.append(...(mac && section.zone === 'terminal' ? MAC_TERMINAL : section.lines).map(lineOf));
     if (section.zone === 'window') {
       part.append(panelLine);
     }
@@ -178,20 +218,8 @@ export function createHelp(root, deps) {
   }
   const notes = element('div', 'help-notes');
   for (const note of NOTES) {
-    notes.append(element('p', 'help-note', note));
+    notes.append(element('p', 'help-note', mac && note === TAB_NOTE ? MAC_TAB_NOTE : note));
   }
   box.append(notes);
-  root.replaceChildren(box);
-  root.hidden = true;
-  return {
-    toggle() {
-      panelLine.replaceChildren(...(deps.panels() ? [lineOf(PANEL_LINE)] : []));
-      root.hidden = !root.hidden;
-    },
-    hide() {
-      root.hidden = true;
-    },
-    /** @returns {boolean} */
-    shown: () => !root.hidden,
-  };
+  return box;
 }

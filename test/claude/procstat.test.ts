@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 
 import {
   argvFromCmdline,
   parentPidFromStat,
+  procStartFromLstart,
   procStartFromStat,
 } from '../../src/claude/procstat.ts';
 import { statLine } from '../helpers/platform.ts';
@@ -143,4 +145,76 @@ test('parentPidFromStat gives null when field 4 is not a non-negative safe integ
   assert.equal(parentPidFromStat('4242 (claude) S -1 4242'), null);
   assert.equal(parentPidFromStat('4242 (claude) S 41x 4242'), null);
   assert.equal(parentPidFromStat('4242 (claude) S 9007199254740992 4242'), null);
+});
+
+const utcSeconds = (iso: string): number => Date.parse(`${iso}Z`) / 1000;
+
+test('procStartFromLstart reads the text of ps -o lstart= as UTC', () => {
+  for (const [text, iso] of [
+    ['Thu Nov  5 09:12:33 2026', '2026-11-05T09:12:33'],
+    ['Thu Nov 12 00:00:00 2026', '2026-11-12T00:00:00'],
+    ['Thu Dec 31 23:59:59 2026', '2026-12-31T23:59:59'],
+    ['Tue Feb 29 12:00:00 2028', '2028-02-29T12:00:00'],
+    ['  Thu Nov  5 09:12:33 2026    ', '2026-11-05T09:12:33'], // as ps pads it
+  ] as const) {
+    assert.equal(procStartFromLstart(text, 'utc'), utcSeconds(iso), text);
+  }
+});
+
+test('procStartFromLstart knows every month', () => {
+  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+  const days = 'Sun Mon Tue Wed Thu Fri Sat'.split(' ');
+  months.forEach((name, month) => {
+    const at = Date.UTC(2026, month, 15, 1, 2, 3);
+    const text = `${days[new Date(at).getUTCDay()]} ${name} 15 01:02:03 2026`;
+    assert.equal(procStartFromLstart(text, 'utc'), at / 1000, text);
+  });
+});
+
+test('procStartFromLstart gives null for anything else', () => {
+  for (const text of [
+    '',
+    '51234567',
+    'Fri Nov  5 09:12:33 2026', // a Thursday
+    'Thu Nov 5 09:12:33 2026', // one space
+    'Thu Nov 05 09:12:33 2026',
+    'Thu Nov  5 09:12:33 2026 CET',
+    'x Thu Nov  5 09:12:33 2026',
+    'Thu Nov  5 24:00:00 2026',
+    'Thu Nov  5 09:60:33 2026',
+    'Thu Nov  5 09:12:60 2026',
+    'Sun Feb 29 12:00:00 2026', // no such day
+    'Tue Nov 31 12:00:00 2026',
+    'Thu Foo  5 09:12:33 2026',
+    'Do Nov  5 09:12:33 2026',
+    'Wed Dec 31 23:59:59 1969',
+  ]) {
+    assert.equal(procStartFromLstart(text, 'utc'), null, text);
+  }
+});
+
+test('procStartFromLstart reads local time, the earlier of an hour that comes twice', () => {
+  const module = new URL('../../src/claude/procstat.ts', import.meta.url).href;
+  const read = (texts: string[]): unknown =>
+    JSON.parse(
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `const { procStartFromLstart } = await import(${JSON.stringify(module)});
+           console.log(JSON.stringify(process.argv.slice(1).map((t) => procStartFromLstart(t, 'local'))));`,
+          ...texts,
+        ],
+        { env: { TZ: 'Europe/Berlin' }, encoding: 'utf8' },
+      ),
+    );
+  assert.deepEqual(
+    read(['Thu Nov  5 09:12:33 2026', 'Wed Jul  1 09:12:33 2026', 'Sun Oct 25 02:30:00 2026']),
+    [
+      utcSeconds('2026-11-05T08:12:33'),
+      utcSeconds('2026-07-01T07:12:33'),
+      utcSeconds('2026-10-25T00:30:00'), // summer time still
+    ],
+  );
 });

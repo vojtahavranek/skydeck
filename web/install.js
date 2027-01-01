@@ -75,17 +75,21 @@ export function createInstall({ inTab, overlay }) {
   root.append(line, hint);
 
   const draw = () => {
-    const row = installRow({
-      asApp: overlay.matches || installedHere,
-      offered: offer !== null,
-      asking: asked !== null,
-      inTab,
-      app: known.app,
-      shortcut: known.shortcut,
-      adding,
-      added,
-      failed,
-    });
+    // On a Mac the window is no installed app, and there is no Start menu.
+    const mac = document.documentElement.dataset['system'] === 'mac';
+    const row = mac
+      ? null
+      : installRow({
+          asApp: overlay.matches || installedHere,
+          offered: offer !== null,
+          asking: asked !== null,
+          inTab,
+          app: known.app,
+          shortcut: known.shortcut,
+          adding,
+          added,
+          failed,
+        });
     const held = document.activeElement === button;
     root.hidden = row === null;
     does = row?.button ?? null;

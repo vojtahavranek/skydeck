@@ -197,7 +197,7 @@ export function createUpdateDialog(root, deps) {
    * @param {string | null} [refusal] under the answer: why `Update now` was refused
    */
   const drawAnswer = (update, refusal = null) => {
-    draw(dialogModel(update.check, refusal));
+    draw(dialogModel(update.check, refusal, document.documentElement.dataset['system'] === 'mac'));
     const check = update.check;
     offered =
       check !== null && check.state === 'available' && offersUpdateNow(check) ? check.to : null;

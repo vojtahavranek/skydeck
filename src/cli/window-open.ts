@@ -4,13 +4,14 @@
 // `window_launching` lock, a launch token, Edge, the wait for the token's use, the token given up
 // (`launchWindow`).
 import { procStartFromStat } from '../claude/procstat.ts';
+import { browserProgram } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { MAX_TIMER_MS, NS_PER_MS } from '../platform/time.ts';
 import type { Env, Platform } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { sanitize } from '../text/sanitize.ts';
 import type { ControlClient } from '../window/client.ts';
-import { startEdge } from '../window/edge.ts';
+import { browserName, startEdge, startMacBrowser } from '../window/edge.ts';
 import type { LifecycleTimes } from '../window/lifecycle.ts';
 import { pidLineState } from '../window/pidline.ts';
 import type { PingAnswer } from '../window/protocol.ts';
@@ -177,14 +178,18 @@ export async function launchWindow(
   try {
     const token = await client.token(30);
     try {
-      const edge = await startEdge(
-        platform,
-        deck.config.window,
-        deck.places.configPath,
-        ping.port,
-        token.token,
-        null, // the command's own WSL_INTEROP: it runs in the user's terminal
-      );
+      const { window } = deck.config;
+      const mac = platform.system === 'mac';
+      const edge = mac
+        ? await startMacBrowser(platform, window, deck.places, ping.port, token.token)
+        : await startEdge(
+            platform,
+            window,
+            deck.places.configPath,
+            ping.port,
+            token.token,
+            null, // the command's own WSL_INTEROP: it runs in the user's terminal
+          );
       if (!edge.ok) {
         throw new SkydeckError(sanitize(edge.line));
       }
@@ -194,13 +199,14 @@ export async function launchWindow(
         throw new SkydeckError(ALARM);
       }
       if (outcome === 'not-used') {
+        const name = mac ? sanitize(browserName(browserProgram(window, 'mac'))) : 'Edge';
         // Edge says nothing of an app that is not there any more; for a plain window the line is
         // as it always was.
         const app = edge.app
           ? ' (skydeck\'s installed app was started; if you removed it from Edge, set window.appId to "off" for the plain window)'
           : '';
         throw new SkydeckError(
-          `Edge was started, but no window connected within ${seconds(times.pageMs)}${app}; open the window in any browser with skydeck window --print-url`,
+          `${name} was started, but no window connected within ${seconds(times.pageMs)}${app}; open the window in any browser with skydeck window --print-url`,
         );
       }
       if (outcome === 'forgotten') {

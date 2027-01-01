@@ -87,3 +87,7 @@ const PALETTE_WORDS = {
 export function paletteWord(palette) {
   return PALETTE_WORDS[palette];
 }
+
+/** The terminal's font list where the server runs on a Mac, which has none of FONT's
+ *  (web/terminal-view.js); app.js sets it as `--term-font`. */
+export const MAC_FONT = 'Menlo, Monaco, monospace';

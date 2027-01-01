@@ -20,13 +20,14 @@ export interface TestCtx {
   terminate: (signal: TerminateSignal) => void;
 }
 
-/** A platform whose every member throws: enough for `--help` and `--version`, nothing more. */
+/** A platform whose every member but `system` throws: enough for `--help` and `--version`. */
 function noPlatform(): Platform {
   return new Proxy({} as Platform, {
     get(_target, key) {
       if (typeof key === 'symbol' || key === 'then') {
         return undefined; // so that printing or awaiting a context does not throw
       }
+      if (key === 'system') return undefined; // no Mac, as every test platform that does not say
       throw new Error(`ctx.platform.${key} used: pass t to testContext`);
     },
   });
