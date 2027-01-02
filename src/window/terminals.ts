@@ -15,6 +15,7 @@
  */
 import { dirname } from 'node:path';
 
+import { socketPathLimit } from '../platform/paths.ts';
 import type { Ns, Platform } from '../platform/types.ts';
 import {
   decodeSnapshot,
@@ -249,15 +250,13 @@ const MAX_REASON = 1024;
 /** Ruled (task 12's review): a requested size is clamped before it reaches keeper and screen. */
 const MAX_COLS = 1000;
 const MAX_ROWS = 500;
-/** A unix socket path must be shorter than this many bytes (S2 4.2). */
-const SOCKET_PATH_LIMIT = 108;
 /** The forced redraw's two resizes need a pause between them (stand-in review, #40: ≥ 50 ms). */
 const REDRAW_PAUSE_MS = 100;
 /** How long stopAll waits for a connection to take its park before it is closed anyway. */
 const STOP_WAIT_MS = 2000;
 
-const PYTHON_MISSING =
-  'python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)';
+const pythonMissing = (system: Platform['system']): string =>
+  `python3 3.9 or newer is needed to open terminals in the window (${system === 'mac' ? 'xcode-select --install' : 'sudo apt install python3'})`;
 const GAP_TEXT = "part of this terminal's output was lost while skydeck's server was not running";
 /** Ruled (review 2, K1): the gap after the server fell behind a flood is not the server's absence. */
 const SKIPPED_TEXT =
@@ -1825,8 +1824,8 @@ export function createRegistry(deps: RegistryDeps): Registry {
 
   function startError(kind: KeeperStartError['kind'], detail = ''): KeeperStartError {
     const messages: Record<KeeperStartError['kind'], string> = {
-      'python-missing': PYTHON_MISSING,
-      'path-too-long': `the terminal's socket path would be ${detail} bytes; a unix socket path must be shorter than ${SOCKET_PATH_LIMIT} bytes`,
+      'python-missing': pythonMissing(platform.system),
+      'path-too-long': `the terminal's socket path would be ${detail} bytes; a unix socket path must be shorter than ${socketPathLimit(platform.system)} bytes`,
       'spawn-failed': `the terminal's keeper could not be started${detail === '' ? '' : ` (${detail})`}`,
       stopping: "the server stopped while the terminal's keeper was starting",
       'no-hello': `the terminal's keeper did not answer within ${HELLO_MS / 1000} seconds`,
@@ -1841,7 +1840,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
     ended: ((exit: KeeperExit) => void) | null,
   ): Promise<Term> {
     const pathBytes = Buffer.byteLength(spec.socket);
-    if (pathBytes >= SOCKET_PATH_LIMIT) {
+    if (pathBytes >= socketPathLimit(platform.system)) {
       throw startError('path-too-long', String(pathBytes));
     }
     if (stopped) throw startError('spawn-failed', 'the server is stopping');

@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 
 import { procStartOf } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
 import { hookInput, spoolName, spoolText, uptimeText } from '../test/helpers/spool.ts';
 import { connectTestPage } from '../test/helpers/window.ts';
@@ -108,6 +109,7 @@ test('F43: the number of a session whose program ended', async (t) => {
 
   await t.test(
     'against a real server: a RUNNING terminal whose session ended a moment before its program (its row under Recent, no number) is still reached by Ctrl+Shift+1',
+    { skip: onMac('its server takes itself for Linux’s; test/sessions/mac.test.ts has the rule') },
     async (t) => {
       const l = await launched(t, chromium);
       const { page, d } = l;

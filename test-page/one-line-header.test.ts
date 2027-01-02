@@ -10,6 +10,7 @@ import type { Browser, Page } from 'playwright';
 
 import { windowChip } from '../src/window/view/chip.ts';
 import { sleep } from '../test/helpers/keeper.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import {
@@ -451,6 +452,7 @@ test('the one-line header', async (t) => {
 
   await t.test(
     'what leaves is measured: at one width a short title keeps what a long one loses, a title edited, a ticket added and taken away and another font fit again, a wider window brings the parts back; the switch off and on; no observer error',
+    { skip: onMac('a Mac’s font leaves more room at the widths of this case') },
     async (t) => {
       const { page, show } = await world(t, chromium, FULL);
       const problems = problemsOf(page);

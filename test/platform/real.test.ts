@@ -29,8 +29,12 @@ import { Worker } from 'node:worker_threads';
 
 import { realPlatform } from '../../src/platform/real.ts';
 import type { Detached, Piped, PipedEnd, Platform, RunResult } from '../../src/platform/types.ts';
+import { needsMac, onMac, psField } from '../helpers/mac.ts';
 import { sandbox } from '../helpers/sandbox.ts';
 import type { Sandbox } from '../helpers/sandbox.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
+const PIPES_BY_PROC = onMac('needs setsid and /proc; a Mac’s cases are in mac.test.ts');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -526,15 +530,19 @@ describe('real files', () => {
     assert.deepEqual(files.list(dir), ['a', 'b', 'c']);
   });
 
-  test('list sorts by UTF-16 code unit, not by locale', (t) => {
-    const { files } = realPlatform();
-    const dir = tmp(t);
-    for (const name of ['b', 'B', 'a', '_', 'é']) {
-      writeFileSync(join(dir, name), '');
-    }
+  test(
+    'list sorts by UTF-16 code unit, not by locale',
+    { skip: onMac("a Mac's file system does not tell A from a") },
+    (t) => {
+      const { files } = realPlatform();
+      const dir = tmp(t);
+      for (const name of ['b', 'B', 'a', '_', 'é']) {
+        writeFileSync(join(dir, name), '');
+      }
 
-    assert.deepEqual(files.list(dir), ['B', '_', 'a', 'b', 'é']);
-  });
+      assert.deepEqual(files.list(dir), ['B', '_', 'a', 'b', 'é']);
+    },
+  );
 
   test('readBytes returns the half-open range', (t) => {
     const { files } = realPlatform();
@@ -783,22 +791,26 @@ describe('real proc', () => {
     assert.match(kernel ?? '', /^\S+$/);
   });
 
-  test('uptimeCs is the first field of /proc/uptime in centiseconds, and it moves on (#207)', async () => {
-    const read = (): bigint => {
-      const [seconds, hundredths] = (
-        readFileSync('/proc/uptime', 'utf8').split(' ')[0] ?? ''
-      ).split('.');
-      return BigInt(seconds ?? '') * 100n + BigInt(hundredths ?? '');
-    };
-    const { proc } = realPlatform();
-    const before = read();
-    const first = proc.uptimeCs();
-    const after = read();
-    assert.ok(first !== null && before <= first && first <= after, `${before} ${first} ${after}`);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const later = proc.uptimeCs();
-    assert.ok(later !== null && later > first, `${first} then ${later}`);
-  });
+  test(
+    'uptimeCs is the first field of /proc/uptime in centiseconds, and it moves on (#207)',
+    { skip: READS_PROC },
+    async () => {
+      const read = (): bigint => {
+        const [seconds, hundredths] = (
+          readFileSync('/proc/uptime', 'utf8').split(' ')[0] ?? ''
+        ).split('.');
+        return BigInt(seconds ?? '') * 100n + BigInt(hundredths ?? '');
+      };
+      const { proc } = realPlatform();
+      const before = read();
+      const first = proc.uptimeCs();
+      const after = read();
+      assert.ok(first !== null && before <= first && first <= after, `${before} ${first} ${after}`);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const later = proc.uptimeCs();
+      assert.ok(later !== null && later > first, `${first} then ${later}`);
+    },
+  );
 });
 
 /** Whether process `pid` still runs (a signal 0 reaches it). */
@@ -1179,26 +1191,30 @@ describe('real runner', () => {
       return pid;
     };
 
-    test("discardStderr: the child's stderr is /dev/null and the result's stderr is empty; stdout as before", async (t) => {
-      const s = sandbox(t);
-      s.link('sh', 'readlink');
-      const fd2 = join(s.root, 'fd2');
+    test(
+      "discardStderr: the child's stderr is /dev/null and the result's stderr is empty; stdout as before",
+      { skip: READS_PROC },
+      async (t) => {
+        const s = sandbox(t);
+        s.link('sh', 'readlink');
+        const fd2 = join(s.root, 'fd2');
 
-      const result = await realPlatform().runner.run(
-        'sh',
-        ['-c', `printf out; printf err >&2; readlink /proc/$$/fd/2 > '${fd2}'; exit 3`],
-        { env: s.env(), discardStderr: true, timeoutMs: 10_000 },
-      );
+        const result = await realPlatform().runner.run(
+          'sh',
+          ['-c', `printf out; printf err >&2; readlink /proc/$$/fd/2 > '${fd2}'; exit 3`],
+          { env: s.env(), discardStderr: true, timeoutMs: 10_000 },
+        );
 
-      assert.deepEqual(result, {
-        code: 3,
-        stdout: 'out',
-        stderr: '',
-        timedOut: false,
-        notFound: false,
-      });
-      assert.equal(readFileSync(fd2, 'utf8').trim(), '/dev/null');
-    });
+        assert.deepEqual(result, {
+          code: 3,
+          stdout: 'out',
+          stderr: '',
+          timedOut: false,
+          notFound: false,
+        });
+        assert.equal(readFileSync(fd2, 'utf8').trim(), '/dev/null');
+      },
+    );
 
     test('killGroup with newSession: at the limit the child and the sleep it waits on are both gone; without killGroup the sleep survives the child', async (t) => {
       for (const killGroup of [true, false]) {
@@ -1656,46 +1672,58 @@ describe('real clock: after', () => {
 });
 
 describe('real files: mode and owner', () => {
-  test('stat and lstat report the permission bits and the owner', (t) => {
-    const dir = tmp(t);
-    const file = join(dir, 'f');
-    writeFileSync(file, 'x');
-    chmodSync(file, 0o640);
-    mkdirSync(join(dir, 'd'), { mode: 0o700 });
-    chmodSync(join(dir, 'd'), 0o2750);
-    const { files } = realPlatform();
+  test(
+    'stat and lstat report the permission bits and the owner',
+    { skip: onMac('a Mac drops the set-group-id bit of a file whose group is not the user’s') },
+    (t) => {
+      const dir = tmp(t);
+      const file = join(dir, 'f');
+      writeFileSync(file, 'x');
+      chmodSync(file, 0o640);
+      mkdirSync(join(dir, 'd'), { mode: 0o700 });
+      chmodSync(join(dir, 'd'), 0o2750);
+      const { files } = realPlatform();
 
-    const info = files.stat(file);
+      const info = files.stat(file);
 
-    assert.equal(info?.mode, 0o640);
-    assert.equal(info.uid, process.getuid?.());
-    assert.equal(files.lstat(file)?.mode, 0o640);
-    assert.equal(files.stat(join(dir, 'd'))?.mode, 0o2750, 'the set-group-id bit is kept');
-  });
+      assert.equal(info?.mode, 0o640);
+      assert.equal(info.uid, process.getuid?.());
+      assert.equal(files.lstat(file)?.mode, 0o640);
+      assert.equal(files.stat(join(dir, 'd'))?.mode, 0o2750, 'the set-group-id bit is kept');
+    },
+  );
 });
 
 describe('real proc: fdTarget and tcpListening', () => {
-  test('fdTarget reads the link of an open descriptor; null when there is none', () => {
-    const { proc } = realPlatform();
+  test(
+    'fdTarget reads the link of an open descriptor; null when there is none',
+    { skip: onMac('a Mac tells only which terminal a process has') },
+    () => {
+      const { proc } = realPlatform();
 
-    assert.equal(typeof proc.fdTarget(process.pid, 0), 'string');
-    assert.equal(proc.fdTarget(process.pid, 999_999), null);
-    assert.equal(proc.fdTarget(999_999_999, 0), null);
-    assert.equal(proc.fdTarget(-1, 0), null);
-    assert.equal(proc.fdTarget(process.pid, -1), null);
-    assert.equal(proc.fdTarget(process.pid, 1.5), null);
-  });
+      assert.equal(typeof proc.fdTarget(process.pid, 0), 'string');
+      assert.equal(proc.fdTarget(process.pid, 999_999), null);
+      assert.equal(proc.fdTarget(999_999_999, 0), null);
+      assert.equal(proc.fdTarget(-1, 0), null);
+      assert.equal(proc.fdTarget(process.pid, -1), null);
+      assert.equal(proc.fdTarget(process.pid, 1.5), null);
+    },
+  );
 
-  test('fdTarget names the file a descriptor holds open', (t) => {
-    const file = join(tmp(t), 'held');
-    writeFileSync(file, '');
-    const fd = openSync(file, 'r');
-    t.after(() => {
-      closeSync(fd);
-    });
+  test(
+    'fdTarget names the file a descriptor holds open',
+    { skip: onMac('a Mac tells only which terminal a process has') },
+    (t) => {
+      const file = join(tmp(t), 'held');
+      writeFileSync(file, '');
+      const fd = openSync(file, 'r');
+      t.after(() => {
+        closeSync(fd);
+      });
 
-    assert.equal(realPlatform().proc.fdTarget(process.pid, fd), realpathSync(file));
-  });
+      assert.equal(realPlatform().proc.fdTarget(process.pid, fd), realpathSync(file));
+    },
+  );
 
   test('tcpListening is true for a port this process listens on and false once it closed', async () => {
     const { proc, net } = realPlatform();
@@ -1809,25 +1837,53 @@ describe('real processes: startDetached', () => {
     assert.equal(readFileSync(join(s.root, 'f'), 'utf8'), `${child.pid}\nspec\n`);
   });
 
-  test('the child runs in a session of its own, and signal ends it', async (t) => {
-    const s = sandbox(t);
-    s.link('sleep');
-    const platform = realPlatform();
-    const child = await platform.processes.startDetached('sleep', ['30'], {
-      cwd: s.root,
-      env: s.env(),
-    });
-    endAfter(t, platform, child);
+  test(
+    'the child runs in a session of its own, and signal ends it',
+    { skip: onMac('the test reads the session id from /proc') },
+    async (t) => {
+      const s = sandbox(t);
+      s.link('sleep');
+      const platform = realPlatform();
+      const child = await platform.processes.startDetached('sleep', ['30'], {
+        cwd: s.root,
+        env: s.env(),
+      });
+      endAfter(t, platform, child);
 
-    const stat = platform.proc.stat(child.pid);
+      const stat = platform.proc.stat(child.pid);
 
-    assert.ok(stat !== null, 'the child is running');
-    assert.equal(statField(stat, 6), String(child.pid), 'session id = its own pid (setsid)');
-    assert.notEqual(statField(stat, 6), statField(platform.proc.stat(process.pid) ?? '', 6));
-    assert.equal(platform.processes.signal(child.pid, 'SIGTERM'), true);
-    assert.deepEqual(await child.exited, { code: null, signal: 'SIGTERM' });
-    assert.ok(await until(() => platform.proc.stat(child.pid) === null), 'reaped');
-  });
+      assert.ok(stat !== null, 'the child is running');
+      assert.equal(statField(stat, 6), String(child.pid), 'session id = its own pid (setsid)');
+      assert.notEqual(statField(stat, 6), statField(platform.proc.stat(process.pid) ?? '', 6));
+      assert.equal(platform.processes.signal(child.pid, 'SIGTERM'), true);
+      assert.deepEqual(await child.exited, { code: null, signal: 'SIGTERM' });
+      assert.ok(await until(() => platform.proc.stat(child.pid) === null), 'reaped');
+    },
+  );
+
+  test(
+    'on a Mac: a child of startDetached, and one of the runner with newSession, leads its own group',
+    { skip: needsMac() },
+    async (t) => {
+      const s = sandbox(t);
+      s.link('sleep', 'sh', 'ps');
+      const platform = realPlatform();
+      const options = { cwd: s.root, env: s.env() };
+      const child = await platform.processes.startDetached('sleep', ['30'], options);
+      endAfter(t, platform, child);
+      assert.equal(psField(child.pid, 'pgid'), String(child.pid));
+
+      const group = ['-c', 'echo $$; ps -o pgid= -p $$'];
+      const asked = { ...options, timeoutMs: 10_000 };
+      const own = await platform.runner.run('sh', group, { ...asked, newSession: true });
+      const shared = await platform.runner.run('sh', group, asked);
+      const numbers = (r: RunResult): string[] => r.stdout.trim().split(/\s+/);
+      const [pid, pgid] = numbers(own);
+      assert.match(pid ?? '', /^\d+$/);
+      assert.equal(pgid, pid);
+      assert.notEqual(numbers(shared)[1], numbers(shared)[0], 'without it: the group of the test');
+    },
+  );
 
   test('stdout and stderr are appended to their files, created with mode 0o600', async (t) => {
     const s = sandbox(t);
@@ -1900,7 +1956,7 @@ describe('real processes: startDetached', () => {
     );
   });
 
-  test('the child does not keep this process alive', async (t) => {
+  test('the child does not keep this process alive', { skip: READS_PROC }, async (t) => {
     const s = sandbox(t);
     s.link('sleep');
     const script = [
@@ -1963,7 +2019,7 @@ describe('real processes: signal', () => {
   });
 });
 
-describe('real pipes', () => {
+describe('real pipes', { skip: PIPES_BY_PROC }, () => {
   /** The processes of the session `sid` that still run (no zombie). */
   function inSession(sid: number): number[] {
     const { proc } = realPlatform();
@@ -2750,6 +2806,33 @@ describe('the Windows guard (A32)', () => {
     assert.equal(existsSync(marker), false, 'no stub ran');
   });
 
+  test("a Mac's `open` and an app's own program are refused too, also through a link and PATH; a developer tool in Xcode.app runs", async (t) => {
+    const s = sandbox(t);
+    const { marker, write } = stubs(s);
+    const platform = realPlatformWith('1');
+    const app = join(s.root, 'Applications', 'Google Chrome.app', 'Contents', 'MacOS');
+    mkdirSync(app, { recursive: true });
+    write(join(app, 'Google Chrome'));
+    symlinkSync(join(app, 'Google Chrome'), join(s.bin, 'browser'));
+    for (const command of [join(app, 'Google Chrome'), 'browser', '/usr/bin/open']) {
+      await assertRefused(platform, s, command, { PATH: s.bin });
+    }
+    if (existsSync('/usr/bin/open')) {
+      await assertRefused(platform, s, 'open', { PATH: `${s.bin}:/usr/bin` });
+    }
+    assert.equal(existsSync(marker), false, 'no stub ran');
+
+    const tools = join(s.root, 'Applications', 'Xcode.app', 'Contents', 'Developer', 'usr', 'bin');
+    mkdirSync(tools, { recursive: true });
+    write(join(tools, 'git'));
+    const ran = await platform.runner.run(join(tools, 'git'), [], {
+      cwd: s.root,
+      env: { PATH: s.bin },
+    });
+    assert.equal(ran.code, 0);
+    assert.ok(existsSync(marker), 'it ran');
+  });
+
   test('a name that leads to a program ending in .exe through a link is refused too', async (t) => {
     const s = sandbox(t);
     const { marker, write } = stubs(s);
@@ -2928,40 +3011,44 @@ describe('the Windows guard (A32)', () => {
 });
 
 describe('real proc: a read that fails is not a process that is gone (ruling)', () => {
-  test('stat and bootId throw for EMFILE, naming the file; cmdline and the others still read as null', async (t) => {
-    const s = sandbox(t);
-    s.link('sh');
-    const script = [
-      `import { openSync } from 'node:fs';`,
-      `const { realPlatform } = await import(${JSON.stringify(REAL_MODULE)});`,
-      'const { proc } = realPlatform();',
-      'const held = [];',
-      'try { for (;;) held.push(openSync("/dev/null", "r")); } catch (error) { if (error.code !== "EMFILE") throw error; }',
-      'const outcome = (read) => { try { return { value: read() }; } catch (error) { return { code: error.code, name: error.name, message: error.message }; } };',
-      'process.stdout.write(JSON.stringify({',
-      '  stat: outcome(() => proc.stat(process.pid)),',
-      '  bootId: outcome(() => proc.bootId()),',
-      '  cmdline: outcome(() => proc.cmdline(process.pid)),',
-      '  memAvailableMb: outcome(() => proc.memAvailableMb()),',
-      '}));',
-    ].join('\n');
+  test(
+    'stat and bootId throw for EMFILE, naming the file; cmdline and the others still read as null',
+    { skip: READS_PROC },
+    async (t) => {
+      const s = sandbox(t);
+      s.link('sh');
+      const script = [
+        `import { openSync } from 'node:fs';`,
+        `const { realPlatform } = await import(${JSON.stringify(REAL_MODULE)});`,
+        'const { proc } = realPlatform();',
+        'const held = [];',
+        'try { for (;;) held.push(openSync("/dev/null", "r")); } catch (error) { if (error.code !== "EMFILE") throw error; }',
+        'const outcome = (read) => { try { return { value: read() }; } catch (error) { return { code: error.code, name: error.name, message: error.message }; } };',
+        'process.stdout.write(JSON.stringify({',
+        '  stat: outcome(() => proc.stat(process.pid)),',
+        '  bootId: outcome(() => proc.bootId()),',
+        '  cmdline: outcome(() => proc.cmdline(process.pid)),',
+        '  memAvailableMb: outcome(() => proc.memAvailableMb()),',
+        '}));',
+      ].join('\n');
 
-    const result = await realPlatform().runner.run(
-      'sh',
-      ['-c', 'ulimit -n 64 && exec "$NODE" --input-type=module -e "$1"', 'sh', script],
-      { cwd: s.root, env: s.env({ NODE: process.execPath }), timeoutMs: 20_000 },
-    );
-    const got = JSON.parse(result.stdout) as Record<string, Record<string, unknown>>;
+      const result = await realPlatform().runner.run(
+        'sh',
+        ['-c', 'ulimit -n 64 && exec "$NODE" --input-type=module -e "$1"', 'sh', script],
+        { cwd: s.root, env: s.env({ NODE: process.execPath }), timeoutMs: 20_000 },
+      );
+      const got = JSON.parse(result.stdout) as Record<string, Record<string, unknown>>;
 
-    assert.equal(result.code, 0, result.stderr);
-    assert.equal(got['stat']?.['code'], 'EMFILE');
-    assert.equal(got['stat']?.['name'], 'SkydeckError');
-    assert.match(String(got['stat']?.['message']), /^cannot read \/proc\/\d+\/stat \(EMFILE\)$/);
-    assert.equal(got['bootId']?.['code'], 'EMFILE');
-    assert.match(String(got['bootId']?.['message']), /\/proc\/sys\/kernel\/random\/boot_id/);
-    assert.deepEqual(got['cmdline'], { value: null });
-    assert.deepEqual(got['memAvailableMb'], { value: null });
-  });
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(got['stat']?.['code'], 'EMFILE');
+      assert.equal(got['stat']?.['name'], 'SkydeckError');
+      assert.match(String(got['stat']?.['message']), /^cannot read \/proc\/\d+\/stat \(EMFILE\)$/);
+      assert.equal(got['bootId']?.['code'], 'EMFILE');
+      assert.match(String(got['bootId']?.['message']), /\/proc\/sys\/kernel\/random\/boot_id/);
+      assert.deepEqual(got['cmdline'], { value: null });
+      assert.deepEqual(got['memAvailableMb'], { value: null });
+    },
+  );
 
   test('a pid that is not there is null, not an error', () => {
     const { proc } = realPlatform();
@@ -2989,16 +3076,20 @@ function listeningAddress(port: number): string | null {
 }
 
 describe('real net and processes: what the review asked to pin', () => {
-  test('listenHttp listens on the loopback address whatever host it is handed', async (t) => {
-    const { net } = realPlatform();
-    const listener = await net.listenHttp(
-      { host: '0.0.0.0' as '127.0.0.1', port: 0 },
-      { request: (_req, res) => res.end() },
-    );
-    t.after(() => listener.close());
+  test(
+    'listenHttp listens on the loopback address whatever host it is handed',
+    { skip: READS_PROC },
+    async (t) => {
+      const { net } = realPlatform();
+      const listener = await net.listenHttp(
+        { host: '0.0.0.0' as '127.0.0.1', port: 0 },
+        { request: (_req, res) => res.end() },
+      );
+      t.after(() => listener.close());
 
-    assert.equal(listeningAddress(listener.port), '0100007F');
-  });
+      assert.equal(listeningAddress(listener.port), '0100007F');
+    },
+  );
 
   test('requestUnix refuses a timeout no timer can wait, with a RangeError', async (t) => {
     const s = sandbox(t);

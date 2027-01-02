@@ -288,7 +288,8 @@ export function createTour(root, deps) {
       if (shown) {
         return;
       }
-      steps = tourSteps(document.documentElement.dataset['display'] === 'app' ? 'app' : 'tab');
+      const { display, system } = document.documentElement.dataset;
+      steps = tourSteps(display === 'app' ? 'app' : 'tab', system === 'mac');
       at = 0;
       shown = true;
       root.hidden = false;

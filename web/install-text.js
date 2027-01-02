@@ -5,7 +5,9 @@
 
 /**
  * @typedef {object} InstallState
+ * @property {boolean} [mac]  the server runs on a Mac
  * @property {boolean} asApp  the page runs as the installed app
+ * @property {boolean} [installedHere]  it was installed from this page, whose browser still runs
  * @property {boolean} offered  Edge offers the installation
  * @property {boolean} asking  Edge's question is open, or its yes is being carried out
  * @property {boolean} inTab  the page is in a browser's tab
@@ -27,6 +29,10 @@
  */
 
 const INSTALL = 'Install';
+const MAC_OFFER = 'A window of its own, with skydeck’s icon and name in the Dock and in Cmd+Tab.';
+// The browser `skydeck window` started itself keeps its icon; one the app starts has none.
+const MAC_INSTALLED =
+  'The browser’s own icon stays until you quit it: go to it, press Cmd+Q, then run skydeck window.';
 const ADD = 'Add shortcut';
 const COMMAND = 'skydeck window --shortcut';
 
@@ -70,13 +76,16 @@ function shortcutRow({ shortcut, adding, added, failed }) {
  * @returns {InstallRow | null}
  */
 export function installRow(state) {
-  const { asApp, offered, asking, inTab, app } = state;
+  const { mac, asApp, installedHere, offered, asking, inTab, app } = state;
+  if (mac && installedHere) return { button: null, text: 'Installed', hint: MAC_INSTALLED };
   if (asApp) return shortcutRow(state);
   if (offered || asking) {
     return {
       button: offered ? 'install' : 'asking',
       text: INSTALL,
-      hint: 'A window of its own, with one title bar. Say no when Edge offers to pin it or to start it with Windows: Edge’s icon cannot start skydeck’s server, the shortcut of the next step can.',
+      hint: mac
+        ? MAC_OFFER
+        : 'A window of its own, with one title bar. Say no when Edge offers to pin it or to start it with Windows: Edge’s icon cannot start skydeck’s server, the shortcut of the next step can.',
     };
   }
   if (app.installed === true) {

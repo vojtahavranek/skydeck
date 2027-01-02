@@ -23,6 +23,7 @@ import { decideFoundKeeper, settleEndedTerminal } from '../../src/window/starts.
 import { KeeperStartError } from '../../src/window/terminals.ts';
 import { windowTerminal } from '../../src/window/window-terminal.ts';
 import { sleep, startProgram, until, within } from '../helpers/keeper.ts';
+import { onMac } from '../helpers/mac.ts';
 import { info } from '../helpers/registry.ts';
 import type { TestRegistry } from '../helpers/registry.ts';
 import { S1, S2, S3 } from '../helpers/platform.ts';
@@ -30,6 +31,8 @@ import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
 import { windowDeck } from '../helpers/window-deck.ts';
 import type { WindowDeck } from '../helpers/window-deck.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 type StartRecord = Extract<StandinRecord, { ev: 'start' }>;
 const isStart = (r: StandinRecord): r is StartRecord => r.ev === 'start';
@@ -173,94 +176,102 @@ describe('window terminal: sessions start through step 1’s launch', () => {
     assert.equal(hello.lock, null);
   });
 
-  test('the program’s environment: S2 7.4’s names removed, PWD, TERM, COLORTERM, FORCE_HYPERLINK, WSL_INTEROP the link; the core limit', async (t) => {
-    if (coreLimits('self').hard === '0') {
-      t.skip('the hard core limit is 0 here: no soft limit can be given to the program');
-      return;
-    }
-    const w = await windowDeck(t);
-    const dir = w.resumable(S1);
-    const r = w.registry();
-    const removed: Record<string, string> = {
-      TERM_PROGRAM: 'vscode',
-      TERM_PROGRAM_VERSION: '1.0',
-      WT_SESSION: 'w',
-      WT_PROFILE_ID: 'p',
-      WEZTERM_PANE: '3',
-      WEZTERM_UNIX_SOCKET: '/x',
-      TMUX: '/tmp/tmux',
-      TMUX_PANE: '%1',
-      STY: 'screen',
-      VTE_VERSION: '7000',
-      KITTY_WINDOW_ID: '1',
-      ITERM_SESSION_ID: 'i',
-      KONSOLE_VERSION: '23',
-      KONSOLE_DBUS_SESSION: 's',
-      VSCODE_IPC_HOOK_CLI: '/v',
-      VSCODE_GIT_ASKPASS_MAIN: '/askpass-main',
-      GIT_ASKPASS: '/askpass.sh',
-      GPG_TTY: '/dev/pts/9',
-      SSH_TTY: '/dev/pts/8',
-      CLAUDE_CODE_SSE_PORT: '1234',
-      ENABLE_IDE_INTEGRATION: 'true',
-      SKYDECK_HANDOFF: '/h',
-      SKYDECK_LAUNCHER_CACHE: '/cache',
-      NODE_COMPILE_CACHE: '/cache',
-      SKYDECK_CORE_SOFT: '1',
-      SKYDECK_ENV_ORIGIN: '/origin',
-      SKYDECK_ENV_AT: '1',
-      ...Object.fromEntries(CLAUDE_CHILD_VARIABLES.map((name) => [name, 'x'])),
-    };
-    const { deps, record } = w.deps(r, {
-      env: { WSL_INTEROP: '/run/WSL/99_interop', MY_OWN: 'kept' },
-    });
-    // Every removed name in the server environment as given, even those serverEnvironment drops;
-    // and a SKYDECK_WINDOW that must not keep its value (issue #236).
-    const link = w.files.interop;
-    const terminal = windowTerminal(
-      {
-        ...deps,
-        serverEnv: { ...deps.serverEnv, ...removed, SKYDECK_WINDOW: 'stale' },
-        interop: () => link,
-      },
-      SIZE,
-    );
-    assert.equal((await launchPrepared(w.deck, prepareResumeById(w.deck, S1), terminal)).code, 0);
-    const start = await waitForRecord(record, isStart, 15_000);
-    const leaked = Object.keys(removed).filter((name) => start.envNames.includes(name));
-    assert.deepEqual(leaked, []);
-    assert.ok(start.envNames.includes('MY_OWN'));
-    assert.ok(start.envNames.includes('SKYDECK_HOME'));
-    assert.deepEqual(start.env, {
-      TERM: 'xterm-256color',
-      COLORTERM: 'truecolor',
-      PWD: dir,
-      WSL_INTEROP: link,
-      FORCE_HYPERLINK: '1',
-      SKYDECK_WINDOW: '1',
-    });
-    assert.equal(deps.coreSoft, '1');
-    assert.equal(start.coreSoft, '1');
-    assert.notEqual(coreLimits('self').soft, '1', 'the test process has another limit');
-  });
+  test(
+    'the program’s environment: S2 7.4’s names removed, PWD, TERM, COLORTERM, FORCE_HYPERLINK, WSL_INTEROP the link; the core limit',
+    { skip: READS_PROC },
+    async (t) => {
+      if (coreLimits('self').hard === '0') {
+        t.skip('the hard core limit is 0 here: no soft limit can be given to the program');
+        return;
+      }
+      const w = await windowDeck(t);
+      const dir = w.resumable(S1);
+      const r = w.registry();
+      const removed: Record<string, string> = {
+        TERM_PROGRAM: 'vscode',
+        TERM_PROGRAM_VERSION: '1.0',
+        WT_SESSION: 'w',
+        WT_PROFILE_ID: 'p',
+        WEZTERM_PANE: '3',
+        WEZTERM_UNIX_SOCKET: '/x',
+        TMUX: '/tmp/tmux',
+        TMUX_PANE: '%1',
+        STY: 'screen',
+        VTE_VERSION: '7000',
+        KITTY_WINDOW_ID: '1',
+        ITERM_SESSION_ID: 'i',
+        KONSOLE_VERSION: '23',
+        KONSOLE_DBUS_SESSION: 's',
+        VSCODE_IPC_HOOK_CLI: '/v',
+        VSCODE_GIT_ASKPASS_MAIN: '/askpass-main',
+        GIT_ASKPASS: '/askpass.sh',
+        GPG_TTY: '/dev/pts/9',
+        SSH_TTY: '/dev/pts/8',
+        CLAUDE_CODE_SSE_PORT: '1234',
+        ENABLE_IDE_INTEGRATION: 'true',
+        SKYDECK_HANDOFF: '/h',
+        SKYDECK_LAUNCHER_CACHE: '/cache',
+        NODE_COMPILE_CACHE: '/cache',
+        SKYDECK_CORE_SOFT: '1',
+        SKYDECK_ENV_ORIGIN: '/origin',
+        SKYDECK_ENV_AT: '1',
+        ...Object.fromEntries(CLAUDE_CHILD_VARIABLES.map((name) => [name, 'x'])),
+      };
+      const { deps, record } = w.deps(r, {
+        env: { WSL_INTEROP: '/run/WSL/99_interop', MY_OWN: 'kept' },
+      });
+      // Every removed name in the server environment as given, even those serverEnvironment drops;
+      // and a SKYDECK_WINDOW that must not keep its value (issue #236).
+      const link = w.files.interop;
+      const terminal = windowTerminal(
+        {
+          ...deps,
+          serverEnv: { ...deps.serverEnv, ...removed, SKYDECK_WINDOW: 'stale' },
+          interop: () => link,
+        },
+        SIZE,
+      );
+      assert.equal((await launchPrepared(w.deck, prepareResumeById(w.deck, S1), terminal)).code, 0);
+      const start = await waitForRecord(record, isStart, 15_000);
+      const leaked = Object.keys(removed).filter((name) => start.envNames.includes(name));
+      assert.deepEqual(leaked, []);
+      assert.ok(start.envNames.includes('MY_OWN'));
+      assert.ok(start.envNames.includes('SKYDECK_HOME'));
+      assert.deepEqual(start.env, {
+        TERM: 'xterm-256color',
+        COLORTERM: 'truecolor',
+        PWD: dir,
+        WSL_INTEROP: link,
+        FORCE_HYPERLINK: '1',
+        SKYDECK_WINDOW: '1',
+      });
+      assert.equal(deps.coreSoft, '1');
+      assert.equal(start.coreSoft, '1');
+      assert.notEqual(coreLimits('self').soft, '1', 'the test process has another limit');
+    },
+  );
 
-  test('without a live interop link WSL_INTEROP stays as the server has it; coreSoft null keeps the keeper’s limit', async (t) => {
-    const w = await windowDeck(t);
-    w.resumable(S1);
-    const r = w.registry();
-    const { deps, record } = w.deps(r, {
-      env: { WSL_INTEROP: '/run/WSL/99_interop', SKYDECK_CORE_SOFT: undefined },
-    });
-    assert.equal(deps.coreSoft, null);
-    assert.equal(
-      (await launchPrepared(w.deck, prepareResumeById(w.deck, S1), windowTerminal(deps, SIZE)))
-        .code,
-      0,
-    );
-    const start = await waitForRecord(record, isStart, 15_000);
-    assert.equal(start.env.WSL_INTEROP, '/run/WSL/99_interop');
-    assert.equal(start.coreSoft, coreLimits('self').soft);
-  });
+  test(
+    'without a live interop link WSL_INTEROP stays as the server has it; coreSoft null keeps the keeper’s limit',
+    { skip: READS_PROC },
+    async (t) => {
+      const w = await windowDeck(t);
+      w.resumable(S1);
+      const r = w.registry();
+      const { deps, record } = w.deps(r, {
+        env: { WSL_INTEROP: '/run/WSL/99_interop', SKYDECK_CORE_SOFT: undefined },
+      });
+      assert.equal(deps.coreSoft, null);
+      assert.equal(
+        (await launchPrepared(w.deck, prepareResumeById(w.deck, S1), windowTerminal(deps, SIZE)))
+          .code,
+        0,
+      );
+      const start = await waitForRecord(record, isStart, 15_000);
+      assert.equal(start.env.WSL_INTEROP, '/run/WSL/99_interop');
+      assert.equal(start.coreSoft, coreLimits('self').soft);
+    },
+  );
 
   test('FORCE_HYPERLINK follows window.webAddresses as it is when the program starts; one the server has wins', async (t) => {
     const w = await windowDeck(t);

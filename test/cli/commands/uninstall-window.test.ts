@@ -11,6 +11,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -25,6 +26,7 @@ import { edgeAppId } from '../../../src/window/edge-app.ts';
 import { runtimeFiles } from '../../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../../src/window/runtime.ts';
 import { claudeFolders, run, settingsFile } from '../../helpers/install.ts';
+import { installMacApp } from '../../helpers/mac-app.ts';
 import {
   WINDOWS_USER,
   countingSocket,
@@ -350,6 +352,70 @@ describe('uninstall: the shortcut', () => {
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stderr, `skydeck: cannot remove ${LINK} (EACCES)\n`);
     assert.equal(existsSync(settingsFile(m.places)), false, 'the hooks are gone all the same');
+  });
+});
+
+describe('uninstall on a Mac: the browser’s profile folder', () => {
+  const LINE = (folder: string): string =>
+    `the window's browser profile is in ${folder}; the browser wrote it and skydeck leaves it (delete it yourself)`;
+
+  /** An installed machine with a Mac's config.json: `window` alone. */
+  async function macInstalled(t: TestContext, window = {}): Promise<WindowMachine> {
+    const m = await installed(t, {
+      drive: false,
+      env: () => ({ SKYDECK_TEST_CONFIG_SYSTEM: undefined }),
+    });
+    writeFileSync(m.places.configPath, JSON.stringify({ window }));
+    return m;
+  }
+
+  test('skydeck’s own, and there: named and left; not there: no line', async (t) => {
+    const m = await macInstalled(t);
+    noLine(await uninstall(m, [], undefined, { system: 'mac' }), /profile/);
+    const folder = join(m.places.stateDir, 'browser-profile');
+    mkdirSync(folder, { recursive: true });
+
+    const r = await uninstall(m, [], undefined, { system: 'mac' });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.lines.includes(LINE(folder)), r.stdout);
+    assert.ok(existsSync(folder));
+  });
+
+  test('installed as an app: the line names the app too, and it stays', async (t) => {
+    const m = await macInstalled(t);
+    const folder = join(m.places.stateDir, 'browser-profile');
+    mkdirSync(folder, { recursive: true });
+    const app = installMacApp(m.platform.homeDir, folder, 47613);
+
+    const r = await uninstall(m, [], undefined, { system: 'mac' });
+
+    assert.ok(r.lines.includes(`${LINE(folder)}; move skydeck's app ${app} to the Trash too`));
+    assert.ok(existsSync(app));
+  });
+
+  test('--purge: the profile folder stays, everything of skydeck’s goes, exit 0', async (t) => {
+    const m = await macInstalled(t);
+    const { stateDir, dataDir, configDir } = m.places;
+    const folder = join(stateDir, 'browser-profile');
+    mkdirSync(join(folder, 'Default'), { recursive: true });
+    writeFileSync(join(stateDir, 'server.log'), 'x');
+
+    const r = await uninstall(m, ['--purge'], undefined, { system: 'mac' });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(r.lines.includes(LINE(folder)), r.stdout);
+    assert.ok(r.lines.includes(`kept ${folder}: your browser-profile`), r.stdout);
+    assert.deepEqual(readdirSync(stateDir), ['browser-profile']);
+    assert.ok(existsSync(join(folder, 'Default')));
+    assert.ok(!existsSync(dataDir) && !existsSync(configDir));
+  });
+
+  test('window.profileDir, and there: named as configured', async (t) => {
+    const folder = '/usr/share';
+    const m = await macInstalled(t, { profileDir: folder });
+    const r = await uninstall(m, [], undefined, { system: 'mac' });
+    assert.ok(r.lines.includes(LINE(folder)), r.stdout);
   });
 });
 

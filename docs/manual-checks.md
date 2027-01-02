@@ -44,7 +44,8 @@ session in the window is told"; W60 checks the variables the window's server lac
 W61 checks the Open of the bar that shows a link's target, at "A link's bar and its Open"; W62
 checks skydeck as an app and the shortcut in the Start menu, at "The app and the shortcut"; W63
 checks a session that starts and leads others, at "A session that leads others"; W64 checks a
-panel beside the terminal, at "Panels".
+panel beside the terminal, at "Panels"; W65–W67 check skydeck on a Mac, at
+"On a Mac".
 
 Setup:
 
@@ -2906,7 +2907,7 @@ screen had no Advanced, and step 2's click on it is left out); the window open.
    ~/config.json.skydeck-backup.before-w41`.
 2. **Open it.** Click the gear at the right end of the title bar. Expected: a dialog over the page,
    `Settings`, its short screen (Appearance, Links, The window; W44 checks it) and at its end
-   `Advanced (16 more settings)`; the keyboard is on `Mode`. Click `Advanced (16 more settings)`.
+   `Advanced (17 more settings)`; the keyboard is on `Mode`. Click `Advanced (17 more settings)`.
    Expected: under it `The file: <your config.json>` and where its copy is kept (and, when step 1
    found no `config.json`, `The file does not exist yet: a change creates it.`); under `Pull
    requests` the line `prRefreshMinutes`, its field holding your value (or `5`), `default 5 · set
@@ -3158,7 +3159,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    a switch, and its hint `In a session’s terminal; Ctrl+Shift+C copies either way.`; `One-line header`,
    a switch, and its hint `The session’s header in one line.`),
    `Updates` (follow-up F38: the choice `Check for updates`, the line of the last check
-   and `Check now`; W43 tries them), and at the end `Advanced (16 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
+   and `Check now`; W43 tries them), and at the end `Advanced (17 more settings)` and `Close`. No `Save`, no `Default`, no file name. The keyboard
    is on `Mode`. Write down what Mode and Colour theme show.
 4. **The theme.** Choose the other of `Light` and `Dark` in Mode (from `Auto`, `Dark`). Expected:
    the whole window behind the dialog changes at once, the terminal too. Choose another `Colour
@@ -3177,7 +3178,7 @@ with the terminal of a session shown (any running one; no prompt is typed into i
    in W, `grep -n ticketUrl ~/.config/skydeck/config.json` prints what it printed before (or
    nothing). Press Ctrl+A, type back what you wrote down and click on `Mode`: `Saved.` or nothing
    beside the field (when the text is what the file holds, nothing is sent).
-7. **Advanced, by keyboard.** Press Tab until `Advanced (16 more settings)` has the keyboard (a
+7. **Advanced, by keyboard.** Press Tab until `Advanced (17 more settings)` has the keyboard (a
    ring around it), then Enter: it opens, `The file: <your config.json>` at its top, then the
    settings of W41. Space closes it again. Press Esc: the dialog closes and the key bar says
    `Focus: terminal`. Open Settings with the gear once more: Advanced is closed. Press Esc.
@@ -4416,3 +4417,61 @@ differ; for step 6 the panel's text and the server's lines as they are; for step
 were missing; for step 8 whether the terminal went on.
 
 Not tried before this check was written: any of it in Edge, and a fetch from the real GitHub.
+
+## On a Mac
+
+What only a person at a Mac can see (install.md, "On a Mac"): the commands with a real Claude Code,
+the window in a real Chrome, and a real restart. Everything else here is written for WSL.
+
+## W65. The commands on a Mac (real claude)
+
+Setup: Apple's developer tools (`xcode-select -p` prints a folder), Google Chrome, a throwaway
+folder (`mkdir -p ~/skydeck-try`), no session you mind losing.
+
+1. **Install.** `bin/skydeck install` in the checkout, then `skydeck doctor` in a new terminal.
+   Expected: `skydeck` is found; no line names WSL, Windows, Edge or `/proc`; every `problem` is one
+   its own words explain (`gh` not logged in, say).
+2. **A session.** In `~/skydeck-try`, `claude --verbose`. Expected in `skydeck ls`: `waiting`; while
+   it answers a prompt `working`; at a permission question `waiting` again, and `skydeck show <ref>`
+   says for what. `running` instead of these is a failure: the live-session file was not trusted.
+3. **Its flags.** `skydeck show <ref>`. Expected: a line `holder: pid <n> since …`, and `launch:`
+   names `--verbose`. `/exit`, then `skydeck resume <ref>`: it starts with `--verbose`.
+
+## W66. The window on a Mac (real Chrome)
+
+1. **It opens.** `skydeck window`. Expected: a Chrome window without tabs or an address bar. Press
+   Esc to end the tour. Ctrl+Shift+N starts a session in `~/skydeck-try`. The letters are Menlo, the
+   lines of Claude Code's frames join, and its symbols have the program's colour. `skydeck window
+   --print-url` opened in Chrome shows the same list.
+2. **Keys.** In the terminal: Cmd+C and Cmd+V copy and paste; Ctrl+C interrupts; a character typed
+   with Option arrives; Option+drag selects while a program has the mouse. Ctrl+Tab: write down
+   whether it goes to the previous session or does nothing. Cmd+W, Cmd+R and Cmd+Q: write down what
+   each does to the window. Expected: the session runs on after each (`skydeck ls`).
+3. **A link.** Print one (`! echo https://example.com`). Cmd+click opens it in your default browser;
+   Ctrl+click does not.
+4. **A session's shell.** Ctrl+Shift+S, then `command -v node python3` there and in your own
+   terminal: write down whether they differ. `skydeck doctor` in that shell: no line says that a
+   fresh login shell printed no environment.
+5. **Another tab.** `skydeck window` in a second tab of your terminal program. Expected: it finds
+   the window open, and names no variable your terminal program sets for a tab (`TERM_SESSION_ID`).
+6. **A notification.** Turn them on, put the window behind another one and let a session finish its
+   turn. Expected: a notification (macOS may first ask whether Chrome may send them).
+
+7. **The app.** Settings, `skydeck as an app`: `Install`, and a yes in Chrome. Switch to the Google
+   Chrome without a window, press Cmd+Q, then `skydeck window`. Expected: the Dock and Cmd+Tab show
+   `skydeck` with its own icon and no second Google Chrome; the sessions are there; `skydeck doctor`
+   names the app. Then `skydeck window --new-window`: write down what is opened and which icons show.
+
+## W67. A restart of the Mac (real claude)
+
+1. Two sessions started in the window, each with one prompt sent, one of them with a flag. Restart
+   the Mac.
+2. `skydeck window`. Expected: `Before the restart … sessions were open`, both ticked. **Restore 2**
+   brings both back, the one with its flag.
+3. Log out and in again with a session open in the window, then `skydeck window`. Expected: no offer
+   (a known limit); the session is in the list, and Enter resumes it.
+
+Write down: for each step whether it went as expected, the macOS and Chrome versions, and the words
+where they differ.
+
+Not tried before these checks were written: all of it.

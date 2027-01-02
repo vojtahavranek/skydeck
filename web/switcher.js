@@ -34,8 +34,8 @@ const PLACEHOLDER = 'Switch to a session…  (title, group, note, PR, ticket, di
 const NO_MATCH = 'No session matches.';
 const NOT_CONNECTED = "skydeck's server is not connected";
 /** Command form (E12) without an offer: the commands, and when the restore is listed. */
-const NO_COMMAND =
-  'No command matches. > settings opens the settings; > tour starts the tour of the window; > restore is listed after Not now on the restore banner, until WSL restarts.';
+const noCommand = () =>
+  `No command matches. > settings opens the settings; > tour starts the tour of the window; > restore is listed after Not now on the restore banner, until ${document.documentElement.dataset['system'] === 'mac' ? 'the Mac' : 'WSL'} restarts.`;
 /** F36: the settings command's line. */
 const SETTINGS_LINE = 'Settings: skydeck’s settings, the plain ones changed here';
 /** F41: the tour command's line. */
@@ -507,7 +507,7 @@ export function createSwitcher(root, deps) {
         }
       }
       if (next.length === 0) {
-        emptyText = payload.command === true ? NO_COMMAND : NO_MATCH;
+        emptyText = payload.command === true ? noCommand() : NO_MATCH;
       }
     }
     setText(empty, emptyText);

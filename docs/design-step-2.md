@@ -69,14 +69,17 @@ Design 2 still holds, with these amendments. Each is a change to design 2 made b
   through a short program passed with `/usr/bin/python3 -I -S -c` (no file; python3 is already
   required for the window). It is the distribution's python3 and never one found on `PATH`: a
   version manager's shim there (pyenv, asdf) changes `PATH` and sets its own variables before it
-  starts the real python3, and those would reach every program in the window. The program sets the soft core limit to 1 byte, keeps the hard limit, puts
-  the soft limit it found into `SKYDECK_CORE_SOFT` (its number of bytes in decimal, or
-  `unlimited`), and `exec`s Node.js. Node.js starts as it would without python3 in between: the
-  program gives back the caller's `LC_CTYPE` (python3 sets it in its own environment under a C
-  locale) and sets the two signals python3 ignores by itself (SIGPIPE, SIGXFSZ) back to what the
-  caller had (an ignored signal stays ignored across `exec`), since the server's environment
-  becomes every program's (7.4). Nothing in the program may keep Node.js from starting: every
-  step but the `exec` is optional, and a closed stderr, a pipe nobody reads or a log over the
+  starts the real python3, and those would reach every program in the window. On a Mac, which has
+  no such collector and writes a dump only where the soft core limit allows one (0 as macOS ships),
+  the launcher starts Node.js itself, without python3 and with `SKYDECK_CORE_SOFT` unset; it knows a
+  Mac by a `/proc/self/stat` that cannot be read. The program sets the soft core limit to 1 byte,
+  keeps the hard limit, puts the soft limit it found into `SKYDECK_CORE_SOFT` (its number of bytes
+  in decimal, or `unlimited`), and `exec`s Node.js. Node.js starts as it would without python3 in
+  between: the program gives back the caller's `LC_CTYPE` (python3 sets it in its own environment
+  under a C locale) and sets the two signals python3 ignores by itself (SIGPIPE, SIGXFSZ) back to
+  what the caller had (an ignored signal stays ignored across `exec`), since the server's
+  environment becomes every program's (7.4). Nothing in the program may keep Node.js from starting:
+  every step but the `exec` is optional, and a closed stderr, a pipe nobody reads or a log over the
   file size limit stops none of them (the two signals are handed back only right before the
   `exec`). Keepers inherit the limit; each keeper's
   child sets the soft limit back to that value before it `exec`s the program, so `claude` keeps
@@ -191,6 +194,10 @@ Design 3's words keep their meaning. New:
 A server restart leaves keepers, programs and the keep-alive running. A keeper never depends on
 the server: it keeps its program, its pty and its stream while no server is connected.
 
+On a Mac there is no WSL and no Windows: no keep-alive runs (6.1), no interop link is made (6.4),
+the window's browser is Google Chrome or the one `window.browser` names (5.3), and a link opens with
+`/usr/bin/open` (9.6).
+
 ### 4.2 Places
 
 The places of design 9.1 stay. Step 2 adds:
@@ -212,11 +219,12 @@ The places of design 9.1 stay. Step 2 adds:
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
 | the shortcut and its icon | Two Windows files, only after `skydeck window --shortcut` or the click on `Add shortcut` (5.6, 12.13): `skydeck.lnk` in the user's Start menu and `skydeck-shortcut.ico` beside the derived profile folder. |
 
-A unix socket path must be shorter than 108 bytes. With a fallback under `<stateDir>` or
-`$SKYDECK_HOME` and a long home directory it can be longer. The longest is a keeper's,
-`<runtimeDir>/terms/<terminal id>.sock`; when it would not fit, the server refuses to start
-(`serve` exits 12, 5.2), says why, and `doctor` reports it. It does not start without terminals:
-a server that can list sessions but open none is of no use, and one rule is easier to explain.
+A unix socket path must be shorter than 108 bytes, on a Mac than 104 (`socketPathLimit`). With a
+fallback under `<stateDir>` or `$SKYDECK_HOME` and a long home directory it can be longer. The
+longest is a keeper's, `<runtimeDir>/terms/<terminal id>.sock`; when it would not fit, the server
+refuses to start (`serve` exits 12, 5.2), says why, and `doctor` reports it. It does not start
+without terminals: a server that can list sessions but open none is of no use, and one rule is
+easier to explain.
 
 ### 4.3 Code layout
 
@@ -395,7 +403,8 @@ the server's environment becomes every program's (5.2, 7.4). Without options it:
    route, a request that fails, a store that is busy: nothing is said. The line never changes the
    result, the exit code or standard output, and the command starts no program for it. Inside the
    window (the marker set) it compares nothing; under `CLAUDECODE` it has refused above.
-2. when no page is connected to the server, asks it for a launch token (`POST /token`, 8.3),
+2. when no page is connected to the server (on a Mac where skydeck is installed as an app, that app
+   is opened first, 5.3), asks it for a launch token (`POST /token`, 8.3),
    starts Edge with it (5.3), and waits up to 30 seconds — a cold Edge on a managed PC can take
    several (W1 records the real time) — for the token to be used by a page (`GET /token/<id>`).
    Once it is used, the command waits 2 seconds more for a second use (`reused`), so that a window
@@ -558,7 +567,7 @@ it turns into one fixed line:
 | 0 | nothing: a server of this checkout holds the lock — another `skydeck window` started it at the same moment — and that one is used (it is waited for within the same 10 seconds). When neither `server.json` nor the lock names a process that is alive or cannot be judged — the server it started was stopped during its start by another command (`--stop`, `uninstall`), or ended — it does not wait: `the window's server stopped before this command could use it; run skydeck window again (its log: <stateDir>/server.log)` — it does not say who stopped it — (ruled by the plan owner, follow-up "server-findable", review 2) |
 | 10 | `port <n> on 127.0.0.1 is used by another program; set window.port in <config path>` |
 | 11 | `a window server already runs (pid <n>, from <checkout>)` (from `server.json`, or — while that server is starting and has written none yet — from its `window_server` lock; ruled by the plan owner, follow-up "server-findable"): a server of another checkout |
-| 12 | `the runtime directory <dir> cannot be used: <reason>; see skydeck doctor` (mode, owner, or a socket path of 108 bytes or more) |
+| 12 | `the runtime directory <dir> cannot be used: <reason>; see skydeck doctor` (mode, owner, or a socket path of 108 bytes or more, on a Mac 104) |
 | 13 | `the window's server is not started from inside a Claude Code session` |
 | anything else, or no answer in 10 seconds | `the window's server did not start (exit <n> / no answer in 10 s); see <stateDir>/server.log`; after a timeout the process is left running, and the next `skydeck window` finds it or reports it as not answering (5.1) |
 
@@ -678,7 +687,8 @@ sets (5.2, 7.4: the launcher's, the terminal's and Claude Code's variables, `TER
 `PWD`, `FORCE_HYPERLINK`, `WSL_INTEROP`, the marker) nor at the ones that differ in every
 terminal for no reason (`SHLVL`, `OLDPWD`, `_`, `WINDOWID`, `COLUMNS`, `LINES`, a prompt's or a
 history tool's session key, `SSH_CONNECTION`, `SSH_CLIENT`, and a terminal program's own
-families `GNOME_TERMINAL_`, `ALACRITTY_`, `KITTY_`, `GHOSTTY_`): one list,
+families `GNOME_TERMINAL_`, `ALACRITTY_`, `KITTY_`, `GHOSTTY_`, and on a Mac `TERM_SESSION_ID`,
+`ITERM_PROFILE` and `__CFBundleIdentifier`): one list,
 `src/window/env-compare.ts`, tied to `src/window/env.ts` by a test; `SSH_AUTH_SOCK` and
 `SSH_AGENT_PID` are compared on purpose (a dead agent socket in the copy is what sessions trip
 on). A tool that exports a fresh value in every shell and is not in the list shows as "another
@@ -846,6 +856,44 @@ cannot be derived (5.4) gives the derivation's error followed by ` in <config pa
 failure to start Edge, `Edge could not be started from <path> (<reason>); open the window in any
 browser with skydeck window --print-url`.
 
+**`window.browser`** (16.4) names another browser made from Chromium. Which program is the window's
+is answered in one place, `browserProgram` (`src/platform/config.ts`): a set `window.browser`; else
+on a Mac Google Chrome, `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`; else
+`window.edge`. On WSL it stands in `window.edge`'s place for the window, the links (9.6) and
+`doctor` (16.3), started exactly as Edge is; the lines go on calling it Edge, but those that advise
+`set window.edge` then say `set window.browser (which names it now, in place of window.edge)`: both
+keys in one file are an error.
+
+**On a Mac** (`startMacBrowser`) the program inside the app is run itself, not through `open -a`, so
+that one that is missing is seen, with the same four arguments, detached, in the home folder. The
+lines name the browser by its program: `Google Chrome was not found at <path>; set window.browser to
+a Chromium-family browser in <config path>, or open the window in any browser with skydeck window
+--print-url`.
+
+Installed as an app there (12.13), skydeck is opened as that app: `/usr/bin/open <the app>`. A
+browser that skydeck starts always has its own icon in the Dock and in Cmd+Tab, also with
+`--app-id`; one that the app starts runs in the background, and only the app is seen (Chromium's
+`app_shim_controller.mm`; seen in Chrome 159). `src/window/edge-app.ts` (`macApp`):
+
+- **Whether the app is there**: a Chromium browser writes each installed app as
+  `~/Applications/<browser> Apps.localized/<name>.app`, whose `Info.plist` holds
+  `<profile folder>/-/Web Applications/_crx_<id>`. The one with this profile folder and this port's
+  id is skydeck's; the same page installed from the user's own browser is another. None: the plain
+  window. `window.appId` is not read.
+- **No launch token** can go with it, and none is needed: the page installed from skydeck's window
+  has the key in that profile. So the command waits for a connected page, not for a token's use. The
+  page proves the server as every page does (8.2.2), and loads whatever holds the port as an app
+  opened by the user does (15.3).
+- **When no page connects** within a third of the page wait (10 seconds: the profile lost the key or
+  the app, or the app was open and shows an error, which coming to the front does not end), the
+  command says `skydeck's app was opened, but its window did not connect: opening another one; if
+  the app shows an error, quit it (Cmd+Q)` and goes on with a token, as without an app. Both waits
+  end before `window_launching` goes stale. A very slow start can so end with two windows, which
+  was ruled out for Edge above; but here nothing else would ever open one.
+- **Never as the app**: with `--new-secret`, since the app's page has the old key, and with
+  `--new-window`, since a running app only comes to the front. The browser gets `--app=<address>`
+  then, and decides itself whether it opens a plain window or one more of the app's (above).
+
 ### 5.4 The profile folder
 
 Edge gets a profile folder of its own, so that the user's extensions do not run on the page (15.1)
@@ -862,6 +910,9 @@ under `/mnt/<letter>/` maps to `<LETTER>:\`). None or several is an error that n
 `window.profileDir`. skydeck never creates, writes or removes this folder: Edge creates it.
 `uninstall` names it (16.2). Beside it, in `C:\Users\<name>\AppData\Local\skydeck`, the shortcut's
 icon is kept (5.6), which is the one reason skydeck may make that folder.
+
+On a Mac it is `window.profileDir` (an absolute path), or `<stateDir>/browser-profile`, which
+skydeck creates (0o700) and otherwise leaves alone as it does Edge's.
 
 ### 5.5 Stopping the server
 
@@ -1056,7 +1107,8 @@ on; the maintainer's check W14 is the check for it (section 21). The design does
 - `doctor` reports which protection is in effect (16.3);
 - the page notices when WSL has stopped anyway (6.3), and restore brings the sessions back (12.7).
 
-`"off"` starts no keep-alive.
+`"off"` starts no keep-alive. Nor does a Mac, whatever the setting says: nothing stops it while it
+is in use, so its state there is `off`, and the page shows nothing about it.
 
 ### 6.2 What the server watches
 
@@ -1107,7 +1159,9 @@ answer counts only once the server has proven itself (8.2.2); then the page comp
   server's asset version differs from its own (8.2.2).
 - **new boot id**: "WSL has restarted since <time>: the sessions that were running have ended."
   The `welcome` carries no boot time, so `<time>` is the moment the page lost the old server, the
-  time of the bar above; "restarted at" would state a time nobody knows (ruled, plan task 26). The
+  time of the bar above; "restarted at" would state a time nobody knows (ruled, plan task 26). On a
+  Mac (8.2.2) this notice and the bar above say `the Mac` for WSL and `a terminal` for `a WSL
+  terminal`, as every text of the page that names WSL or the PC does. The
   terminal pane shows each ended terminal's last screen no longer (the server that held it is
   gone), the list shows the sessions `not-running` with their marks, and the restore banner offers
   them (12.7; before stage C: "run skydeck restore", or resume them one by one).
@@ -1232,7 +1286,9 @@ The keeper:
 
 1. makes itself non-dumpable (2) before it reads the spec — when `prctl` fails it writes
    `keeper -: dumpable` and goes on, dumpable, under the 1-byte soft core limit it inherits from
-   `serve` (ruled, plan task 9) — creates its socket (mode 600; the directory is 700) and writes
+   `serve` (ruled, plan task 9); on a Mac, which has no `prctl` and writes a dump only where the
+   soft core limit allows one, it sets its own soft limit to 0 and the program gets the old one back
+   — creates its socket (mode 600; the directory is 700) and writes
    its `<id>.pid` line (4.2) with `started` 0. It does **not** start the program. A connection alone never starts it either: only the start message `G` of a
    screen side does (8.1), and only while the clock (`time.time_ns()`) is before `startBy`. Then it
    forks the program with `pty.fork()` at the current size, sends `T` with the program's pid and
@@ -1253,7 +1309,8 @@ The keeper:
    `uninstall` read the `.pid` lines and `/proc`, or ask the server (16.2, 16.3). A connection is
    passive until its first frame, which must be `C` (**claim**, 8.1): it makes the connection the
    screen side, replacing an earlier one (a restarted server must not wait for a half-dead
-   connection to time out). It accepts only a peer with its own user id (`SO_PEERCRED`).
+   connection to time out). It accepts only a peer with its own user id (`SO_PEERCRED`; on a Mac
+   `getpeereid`).
 4. reads the pty and keeps every chunk as a record in the tail; never interprets it, but for one
    rule: a record never ends inside a UTF-8 character. The first bytes (at most three) of a
    character the program has not finished writing wait for the next read and go in front of it;
@@ -1282,6 +1339,11 @@ The keeper:
 8. ends as 7.8 says.
 
 Memory: about 12 MB plus the snapshot and the tail (verified with the prototype, section 21).
+
+On a Mac (told by a `/proc/self/stat` that cannot be read) the keeper reads a process start with
+`LC_ALL=C TZ=UTC ps -o lstart= -p <pid>`, as whole seconds since 1970, and the boot id with `sysctl
+-n kern.bootsessionuuid`, in lower case: the numbers design 5.5 gives. What it says is the same, so
+its version is.
 
 ### 7.2 The screen side
 
@@ -1457,20 +1519,21 @@ The server's environment (5.2), with:
 - removed: the variables that say which terminal or multiplexer a process runs in
   (`TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `WT_SESSION`, `WT_PROFILE_ID`, every `WEZTERM_*`,
   `TMUX`, `TMUX_PANE`, `STY`, `VTE_VERSION`, `KITTY_WINDOW_ID`, `ITERM_SESSION_ID`, `KONSOLE_*`,
-  every `VSCODE_*`), and those that describe the terminal the server was started from rather than
-  the new one: `GPG_TTY` and `SSH_TTY` (a pinentry would draw on that tty), and
-  `CLAUDE_CODE_SSE_PORT` and `ENABLE_IDE_INTEGRATION` (an editor's Claude Code extension; every
-  session would reach that editor), and `GIT_ASKPASS` when `VSCODE_GIT_ASKPASS_MAIN` is set beside
-  it (it is then the editor's askpass script, which runs the `VSCODE_*` names removed here and
-  would answer git with empty credentials; a `GIT_ASKPASS` the user set stays). `WEZTERM_`,
-  `KONSOLE_` and `VSCODE_` are the only prefix rules: those programs set a family of variables
-  whose names change between versions (an editor's integrated terminal sets many `VSCODE_*`,
-  pointing at that editor's sockets); every other name is exact. Also removed:
-  `SKYDECK_HANDOFF`, `SKYDECK_LAUNCHER_CACHE` and the launcher's `NODE_COMPILE_CACHE` (5.2),
-  `SKYDECK_CORE_SOFT` (2; its value goes into the keeper's spec instead), `SKYDECK_ENV_ORIGIN`
-  and `SKYDECK_ENV_AT` (5.2: where and when the server's environment was taken). The other
-  `SKYDECK_*` variables pass: `SKYDECK_HOME` and `SKYDECK_NODE` are the user's settings, and the
-  hook needs them; `SKYDECK_WINDOW` is set, below, over whatever the server's environment held;
+  every `VSCODE_*`, and a Mac's `TERM_SESSION_ID`, `ITERM_PROFILE` and `__CFBundleIdentifier`), and
+  those that describe the terminal the server was started from rather than the new one: `GPG_TTY`
+  and `SSH_TTY` (a pinentry would draw on that tty), and `CLAUDE_CODE_SSE_PORT` and
+  `ENABLE_IDE_INTEGRATION` (an editor's Claude Code extension; every session would reach that
+  editor), and `GIT_ASKPASS` when `VSCODE_GIT_ASKPASS_MAIN` is set beside it (it is then the
+  editor's askpass script, which runs the `VSCODE_*` names removed here and would answer git with
+  empty credentials; a `GIT_ASKPASS` the user set stays). `WEZTERM_`, `KONSOLE_` and `VSCODE_` are
+  the only prefix rules: those programs set a family of variables whose names change between
+  versions (an editor's integrated terminal sets many `VSCODE_*`, pointing at that editor's
+  sockets); every other name is exact. Also removed: `SKYDECK_HANDOFF`, `SKYDECK_LAUNCHER_CACHE` and
+  the launcher's `NODE_COMPILE_CACHE` (5.2), `SKYDECK_CORE_SOFT` (2; its value goes into the
+  keeper's spec instead), `SKYDECK_ENV_ORIGIN` and `SKYDECK_ENV_AT` (5.2: where and when the
+  server's environment was taken). The other `SKYDECK_*` variables pass: `SKYDECK_HOME` and
+  `SKYDECK_NODE` are the user's settings, and the hook needs them; `SKYDECK_WINDOW` is set, below,
+  over whatever the server's environment held;
 - removed, as a second line of defence behind 5.1's refusal to start a server inside a Claude Code
   session: the variables Claude Code sets for the programs it runs, so that no program in the
   window looks like another session's child or carries its messaging token. The list lives in
@@ -2402,7 +2465,9 @@ the server's proof.
    from the token and both nonces (HKDF-SHA256, salt `sN + cN`, info `skydeck key 1`), with a random
    IV: only a holder of the token can read it, and the token is now used up. The labels differ, so
    neither proof can be replayed as the other, and fresh nonces on both sides make an old proof
-   worthless.
+   worthless. Where the server runs on a Mac, and only there, the welcome also holds
+   `"system": "mac"`: by it the page chooses its words, the terminal's font (12.6) and the key that
+   selects while a program has the mouse (9.5). It never asks the browser which system it is on.
 5. The page checks `pS`. Until it has, it sends nothing else, shows nothing the server sent, and
    does not reload itself on the server's word. A wrong `pS` makes it close the connection and say
    `something answers on port <n> that is not skydeck's server; nothing was sent to it`, and it
@@ -2921,27 +2986,27 @@ outside the terminal, and scrolls with one past its top or bottom), so every way
 selection takes the mouse counts: a drag, a double click (a word), a triple click (a line), a
 Shift+click that extends. The press counts when xterm.js's own selection takes it (its
 `handleMouseDown`'s rule, one small function of the page): the primary button, and while the
-program has turned mouse reporting on, only with Shift (xterm.js uses another key on a Mac) — a
-plain drag is then the program's, xterm.js makes no selection, and a program's own copy still
-comes by OSC 52 as above. Ruled by the lead (R1): a press that does not CHANGE the selection copies
-nothing. The page compares where the selection is before the press, right after xterm.js handled
-it (cleared, a word, a line, an end moved by Shift) and at the release: a release copies only when
-one of the three differs from the one before, the selection is not empty, and the terminal of the
-press is still the one shown. So a Shift+click where the selection ends already, or a drag of the
-scroll bar (whose press reaches the page as none at all), never writes an old selection over a
-clipboard the user filled since; a drag over the text just copied is a new selection (its press
-cleared it) and copies again. The places are compared rather than xterm.js's own
-`onSelectionChange`, which reports neither the clearing at a press nor a release that ends where
-its last report was (also after a resize or a key cleared the selection). Every press of the
-primary button forgets the last one first, and the release of any button ends it, as xterm.js
-ends its own; the window losing the focus (Alt+Tab in the middle of a drag, whose release it then
-never hears) forgets it too. The page reads the selection at the release after xterm.js's own
-release listener, which can still change it: a quick Alt+click (at most one character selected,
-within 500 ms) is xterm.js's cursor move, whose arrow keys clear that character — scrolled up it
-sends none and leaves the character, but ends no selection either —, and it copies nothing. No
-release xterm.js hears is missed: the only listeners of the page that stop a mouseup do so in the
-capture phase on the window, which keeps it from xterm.js too. A selection of blank cells is not
-copied: one whose text is empty or only spaces, tabs and line breaks would empty the user's
+program has turned mouse reporting on, only with Shift, on a Mac with Option (xterm.js's
+`macOptionClickForcesSelection`, which a Mac's xterm.js alone reads) — a plain drag is then the
+program's, xterm.js makes no selection, and a program's own copy still comes by OSC 52 as above.
+Ruled by the lead (R1): a press that does not CHANGE the selection copies nothing. The page compares
+where the selection is before the press, right after xterm.js handled it (cleared, a word, a line,
+an end moved by Shift) and at the release: a release copies only when one of the three differs from
+the one before, the selection is not empty, and the terminal of the press is still the one shown. So
+a Shift+click where the selection ends already, or a drag of the scroll bar (whose press reaches the
+page as none at all), never writes an old selection over a clipboard the user filled since; a drag
+over the text just copied is a new selection (its press cleared it) and copies again. The places are
+compared rather than xterm.js's own `onSelectionChange`, which reports neither the clearing at a
+press nor a release that ends where its last report was (also after a resize or a key cleared the
+selection). Every press of the primary button forgets the last one first, and the release of any
+button ends it, as xterm.js ends its own; the window losing the focus (Alt+Tab in the middle of a
+drag, whose release it then never hears) forgets it too. The page reads the selection at the release
+after xterm.js's own release listener, which can still change it: a quick Alt+click (at most one
+character selected, within 500 ms) is xterm.js's cursor move, whose arrow keys clear that character
+— scrolled up it sends none and leaves the character, but ends no selection either —, and it copies
+nothing. No release xterm.js hears is missed: the only listeners of the page that stop a mouseup do
+so in the capture phase on the window, which keeps it from xterm.js too. A selection of blank cells
+is not copied: one whose text is empty or only spaces, tabs and line breaks would empty the user's
 clipboard (Ctrl+Shift+C copies whatever is selected, blanks too, as before). The scroll bar
 cancels its `pointerdown`, so the browser makes no mouse event of its press at all. So nothing else writes the clipboard: not a selection the page or
 an add-on makes (the search's match, 9.7: it comes with no press; and while the find bar is open
@@ -3020,6 +3085,11 @@ does is not seen, so a start that Windows refuses afterwards (privilege manageme
 that opens nothing leaves the action done and the key bar empty. The page itself never navigates
 away: it cancels drag and drop over the window, which would otherwise open a dropped file in place
 of the page. Whether a link opens in the user's default browser, logged in, is check W12.
+
+On a Mac a click with Cmd opens a link, since Ctrl+click is the system's right click, and the bar
+says `Cmd+click it again`. The server hands the re-serialised URL to `/usr/bin/open` as its only
+argument (it starts with `http`, so never with a dash); `window.links` `"edge"` is an error there,
+and a start that fails is `the link could not be opened: the default browser could not be started`.
 
 ### 9.7 Find
 
@@ -4848,7 +4918,8 @@ nothing; `ls` is unchanged.
   Symbol" in the list every emoji was drawn from it, in one colour (the red, orange, yellow and
   white circles were all grey), and a joined one as its parts squashed into two cells; with "Segoe
   UI Emoji" ahead of it, `⏺ ⚠ ❤` would be colour emoji too, whatever colour the program gives them
-  (#154; 2026-11-21).
+  (#154; 2026-11-21). On a Mac (8.2.2) the list is `Menlo, Monaco, monospace`, which the page sets
+  as `--term-font` when the welcome comes: a Mac has none of the others.
   What the server says about a terminal is shown over that terminal, as the page's own text and
   never written into it (so that the page's screen stays the screen side's): the reconnecting bar
   (7.8) and "sized by another window" (8.2.6) while they hold; a gap or a newer keeper, which the
@@ -5389,6 +5460,10 @@ layout: that is why the help is Ctrl+Shift+H and not Ctrl+Shift+/, whose physica
 a Czech layout and would take Claude Code's Ctrl+Shift+-. If the user turns on the kitty keyboard
 protocol in a later xterm.js and binds a `ctrl+shift+<x>` in Claude Code, the window shadows that
 binding; the help says so.
+
+Where the server runs on a Mac (8.2.2) the chords are the same, with Ctrl; the browser's own Cmd+C,
+Cmd+V and Cmd+A act in the terminal too. The help, drawn when it is opened, then names Cmd+C and
+Cmd+V in place of Ctrl+V, has no Alt+F4, and says that the browser keeps only Ctrl+Tab.
 
 **A session's shell** (issue #199, 7.10, 12.6). Two ways: Ctrl+Shift+S in both zones and a click
 on the header's `Shell` (12.5) act on the selected session's shell by one pure rule (`shellPress`, `web/shell-panel-text.js`); a dialog, the
@@ -6288,6 +6363,11 @@ screen's describe Advanced, which keeps F36's screen whole.
   | a browser tab | `Not from this tab` | `Run skydeck window and install it there.` |
   | else | `Not offered now` | `Press F5 and look here again. If it stays so, the install guide says what to do.` |
 
+  On a Mac the offer's hint is `A window of its own, with skydeck’s icon and name in the Dock and in
+  Cmd+Tab.` Once `appinstalled` came to this page the row says `Installed`, `The browser’s own icon
+  stays until you quit it: go to it, press Cmd+Q, then run skydeck window.` (5.3), and a page that
+  runs as the app has no row, since there is no Start menu. `app` is what 5.3 finds on a Mac.
+
   In the app the row leads on to the shortcut in the Windows Start menu (5.6), by `shortcut` of the
   server's settings (8.2.3); again the first line that holds:
 
@@ -6336,7 +6416,7 @@ screen's describe Advanced, which keeps F36's screen whole.
   (`settings`, 8.2.3), a text being typed keeping its text. Until an opening's answer comes, the
   rows show the values the last opening drew, and can be used; a text typed meanwhile is kept when
   the answer is drawn.
-- **Advanced.** The screen ends with a closed section, a button `Advanced (16 more settings)` (the
+- **Advanced.** The screen ends with a closed section, a button `Advanced (17 more settings)` (the
   count of the server's table's keys the short screen does not show), closed again at each opening
   of the screen and opened and closed by a click, Enter or Space. Opened, it holds F36's screen of
   those settings, as the bullets below say.
@@ -6378,10 +6458,13 @@ screen's describe Advanced, which keeps F36's screen whole.
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
   `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
-  holds 16).
+  holds 17, on a Mac 15).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `buttons`,
-  `window.port`, `window.edge`, `window.profileDir`, `window.appId`.
+  `window.port`, `window.edge`, `window.browser`, `window.profileDir`, `window.appId`. On a
+  Mac the server sends no row for `window.edge`, `window.appId`, `window.keepAlive` and
+  `window.links`, refuses a change to one of them (`<key> is not a setting on a Mac`), and the page
+  shows no entry for them.
 - **When a change applies.** At once — the running server reads it at each use, and the change is
   put into its configuration: `groupPattern` and `ticketUrl` (the rows are loaded again at once: the
   next list, the next link, the next ticket set, the next read of a status), `prRefreshMinutes` and
@@ -6766,7 +6849,7 @@ still parked.
 |---|---|
 | **The server dies** (crash, killed) | Keepers and their programs keep running; output collects in each keeper's tail (up to 8 MiB, 7.1). Terminal queries a program sends meanwhile go unanswered (it times out, as in a terminal that does not support them). Pages show 6.3's bar. `skydeck window` starts a new server, which finds the keepers in `<runtimeDir>/terms/`, rebuilds every screen from snapshot and tail (7.3), and pages reconnect with the same boot id. `server.log` keeps the reason when one was logged. |
 | **A keeper dies** | Its program gets SIGHUP and ends (`SessionEnd` with reason `other`; the session is marked `ended-unexpectedly`, so restore offers it). The server marks the terminal lost (7.8) and the session needs you (12.4, "ended"). Nothing else is affected. |
-| **python3 is missing** (or older than 3.9; tested on 3.12 only) | The server runs and the list works; opening a terminal fails at once with `python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)` on the resume card, and `doctor` reports a problem. The commands are unaffected. |
+| **python3 is missing** (or older than 3.9; tested on 3.12 only) | The server runs and the list works; opening a terminal fails at once with `python3 3.9 or newer is needed to open terminals in the window (sudo apt install python3)` (on a Mac `xcode-select --install`) on the resume card, and `doctor` reports a problem. The commands are unaffected. |
 | **The port is taken** | By a skydeck server of this installation: it is used (5.2). By anything else: `serve` exits 10 and `skydeck window` exits 1 with the line that names the port and `window.port` (5.2). A program that holds the same port on the **Windows** side is not visible from WSL: then the window shows that program's answer or an error; check W1 and 15.3. |
 | **Edge is missing** | 5.3: a message naming `window.edge` and `--print-url`; exit 1; the server keeps running. |
 | **`skydeck window` is run twice** | The second run finds the server and, when a page is connected, starts no second window (5.1). Two at the same moment start one server (the lock, 5.2) and one window (`window_launching`, 5.1). |
@@ -6953,7 +7036,8 @@ Edge reaches that program instead.
   taken on Windows' `127.0.0.1`, the WSL server still answers on the IPv6 loopback (check W25) —
   can pass both proofs along and then read and type everything, without ever learning the secret
   (15.1).
-- **The installed app** opened by Edge itself (from `edge://apps`, not by `skydeck window`) loads
+- **The installed app** opened by Edge itself (from `edge://apps`, not by `skydeck window`; on a Mac
+  also by `skydeck window`, which has just found its own server there, 5.3) loads
   whatever holds the port, as a reload does. It carries no launch token (12.12).
 - **A reload** fetches the page from whoever holds the port at that moment. The page therefore
   handles F5, Shift+F5, Ctrl+F5, Ctrl+R, Ctrl+Shift+R and the BrowserRefresh key (alone, with
@@ -6986,14 +7070,17 @@ The keeper runs the launch the server gives it: `claudeCommand` and the argument
 7.7 build, a session's shell (7.10), or a watch's `tmux` (7.11). The server runs `tmux` itself to
 find and check a watch's pane (`-V` and `list-panes`), and `rundll32.exe` (links, 9.6), `window.edge` (links with `window.links`
 `"edge"`), `wsl.exe` (the keep-alive) and `python3` (keepers), each with an argument list; `skydeck
-window` runs `window.edge` (the window). `rundll32.exe url.dll,FileProtocolHandler` opens what it is
-given as the Windows shell would, a program or a `file:` address included: 9.6's check (`http` or
-`https` only, re-serialised, one word of printable ASCII) is what stands between a page's input
-(a terminal's text, a program's output, a pull request's data) and a program start on the Windows
-side. `openLink` applies it itself, whatever its caller checked, and it is not widened (another
-scheme) without this in mind. So no input from a page becomes a program name or a shell string by
-skydeck's hand, but a link does reach the Windows shell: only an `http` or `https` address that
-check let through; a page's `new` flags become `claude` arguments only after design 7.7's refusals.
+window` runs `window.edge` (the window), and on a Mac `/usr/bin/open` with the installed app's path
+(5.3): one argument, absolute, of an `.app` in the user's own `~/Applications/* Apps.localized`
+whose property list names skydeck's profile; who can write there is the user. `rundll32.exe
+url.dll,FileProtocolHandler` opens what it is given as the Windows shell would, a program or a
+`file:` address included: 9.6's check (`http` or `https` only, re-serialised, one word of printable
+ASCII) is what stands between a page's input (a terminal's text, a program's output, a pull
+request's data) and a program start on the Windows side. `openLink` applies it itself, whatever its
+caller checked, and it is not widened (another scheme) without this in mind. So no input from a page
+becomes a program name or a shell string by skydeck's hand, but a link does reach the Windows shell:
+only an `http` or `https` address that check let through; a page's `new` flags become `claude`
+arguments only after design 7.7's refusals.
 
 From issue #199 a keeper runs one more thing: a session's shell (7.10), the account's login shell
 from the account database (`Platform.loginShell`), or `/bin/sh` when none is known or it is no
@@ -7132,7 +7219,9 @@ Before what it does in step 1:
 - it takes the shortcut in the Start menu away with its icon when it is this skydeck's, and leaves
   and names any other, by 5.6's table; also with no database. With none it says nothing. A file that
   cannot be removed is one line on standard error (`skydeck: cannot remove <path> (<code>)`), and
-  the uninstall goes on.
+  the uninstall goes on. On a Mac nothing is said of a shortcut, and the folder's line (5.4) is
+  `the window's browser profile is in <folder>; the browser wrote it and skydeck leaves it (delete it
+  yourself)`, with `; move skydeck's app <path> to the Trash too` when it is installed as an app.
 
 `--purge` refuses (exit 1) while any keeper is alive — by its `.pid` line and design 5.5's rule,
 never by connecting to it (7.1); a line that cannot be told dead counts as alive (4.2) — naming the
@@ -7177,15 +7266,15 @@ window (`SKYDECK_WINDOW` set, 7.4), and only when a server of this checkout and 
 runner, with a limit of 10 seconds, to read the environment a new terminal would have (5.2; how
 it is started: 15.5); never in a terminal of the user's own, never in a command of Claude Code
 outside the window (where it compares nothing), never by the server, never by `skydeck window`,
-never on a timer. It starts nothing on Windows, signals nothing but that shell's process group at
-its limit, and creates nothing. While the window has never been used — no `window_secret`, or no
-database to read it from — every line below that would be a `problem` is `info`, so that `doctor`
-judges an installation that uses only the commands as step 1's did; once the window was used they
-are problems.
+never on a timer. On a Mac the port line starts `netstat` (design 5.5). It starts nothing on
+Windows, signals nothing but that shell's process group at its limit, and creates nothing. While the
+window has never been used — no `window_secret`, or no database to read it from — every line below
+that would be a `problem` is `info`, so that `doctor` judges an installation that uses only the
+commands as step 1's did; once the window was used they are problems.
 
 | Check | `problem` when |
 |---|---|
-| python3 | `python3` is not found or is older than 3.9 (`info` instead when the window has never been used: no `window_secret`). A second line: `/usr/bin/python3`, through which the launcher sets the server's core limit (2), is missing or not executable. |
+| python3 | `python3` is not found or is older than 3.9 (`info` instead when the window has never been used: no `window_secret`). A second line: `/usr/bin/python3`, through which the launcher sets the server's core limit (2), is missing or not executable; on a Mac it is always `ok`: the server needs no limit there. |
 | server | never: `info` says whether a server runs (`GET /status` on `server.sock`), its pid, checkout, build, uptime, pages and terminals, and where its environment came from (5.2), or, while its `GET /status` says `starting`, `the window's server (pid <n>) is starting, from <checkout>, build <build>; run skydeck doctor again once it has started` (ruled by the plan owner, follow-up "server-findable"); `problem` when it runs another build of this checkout (`run skydeck window --restart`), runs from another checkout, is alive but does not answer, answers `GET /ping` but not `GET /status`, or is starting and did not finish within the 5 seconds of the ping wait — it has not written `server.json`, or wrote it late in the wait and has not answered in what was left (5.2: its `window_server` lock names it; `the window's server (pid <n>) is starting and did not finish within 5 s (it holds the window_server lock and has not answered yet); see <stateDir>/server.log; skydeck window --restart stops it`; ruled by the plan owner, follow-up "server-findable"). From issue #234 one more `info` line follows the server's while its `GET /status` names a startup file of the login shell newer than the environment (`envChanged`, 5.2): `<file> changed at <time>, after the window's server took its environment: new sessions in the window do not have the change yet; open a new terminal and run skydeck window --restart, then restart the sessions that need it`; none when it names none, while the server is starting and when no server runs (there is no copy to compare with). It follows neither `window.envHint` nor the bar's ×: it is a fact the user asked for. From issue #235 one more `info` line follows those, in a terminal of the user's own and only when the server is of this checkout and build, has started and answers `POST /env-digest` (8.3): `this terminal has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: run skydeck window --restart here or in a new terminal, then restart the sessions that need it` (`1 variable` for one; the first 12 names, then `, and <n> more`; each name sanitised), none when there is no difference (5.2, "What doctor compares"); in a command of Claude Code (`CLAUDECODE` set, no `SKYDECK_WINDOW`) instead `the environment is not compared from inside Claude Code: its commands have variables of Claude Code's own; run skydeck doctor in a terminal of your own to compare that terminal`; when the request or anything else of the comparison fails, `the environment was not compared: <why>` (the client's words, or the error's kind, never its text). Inside the window (`SKYDECK_WINDOW` set, whatever `CLAUDECODE` is) the side compared is a fresh login shell `doctor` starts once (5.2, 15.5; only once the server answered the route), and the line reads `a fresh shell has <n> variables the window's server lacks or has with another value: <names>; sessions started from the window do not get them; to apply: open a new terminal and run skydeck window --restart, then restart the sessions that need it`; when that shell gives nothing to compare, one of: `the login shell is <path>, not bash, zsh or fish: skydeck doctor does not start it, so the environment was not compared; run skydeck doctor in a terminal of your own to compare that terminal`; `the account's login shell is not known, so the environment was not compared; …` (the same end); `a fresh login shell (<path>) <what>, so the environment was not compared: a shell startup file may stop halfway; run skydeck doctor in a terminal of your own to compare that terminal`, `<what>` one of `did not finish within 10 s and was stopped`, `ended with a failure (exit <n>)`, `ended with a failure (ended by a signal)`, `could not be started (<code>)` and `printed no environment` (for that one the middle reads `a shell startup file may stop halfway or hand over to another shell`). No such line, and no shell started, with no server, a hung one, another build or checkout, one still starting, or one that does not know the route. All `info`: the exit code does not change; `doctor` inside the window can take up to 10 seconds longer, and runs the user's startup files once more. |
 | port | something that is not this installation's server answers on `127.0.0.1:<window.port>`: `/proc/net/tcp` or `tcp6` lists a listener on that port and no server of this installation is alive: one that answers `GET /ping` holds it, and while one is alive but does not answer, or cannot be judged, the port is most likely its own (`info`; the server's own line is the problem). `doctor` never binds the port, not even for an instant (a server starting at that moment would exit 10), and sends nothing to a foreign program. |
 | launch alarm | `window_alarm` is set: a launch token was presented twice at <time>, so another program may have skydeck's key (8.2.2); `run skydeck window --new-secret`. |
@@ -7193,13 +7282,20 @@ are problems.
 | keep-alive | a server or a keeper runs and neither protection is in effect — while the server's `GET /status` says `starting` and its keep-alive is still starting by the server's own word (`keepAlive.state` is `starting`), the line is `info` (`keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs`; ruled by the plan owner, follow-up "server-findable", review 2). A keep-alive that is `off`, or has `failed` (it cannot start: no `WSL_DISTRO_NAME`, …), stays the problem while the server starts too. The line names the one in effect: `.wslconfig has instanceIdleTimeout=-1 (WSL does not stop by itself)`, or `keep-alive wsl.exe running (pid <n>, since <time>)`. `.wslconfig` is read from the Windows profile folder found as in 5.4. Whether the keep-alive runs is the server's word when it answers; otherwise `doctor` judges it as the server judges one it did not start (6.1): its `keepalive.pid` line (one that cannot be read or judged is "cannot be told", never "not running"), and one connection, sending nothing, to the socket `keepalive.interop` names (refused or gone: its `wsl.exe` is gone; never a socket inside the runtime directory). The problem line names the setting and that it takes effect at the next WSL restart; it names `wsl --shutdown` only with what it does (6.1). |
 | interop | `WSL_INTEROP` is not set or `<runtimeDir>/interop` points at nothing that answers. While the server's `GET /status` says `starting` the link is pointed later in that start, so a link that is missing or points at nothing that answers is `info` then (ruled by the plan owner, follow-up "server-findable"). |
 | C: drive | the C: drive is not mounted at `/mnt/c`, where all of the window expects it (Edge's working directory, the keep-alive's `wsl.exe`, the users' folders of 5.4). |
-| Edge | `window.edge` does not exist or is not a file (`info` when the window has never been used). |
+| Edge | `window.edge`, or the `window.browser` set in its place, does not exist or is not a file (`info` when the window has never been used). |
 | profile folder | it cannot be derived (5.4) and `window.profileDir` is not set. |
 | app | never: `ok` `skydeck is installed as an app in Edge: skydeck window opens it`; `info` when it is not installed, when `window.appId` is `"off"` or names an app that is not there (each says that `skydeck window` opens the plain window), and when it cannot be told (5.3). |
 | shortcut | the one in the Start menu names this distribution, and its checkout is not there any more (`run skydeck window --shortcut to renew it`). `ok` with its path when it is this skydeck's; else `info`: none, its icon is missing, it starts another skydeck (with what), skydeck did not write it, or it cannot be told and why (5.6). |
-| runtime directory | it is not mode 700 or not the user's, or a socket path would be 108 bytes or longer. The line names the directory the store records, or else which rule chose it (4.2), and says `info` when `XDG_RUNTIME_DIR` was passed over because the user does not linger (systemd would remove it when the last terminal closes). |
+| runtime directory | it is not mode 700 or not the user's, or a socket path would be 108 bytes (on a Mac 104) or longer. The line names the directory the store records, or else which rule chose it (4.2), and says `info` when `XDG_RUNTIME_DIR` was passed over because the user does not linger (systemd would remove it when the last terminal closes). |
 | vendored files | a file of `vendor/MANIFEST.json` is missing or its hash differs (a broken checkout). |
 | keepers | never: `info` counts them from their `.pid` lines (4.2), alive by design 5.5's rule, with their keeper versions and whether each program was started; from issue #199 a session's shell's keeper is counted too, and its line says so after its version (`keeper <id>: running (pid 4242, keeper version 4, a session's shell, its program started)`, 7.10); from version 5 the line can be a watch's too, and says `a session's shell or a watch` (7.11); the server's line (`<n> terminals`, from its list) does not count a shell or a watch; it never connects to a keeper (7.1). When a server runs, `GET /status` adds what it knows. A `.pid` line of a dead keeper is `info` (removed at the next server start); a `.pid` file that cannot be read is named on its own, as one whose keeper cannot be judged. |
+
+On a Mac the interop and C: drive lines are left out. The keep-alive line is `ok`:
+`keep-alive: a Mac needs none; while it sleeps, every session stands still until it wakes`. The Edge
+line is the browser's, `the window's browser: <path>`, and its problem names `window.browser`; the
+profile folder line names the folder of 5.4; the app line is there only when the app is (`ok`
+`skydeck is installed as an app: skydeck window opens it (<path>)`); the port line is the same, its
+`info` naming `/usr/sbin/netstat` for `/proc/net/tcp`.
 
 In a test sandbox (`SKYDECK_TEST_NO_WINDOWS=1`, 17) `doctor` and `uninstall` read nothing under
 `/mnt/`: the directory `SKYDECK_TEST_MNT_C` names stands for `/mnt/c`, and without it the C: drive
@@ -7215,10 +7311,11 @@ New keys, all optional:
 | `terminal` | `"here"` | Gains the value `"window"` (11.4): `resume` and `new` without an option or with `--tab`, `restore` and the interactive list's `R` start their sessions in the window, through its server, which `skydeck window` must have started; `--here` still starts one in this terminal (plan C13). Any other value is refused as every key of the file is: `<file>: "terminal" must be "here", "wezterm" or "window"`. `doctor` names it: `ok terminal: window (sessions start in the skydeck window; resume, new and restore need skydeck window to run)`. |
 | `window.port` | `47613` | The server's port on `127.0.0.1` (5.2). A whole number from 1 to 65535: 0 ("the system picks") is not a setting; tests give it to the server directly (17). |
 | `window.edge` | `"/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"` | The Edge program (5.3; and links with `window.links` `"edge"`, 9.6). An absolute path. |
-| `window.profileDir` | `null` | The Windows folder of the window's Edge profile (5.4). `null`: derived. An absolute Windows path (`<letter>:\…`). |
-| `window.appId` | `null` | Which installed Edge app `skydeck window` opens (5.3). `null`: skydeck's own, found by itself when it is installed in the window's profile, else the plain window. An id (32 letters from a to p): that app, when it is there. `"off"`: always the plain window. Anything else is refused as every key of the file is: `<file>: "window.appId" must be an Edge app id (32 letters a to p), "off" or null`. |
+| `window.browser` | `null` | The browser that shows the window (5.3): an absolute path to the program of a browser made from Chromium. `null`: Google Chrome on a Mac, `window.edge` elsewhere. A file with both `window.browser` and `window.edge` is an error; so is `window.edge` on a Mac. |
+| `window.profileDir` | `null` | The Windows folder of the window's Edge profile (5.4). `null`: derived. An absolute Windows path (`<letter>:\…`); on a Mac an absolute path. |
+| `window.appId` | `null` | Which installed Edge app `skydeck window` opens (5.3). `null`: skydeck's own, found by itself when it is installed in the window's profile, else the plain window. An id (32 letters from a to p): that app, when it is there. `"off"`: always the plain window. Anything else is refused as every key of the file is: `<file>: "window.appId" must be an Edge app id (32 letters a to p), "off" or null`. On a Mac it has no effect. |
 | `window.keepAlive` | `"wsl"` | `"wsl"` or `"off"` (6.1). |
-| `window.links` | `"default"` | Ruled by the lead. Where the links the window opens go (9.6): `"default"`, the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler <url>`), or `"edge"`, `window.edge` in the user's own Edge profile. Anything else is refused as every key of the file is: `<file>: "window.links" must be "default" or "edge"`. |
+| `window.links` | `"default"` | Ruled by the lead. Where the links the window opens go (9.6): `"default"`, the Windows default browser (`rundll32.exe url.dll,FileProtocolHandler <url>`), or `"edge"`, `window.edge` in the user's own Edge profile. Anything else is refused as every key of the file is: `<file>: "window.links" must be "default" or "edge"`; on a Mac only `"default"`. |
 | `window.updateCheck` | `"hourly"` | Follow-up F38. `"15min"`, `"hourly"`, `"daily"`: the window's server looks for a newer skydeck when it starts, then 15 minutes, an hour or a day after its last check, and an hour after one that failed (15 minutes with `"15min"`) (16.5, "The window's check": a `git fetch` of skydeck's own checkout; nothing is applied without a click); `"off"`: only Check now in the settings screen looks (12.13). A file without the key checks every hour; one that says `"daily"` or `"off"` keeps it (the owner's decision of 2026-11-24). Read at each tick, so a change in the settings screen applies at once. Anything else is refused as every key of the file is: `<file>: "window.updateCheck" must be "off", "15min", "hourly" or "daily"`. |
 | `window.copyOnSelect` | `true` | Issue #184 (the owner's decisions of 2026-11-23: on by default, a switch in Settings). `true`: a selection the user ends with the mouse in the shown terminal is copied to the clipboard at its release, as Ctrl+Shift+C copies it (9.5); `false`: only Ctrl+Shift+C copies. Every list carries the value the server uses, so a change in the settings screen applies at once, to the next selection of every page (12.13). `true` or `false` only; anything else is refused as every key of the file is: `<file>: "window.copyOnSelect" must be true or false`. |
 | `window.oneLineHeader` | `false` | `true`: the session's header is one line (12.5's four lines as the parts of one row, the short id and the buttons last; the times, where the title comes from, the start flags and the hints of an empty note and of no pull request left out; four lines while the right side is narrower than 720 px, 12.5); `false`: four lines. A switch in Settings, used at once (the page reads it from each `list`). |
@@ -7697,6 +7794,12 @@ reaches the stub; the default would hand it to `rundll32.exe`, which is refused)
 about them, and points the first interop candidate (6.4) into the sandbox. A test of the default
 browser stands in for `rundll32.exe` in its own platform and never passes it on. Without the
 variable nothing is refused: the rule belongs to the tests, not to skydeck.
+
+On a Mac the same variable also refuses `/usr/bin/open` and every program inside an app
+(`….app/Contents/MacOS/`), so that no test opens a browser. And since those `config.json` files name
+`window.edge`, which a Mac refuses, the sandbox's environment carries
+`SKYDECK_TEST_CONFIG_SYSTEM=linux`: beside `SKYDECK_TEST_NO_WINDOWS=1`, and only there, it has the
+file judged by the rules of WSL and Linux. A test of a Mac's own file takes it out.
 
 **No check of this repository, enforced** (follow-up F38). A test server's app root is this
 repository, and the window's server checks its own checkout for a newer skydeck (16.5): in a marked
@@ -8181,23 +8284,26 @@ each page's storage (follow-up F41, 12.14) unless a case asks for a context with
 - CI, on every pull request and every push to `main`, runs the newest leg of the Node matrix
   (Node 24). The oldest leg (Node 24.12) runs only when the workflow is started by hand
   (`workflow_dispatch`: the owner's decision, to save CI minutes), and a run started by hand runs
-  both legs. The work is split into three kinds of job that run side by side, so that a pull
+  both legs. The work is split into five kinds of job that run side by side, so that a pull
   request waits for its slowest job (about 10 minutes) and not for the sum of them (about 32
-  minutes when they ran in one job). The jobs are named `lint (node 24)`, `unit (node 24, 1/3)` and
-  `page (1/3)`: the Node version is in the name of the first two because a run started by hand has
-  both legs of them. `lint` runs format check, type checks,
-  `python3 -m py_compile bin/skydeck-keeper` and `shellcheck` on the shell scripts by name —
-  `bin/skydeck`, `bin/skydeck-hook`, `bin/skydeck-keepalive`,
-  `bin/skydeck-shortcut` — because today's `shellcheck
+  minutes when they ran in one job). The jobs are named `lint (node 24)`, `unit (node 24, 1/3)`,
+  `unit (macos, 1/3)`, `page (1/3)` and `page (macos, 1/3)`: the Node version is in the name of the
+  first two because a run started by hand has both legs of them. `lint` runs format check, type
+  checks, `python3 -m py_compile bin/skydeck-keeper` and `shellcheck` on the shell scripts by name —
+  `bin/skydeck`, `bin/skydeck-hook`, `bin/skydeck-keepalive`, `bin/skydeck-shortcut` — because
+  today's `shellcheck
   bin/skydeck*` would also match the python keeper; it also checks the shard lists (below).
   `unit (i/n)` installs `zsh` and `fish` (17.2: the shortcut's script; in every shard, since which
   one gets that file follows from the list of files) and runs `npm test` (keeper and
   server tests included; Ubuntu runners have python3; the vendored-files check of 16.6,
   `test/vendor/vendor.test.ts`, is a test in `npm test` that needs the packages `npm ci`
-  installed, so it has no step of its own). `page (i/n)` runs the page suite. CI does not run
+  installed, so it has no step of its own). `unit (macos, i/n)` runs `npm test` on a Mac with
+  Node 24, where the cases of what a Mac has not are skipped by name (`onMac`), and `page (macos,
+  i/n)` the page suite there, its Chromium fetched each time. `page (i/n)` runs
+  the page suite. CI does not run
   `npm run check` (format check, both type checks and the two suites in a row; it has neither
-  `shellcheck` nor `py_compile`). A suite runs in n shards, each a job of its own (three for each
-  suite; the job's `shard` list in the workflow holds `1/n` to `n/n`, each entry naming the count
+  `shellcheck` nor `py_compile`). A suite runs in n shards, each a job of its own (three for
+  each; the job's `shard` list in the workflow holds `1/n` to `n/n`, each entry naming the count
   too, so a wrong list, an entry added or left out, would leave files unrun or run twice with
   every job still green; a step of `lint` therefore reads the workflow as text and fails unless
   every `shard` list is exactly `1/n` to `n/n` for one n, there are as many lists as steps that
@@ -8312,10 +8418,10 @@ marked **real claude** use a real session in a throwaway folder, as in manual-ch
 | W37 | A ticket on a throwaway session (follow-up F18): set by a whole link (`https://example.com/browse/TRY-1`, a host that opens nothing private), the header's third line starts with its chip `TRY-1 ↗`, its tooltip the address, a click opens it where links open (W12); set by a key only while `ticketUrl` is configured (else that step is skipped); removed with an empty text, the chip gone and `+ ticket` back; `skydeck show` prints `ticket:` while one is set. Every step checks the header's short id or the dialog's heading first; at the end the session has no ticket. | F18 | 12.5, 10.2 |
 | W38 | A ticket's status on the throwaway session (follow-up F19), asking no real tracker: a stand-in program the owner writes in a throwaway folder (`~/skydeck-try/status`, its three lines given) answers for a `ticketStatus` rule whose `match` is `https://example.com/try/`; the ticket `https://example.com/try/TRY-1` on the throwaway session shows `TRY-1 · In Progress ↗` in blue in the header and `In Progress` in the row's small chip; the answer changed to each category and ↻ pressed in the ticket dialog: `blocked` red, `review` amber, `doing` blue, `done` green, `todo` and `closed` grey; a failure (the program made not executable) keeps the old status and its tooltip says `status not read: …`; `skydeck show` prints `ticket:` with ` · <status>`. Every step checks the header's short id or the dialog's heading first; at the end the ticket is removed, `config.json` is as it was (restored from a copy), and the stand-in is deleted. | F19 | 12.5, 12.2, 12.3, 10.2 |
 | W39 | **Real claude**, a throwaway session started after the update: `d` on it while it waits shows the dialog with the keyboard on `Mark done, keep it running`, Esc changes nothing; `d`, ←, Enter ends it (`Ending the session…`, then `Ended and marked done: hidden from the list.`), the row leaves Open; with `a` it is done and not ended unexpectedly, `skydeck show` shows no such mark (so restore does not offer it); undone and resumed, its conversation is there; `d` while it works shows the warning with the keyboard on `Mark done, keep it running`, and Enter keeps it running, marked done. | F30 | 12.10, 7.7 |
-| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (16 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
+| W41 | The settings screen's Advanced on the owner's own `config.json`, copied aside first: the title bar's gear opens it, `Advanced (17 more settings)` opens it, showing the file's path, `prRefreshMinutes` with its value, its default and `applies at once`, `claudeCommand` as text that `names a program`; `6` and Enter save it (`Saved: it applies at once.`, the file holds 6, `doctor` has no configuration problem, the copy `config.json.skydeck-backup` is the file as it was); `0` is refused beside the field in the file's words, the file unchanged; the old value (or `Default`) puts it back; Esc closes and the keyboard is back where it was. | F36, F39 | 12.13 |
 | W42 | **Real claude**, three throwaway sessions in the window (follow-up F37): Shift+↑ and Shift+↓ move the selected one on a US and a Czech layout (issue #228: Shift+K and Shift+J move nothing), the numbers follow and Ctrl+Shift+1…3 reach the rows; Caps Lock alone moves nothing; a refusal at the top, at the last row and under a filter; follow-up F42: a fourth session of another terminal moved above a numbered one, the numbers unchanged, `/clear` in it keeps its place; `skydeck window --restart` keeps the order; follow-up F43: `/exit` in a numbered terminal gives its number up (its row under Recent without one, Ctrl+Shift+1 reaches no session), the next new session takes it, also after `Mark done, keep it running`; issue #189: with nine numbered terminals, a tenth session without a number takes the number a numbered one gives up at its `/exit`, at that number's place, also after a restart. The restore order only where W16's drill runs anyway. | F37, F42, F43, #189 | 7.6, 12.1, 12.9 |
 | W43 | The update notice. First half (nothing is applied): `Check now` in the settings screen's group Updates (the gear) gives the block's line with its age and the title bar's `Update available` exactly when new commits are there; its dialog shows what is new (the notes, the folded other changes, the bottom lines; W53), with `Update now` and `Close`; `doctor`'s `update:` line; the group's choice `Check for updates` off and back; with a remote that needs a passphrase (only where the owner has one) nothing asks; with a private https remote and the Windows credential manager (only where the owner has one) no Windows dialog opens. The remote's address is put back. Second half, on the owner's own installation and only when the dialog lists commits: `Update now`, the running form, the reload, `updated to <version>`, every session still there, no second window, `skydeck doctor` as before. | F38 | 6.3, 12.1, 12.13, 16.3, 16.5 |
-| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (16 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
+| W44 | The short settings screen in the owner's Edge, on the owner's own `config.json`, copied aside first: the title bar has the gear and no theme switch, and the gear looks like one (no box, no emoji) with the tooltip `Settings`; a click on it from the terminal leaves the terminal its keyboard until the screen opens; the screen shows Appearance, Links, The window and (F38) Updates with ten plain labels (from issue #184 `Copy on select` and `One-line header` in The window; `Web addresses in replies` in Links) and `Advanced (17 more settings)` closed; Mode and Colour theme apply at once and hold after a reload; `Open links in` changed saves at once (`Saved.`, the file holds it) and is put back; a ticket address without `{key}` is refused beside the field, the text kept, the file unchanged; an unchanged ticket address left saves nothing; Advanced opens and closes by keyboard and is closed again at the next opening; `One-line header` on makes the shown session's header one row at once, in a second window too, nothing in it cut by the right edge at the widths the owner uses, and four lines in a narrow window; off again after; Esc closes and the keyboard is back where it was. | F39 | 12.1, 12.13 |
 | W45 | The tour of the window in the owner's Edge (follow-up F41): it starts by itself at the first opening after the update, over the real list; each step's region stands out and its words read well; Enter, → and ← walk it, a click on the page does nothing, Ctrl+Shift+L says `close the tour first (Esc)`; `Done` gives the keyboard back and a reload shows it no more; the key help's `Take the tour` and the switcher's `> tour` start it again and Esc ends it; an InPrivate window with `--print-url`'s address shows it by itself once, in a tab's words. | F41 | 12.9, 12.14 |
 | W46 | **Real claude**, copy on select (issue #184): a drag over text in the terminal, then Ctrl+V into Notepad, gives that text; a double click a word; `Copy on select` off in Settings, a new selection leaves the clipboard with the text copied before; on again, the next selection is copied, without a reload. | #184 | 9.5, 12.13 |
 | W47 | **Real claude**, follow-up F40: carry over after `/clear` in a window terminal — the bar without a click, a click on it leaves the keyboard in the prompt, `Carry over`, `×`, two clears, `c` from the list with the list changing under it, a session cleared outside the window, and an old cleared session that shows no bar (manual-checks.md, "Carry over after /clear"). | F40 | 12.6, 12.9, design 7.1 |
@@ -8458,7 +8564,7 @@ page's own icon (12.12). Checks W30, W31, and W3's icon on the taskbar button.
   `wsl.exe` and still shows a failure).
 - **A page that Edge shows while the server is off** (a service worker): 15.3 says what one can do.
 - **Starting WSL from the page.**
-- **Several users, other machines, macOS** (design 16).
+- **Several users, other machines** (design 16).
 
 ## 21. Facts this design relies on
 

@@ -14,6 +14,7 @@ import { formatPidLine } from '../../src/window/pidline.ts';
 import type { KeepAlivePayload } from '../../src/window/protocol.ts';
 import { runtimeFiles } from '../../src/window/runtime.ts';
 import type { RuntimeFiles } from '../../src/window/runtime.ts';
+import { onMac } from '../helpers/mac.ts';
 import {
   BOOT_A,
   BOOT_B,
@@ -792,20 +793,24 @@ for (const [name, arrange] of [
     },
   ],
 ] as const) {
-  test(`a keep-alive found running whose keepalive.interop socket ${name} is an orphan: one SIGTERM, then a start`, async (t) => {
-    const s = setup(t);
-    scriptWritesItsLine(s);
-    arrange(s);
-    await s.keepAlive.tick();
-    assert.deepEqual(s.processes.signals, TERM_SCRIPT);
-    assert.equal(s.processes.calls.length, 1);
-    assert.equal(s.keepAlive.state().state, 'starting');
-    await s.keepAlive.tick(); // the fake TERM ends nothing: the orphan's line still lives
-    s.clock.advanceMs(300_000);
-    await s.keepAlive.tick();
-    assert.deepEqual(s.processes.signals, TERM_SCRIPT, 'exactly one SIGTERM');
-    assert.equal(s.processes.calls.length, 1);
-  });
+  test(
+    `a keep-alive found running whose keepalive.interop socket ${name} is an orphan: one SIGTERM, then a start`,
+    { skip: onMac("the keep-alive is WSL's: a Mac runs none") },
+    async (t) => {
+      const s = setup(t);
+      scriptWritesItsLine(s);
+      arrange(s);
+      await s.keepAlive.tick();
+      assert.deepEqual(s.processes.signals, TERM_SCRIPT);
+      assert.equal(s.processes.calls.length, 1);
+      assert.equal(s.keepAlive.state().state, 'starting');
+      await s.keepAlive.tick(); // the fake TERM ends nothing: the orphan's line still lives
+      s.clock.advanceMs(300_000);
+      await s.keepAlive.tick();
+      assert.deepEqual(s.processes.signals, TERM_SCRIPT, 'exactly one SIGTERM');
+      assert.equal(s.processes.calls.length, 1);
+    },
+  );
 }
 
 const NOT_JUDGED: [string, (s: Setup) => void, ((net: Net) => Net)?][] = [
@@ -1111,4 +1116,26 @@ test('the state a listener gets is a copy: changing it changes nothing', async (
   given.state = 'off';
   s.keepAlive.state().state = 'off';
   assert.equal(s.keepAlive.state().state, 'running');
+});
+
+test('on a Mac there is nothing to keep running: off, and no program is started, whatever the setting', async (t) => {
+  for (const mode of ['wsl', 'off'] as const) {
+    for (const distro of [DISTRO, undefined]) {
+      const s = setup(t, { env: { WSL_DISTRO_NAME: distro } });
+      const keepAlive = createKeepAlive({
+        platform: { ...s.platform, system: 'mac' },
+        window: { ...DEFAULT_CONFIG.window, keepAlive: mode },
+        files: s.files,
+        appRoot: APP_ROOT,
+        interop: fixedInterop(null),
+      });
+      const off = { mode, state: 'off', since: null, error: null };
+      assert.deepEqual(keepAlive.state(), off);
+      await keepAlive.tick();
+      s.clock.advanceMs(600_000);
+      await keepAlive.tick();
+      assert.deepEqual(keepAlive.state(), off);
+      assert.deepEqual(s.processes.calls, []);
+    }
+  }
 });

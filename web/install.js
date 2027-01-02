@@ -76,7 +76,9 @@ export function createInstall({ inTab, overlay }) {
 
   const draw = () => {
     const row = installRow({
+      mac: document.documentElement.dataset['system'] === 'mac',
       asApp: overlay.matches || installedHere,
+      installedHere,
       offered: offer !== null,
       asking: asked !== null,
       inTab,

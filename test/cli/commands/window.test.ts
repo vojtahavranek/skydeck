@@ -22,6 +22,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -56,9 +57,13 @@ import type { Presented } from '../../fixtures/fake-edge/page.ts';
 import { run as runSkydeck } from '../../helpers/install.ts';
 import { procStartOf, sleep, stillRuns, until } from '../../helpers/keeper.ts';
 import { killKeepersIn } from '../../helpers/kill.ts';
+import { installMacApp } from '../../helpers/mac-app.ts';
+import { onMac } from '../../helpers/mac.ts';
 import { readRecords } from '../../helpers/standin.ts';
 import { connectTestPage, serverSandbox, untilStartDone, WAIT_MS } from '../../helpers/window.ts';
 import type { ServerSandbox } from '../../helpers/window.ts';
+
+const READS_PROC = onMac('the test reads /proc itself');
 
 const FAKE_EDGE = fileURLToPath(new URL('../../fixtures/fake-edge/msedge', import.meta.url));
 const FAKE_SERVE = fileURLToPath(new URL('../../fixtures/fake-serve/bin/skydeck', import.meta.url));
@@ -152,6 +157,10 @@ interface RunOptions {
   net?: (net: Net) => Net;
   /** The command's working directory (default: `project`). */
   cwd?: string;
+  /** Which system the command runs on (the server started is a child on the real one). */
+  system?: Platform['system'];
+  /** Stands in for a Mac's `/usr/bin/open`, which a test never starts. */
+  open?: (app: string) => void;
 }
 
 interface Harness {
@@ -428,11 +437,21 @@ function windowHarness(
         env,
         cwd: options.cwd ?? project,
         files,
-        processes,
+        processes: {
+          ...processes,
+          async startDetached(command, args, given) {
+            if (command !== '/usr/bin/open' || options.open === undefined) {
+              return processes.startDetached(command, args, given);
+            }
+            options.open(args.join(' '));
+            return { pid: process.pid, exited: Promise.resolve({ code: 0, signal: null }) };
+          },
+        },
         runner,
         net: options.net?.(net) ?? net,
         appRoot: options.appRoot ?? d.platform.appRoot,
         proc: options.proc?.(d.platform.proc) ?? d.platform.proc,
+        ...(options.system === undefined ? {} : { system: options.system }),
       };
       const before = requests.length;
       const startedAt = performance.now();
@@ -1979,6 +1998,176 @@ describe('foreign text, test seams and fixtures (review 2 of task 25)', () => {
   });
 });
 
+describe('skydeck window on a Mac (S2 5.3, 5.4)', () => {
+  /** A harness whose config.json is a Mac's: the fake Edge as window.browser, no key of WSL's. */
+  function macHarness(t: TestContext, browser = FAKE_EDGE): Harness {
+    const h = windowHarness(t);
+    writeFileSync(
+      h.d.deck.places.configPath,
+      JSON.stringify({ window: { browser, updateCheck: 'off' } }),
+    );
+    return h;
+  }
+  const MAC = { system: 'mac', env: { SKYDECK_TEST_CONFIG_SYSTEM: undefined } } as const;
+
+  test('the browser gets the four arguments, with skydeck’s own profile folder, in the home folder; the line, exit 0', async (t) => {
+    const h = macHarness(t);
+
+    const r = await h.run([], { ...MAC, env: { ...MAC.env, FAKE_EDGE_PAGE: 'once' } });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, SUCCESS);
+    const [run, ...more] = h.edgeRuns();
+    assert.ok(run !== undefined && more.length === 0, 'the browser started once');
+    const { port, token } = appOf(run);
+    const profile = join(h.d.deck.places.stateDir, 'browser-profile');
+    assert.deepEqual(run.argv, [
+      `--app=http://127.0.0.1:${port}/#t=${token}`,
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+    ]);
+    assert.equal(realpathSync(run.cwd), realpathSync(h.d.platform.homeDir));
+    assert.equal(statSync(profile).mode & 0o777, 0o700);
+    assert.deepEqual(h.mntAsked, []);
+  });
+
+  /** A harness whose server runs, with skydeck installed as an app in the window's profile. */
+  async function withApp(t: TestContext): Promise<{ h: Harness; app: string; port: number }> {
+    const h = macHarness(t);
+    const r = await h.run(['--print-url'], MAC);
+    assert.equal(r.code, 0, r.stderr);
+    const { port } = await h.running();
+    const profile = join(h.d.deck.places.stateDir, 'browser-profile');
+    return { h, app: installMacApp(h.d.platform.homeDir, profile, port), port };
+  }
+
+  test('installed as an app: the app is opened, no browser and no launch token', async (t) => {
+    const { h, app, port } = await withApp(t);
+    const opened: string[] = [];
+    const open = (path: string): void => {
+      opened.push(path);
+      void connectTestPage(t, h.d, { port });
+    };
+
+    const r = await h.run([], { ...MAC, open });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.match(r.stdout, SUCCESS);
+    assert.equal(r.stderr, '');
+    assert.deepEqual(opened, [app]);
+    assert.deepEqual(h.edgeRuns(), []);
+    assert.ok(!r.requests.some((one) => one.path === '/token'));
+    assert.equal(h.d.deck.store.getKv('window_launching'), null);
+  });
+
+  test('installed as an app, while another command opens it: that one’s page is enough, whenever it connects', async (t) => {
+    const { h, port } = await withApp(t);
+    const { store } = h.d.deck;
+    const opened: string[] = [];
+    // Held by a command that lets go between this one's look at the pages and its next try.
+    store.setKv('window_launching', `${'0'.repeat(16)} ${h.d.platform.clock.nowNs()}`);
+    let looks = 0;
+    const net = (own: Net): Net => ({
+      ...own,
+      async requestUnix(path, request) {
+        const answer = await own.requestUnix(path, request);
+        if (request.path === '/status' && store.getKv('window_launching') !== null) {
+          looks += 1;
+          // The command's own look, launchWindow's, then the one while the lock is held.
+          if (looks === 3) {
+            await connectTestPage(t, h.d, { port });
+            store.deleteKv('window_launching');
+          }
+        }
+        return answer;
+      },
+    });
+
+    const r = await h.run([], { ...MAC, net, open: (path) => opened.push(path) });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.ok(looks > 3, 'it looks again once it has the lock');
+    assert.deepEqual(opened, []);
+    assert.deepEqual(h.edgeRuns(), []);
+  });
+
+  test('installed as an app whose page does not connect: said, and the browser opens a window', async (t) => {
+    const { h, app } = await withApp(t);
+    const opened: string[] = [];
+
+    const r = await h.run([], {
+      ...MAC,
+      env: { ...MAC.env, FAKE_EDGE_PAGE: 'once' },
+      times: { pageMs: 15_000 },
+      open: (path) => opened.push(path),
+    });
+
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(opened, [app]);
+    assert.equal(
+      r.stderr,
+      "skydeck: skydeck's app was opened, but its window did not connect: opening another one; if the app shows an error, quit it (Cmd+Q)\n",
+    );
+    assert.equal(h.edgeRuns().length, 1);
+  });
+
+  for (const option of ['--new-secret', '--new-window']) {
+    test(`installed as an app, ${option}: a window of the browser, with a launch token`, async (t) => {
+      const { h } = await withApp(t);
+      const env = { ...MAC.env, FAKE_EDGE_PAGE: 'once' };
+      const opened: string[] = [];
+      const open = (path: string): void => void opened.push(path);
+      const r = await h.run([option], { ...MAC, env, open });
+      assert.equal(r.code, 0, r.stderr);
+      assert.deepEqual(opened, []);
+      assert.equal(h.edgeRuns().length, 1);
+    });
+  }
+
+  test('a browser that is not there: named, with window.browser; exit 1, the server keeps running', async (t) => {
+    const h = macHarness(t, '/nowhere/Chromium');
+
+    const r = await h.run([], MAC);
+
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stderr,
+      `skydeck: Chromium was not found at /nowhere/Chromium; set window.browser to a Chromium-family browser in ${h.d.deck.places.configPath}, or open the window in any browser with skydeck window --print-url\n`,
+    );
+    assert.ok(typeof (await h.client().ping()) === 'object', 'the server keeps running');
+  });
+
+  test('a browser whose page does not connect: the line names the browser, not Edge', async (t) => {
+    const h = macHarness(t);
+
+    const r = await h.run([], { ...MAC, times: { pageMs: 1500 } });
+
+    assert.equal(r.code, 1);
+    assert.equal(
+      r.stderr,
+      'skydeck: msedge was started, but no window connected within 1.5 seconds; open the window in any browser with skydeck window --print-url\n',
+    );
+  });
+
+  test('--help and usage errors name Google Chrome, not Edge, Windows or WSL', async (t) => {
+    const h = macHarness(t);
+    for (const [args, code] of [
+      [['--help'], 0],
+      [['--bogus'], 2],
+      [['--stop', '--restart'], 2],
+      [['--print-url', '--new-window'], 2],
+      [['--shortcut'], 2],
+      [['--remove-shortcut'], 2],
+    ] as const) {
+      const r = await h.run([...args], MAC);
+      assert.equal(r.code, code);
+      assert.match(r.stdout + r.stderr, /and a window of Google\nChrome when none is open/);
+      assert.doesNotMatch(r.stdout + r.stderr, /Edge|Windows|WSL/);
+    }
+  });
+});
+
 describe('skydeck window: usage', () => {
   test('--help prints the usage; an unknown option or argument and the contradicting options are usage errors (exit 2)', async (t) => {
     const h = windowHarness(t);
@@ -2365,25 +2554,33 @@ describe('a server that is starting is found by every command (ruled, server-fin
     assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
   });
 
-  test('--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done', async (t) => {
-    const h = windowHarness(t);
-    const first = await startingServer(h, 5000);
+  test(
+    '--stop while a server starts and has not recorded itself within pingMs: SIGTERM to the identity its lock names, the orderly stop once its start is done',
+    { skip: READS_PROC },
+    async (t) => {
+      const h = windowHarness(t);
+      const first = await startingServer(h, 5000);
 
-    const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
-    assertTruthfulStarter(h, await first.done);
+      const r = await h.run(['--stop'], { times: { pingMs: 1000, killMs: 30_000 } });
+      assertTruthfulStarter(h, await first.done);
 
-    assert.equal(r.code, 0, r.stderr);
-    assert.equal(
-      r.stdout,
-      "stopped skydeck's window server; 0 terminals in the window keep running\n",
-    );
-    assert.deepEqual(
-      h.signals.map(({ pid, signal }) => ({ pid, signal })),
-      [{ pid: first.pid, signal: 'SIGTERM' }],
-    );
-    assert.ok(ended(first));
-    assert.equal(h.d.deck.store.getKv('window_server'), null, 'its lock released: an orderly stop');
-  });
+      assert.equal(r.code, 0, r.stderr);
+      assert.equal(
+        r.stdout,
+        "stopped skydeck's window server; 0 terminals in the window keep running\n",
+      );
+      assert.deepEqual(
+        h.signals.map(({ pid, signal }) => ({ pid, signal })),
+        [{ pid: first.pid, signal: 'SIGTERM' }],
+      );
+      assert.ok(ended(first));
+      assert.equal(
+        h.d.deck.store.getKv('window_server'),
+        null,
+        'its lock released: an orderly stop',
+      );
+    },
+  );
 
   test('--restart while a server starts: that server is stopped and a new one started, with the restart line', async (t) => {
     const h = windowHarness(t);
@@ -2825,31 +3022,35 @@ describe('a server that answers but has not finished its start (ruled, server-fi
   });
 
   for (const distro of [true, false]) {
-    test(`doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`, async (t) => {
-      const h = windowHarness(t, { keepAlive: 'wsl' });
-      slowServerStart(h, 8);
-      const url = await h.run(['--print-url'], {
-        env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
-      }); // done once the server answers; its start goes on
-      assert.equal(url.code, 0, url.stderr);
-      const state = (await h.client().status()).keepAlive.state;
-      assert.equal(state, distro ? 'starting' : 'failed');
+    test(
+      `doctor while a server finishes its start, with window.keepAlive "wsl" and ${distro ? 'WSL_DISTRO_NAME set: its keep-alive is starting — info' : 'no WSL_DISTRO_NAME: its keep-alive failed — the problem, also while it starts'} (by the server's own word)`,
+      { skip: onMac('a server on a Mac runs no keep-alive') },
+      async (t) => {
+        const h = windowHarness(t, { keepAlive: 'wsl' });
+        slowServerStart(h, 8);
+        const url = await h.run(['--print-url'], {
+          env: distro ? { WSL_DISTRO_NAME: 'skydeck-test' } : { WSL_DISTRO_NAME: undefined },
+        }); // done once the server answers; its start goes on
+        assert.equal(url.code, 0, url.stderr);
+        const state = (await h.client().status()).keepAlive.state;
+        assert.equal(state, distro ? 'starting' : 'failed');
 
-      const r = await h.exec(['doctor']);
+        const r = await h.exec(['doctor']);
 
-      const info =
-        /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
-      if (distro) {
-        assert.match(r.stdout, info);
-        assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
-      } else {
-        assert.doesNotMatch(r.stdout, info);
-        assert.match(
-          r.stdout,
-          /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
-        );
-      }
-    });
+        const info =
+          /^info +keep-alive: not confirmed yet: the window's server is starting, and its first check starts the keep-alive or takes over one that still runs$/m;
+        if (distro) {
+          assert.match(r.stdout, info);
+          assert.doesNotMatch(r.stdout, /WSL is not kept running while the window has/);
+        } else {
+          assert.doesNotMatch(r.stdout, info);
+          assert.match(
+            r.stdout,
+            /^problem +WSL is not kept running while the window has a server \(.*the keep-alive failed: WSL_DISTRO_NAME is not set/m,
+          );
+        }
+      },
+    );
   }
 });
 

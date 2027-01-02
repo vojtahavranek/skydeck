@@ -117,3 +117,18 @@ test('outside the app the shortcut changes nothing', () => {
 test('withCommand names the command once', () => {
   assert.equal(withCommand('x: skydeck window --shortcut'), 'x: skydeck window --shortcut');
 });
+
+test('on a Mac: the offer names the Dock; installed from this page, how the browser’s icon goes; in the app no row', () => {
+  const mac = { ...NOTHING, mac: true };
+  const hint = 'A window of its own, with skydeck’s icon and name in the Dock and in Cmd+Tab.';
+  assert.deepEqual(installRow({ ...mac, offered: true }), { ...INSTALL, hint });
+  assert.deepEqual(installRow({ ...mac, asking: true }), { ...ASKING, hint });
+  assert.deepEqual(installRow({ ...mac, asApp: true, installedHere: true }), {
+    button: null,
+    text: 'Installed',
+    hint: 'The browser’s own icon stays until you quit it: go to it, press Cmd+Q, then run skydeck window.',
+  });
+  assert.equal(installRow({ ...mac, asApp: true }), null);
+  assert.deepEqual(installRow({ ...mac, app: INSTALLED }), IN_PROFILE);
+  assert.deepEqual(installRow(mac), NOT_OFFERED);
+});

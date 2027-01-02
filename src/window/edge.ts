@@ -7,9 +7,11 @@
  * pointing at the runtime directory's interop link (S2 6.4) when there is one.
  */
 
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 
+import { browserProgram } from '../platform/config.ts';
 import type { WindowConfig } from '../platform/config.ts';
+import type { Places } from '../platform/paths.ts';
 import type { Detached, Env, Platform } from '../platform/types.ts';
 import { describeError } from '../sessions/problems.ts';
 import { driveC } from './drive.ts';
@@ -45,11 +47,16 @@ function unsafeArgument(arg: string): boolean {
   return arg === '' || UNSAFE_CHARACTER.test(arg) || arg.endsWith('\\');
 }
 
-/** The platform's environment, with WSL_INTEROP = the link when there is one (else as it is). */
-function windowsEnvironment(env: Env, interop: string | null): Record<string, string> {
-  const result: Record<string, string> = Object.fromEntries(
+/** The platform's environment without its unset names. */
+function environment(env: Env): Record<string, string> {
+  return Object.fromEntries(
     Object.entries(env).filter((entry): entry is [string, string] => entry[1] !== undefined),
   );
+}
+
+/** The platform's environment, with WSL_INTEROP = the link when there is one (else as it is). */
+function windowsEnvironment(env: Env, interop: string | null): Record<string, string> {
+  const result = environment(env);
   if (interop !== null) {
     result.WSL_INTEROP = interop;
   }
@@ -102,10 +109,21 @@ function errorCode(error: unknown): unknown {
   return (error as { code?: unknown } | null | undefined)?.code;
 }
 
+/** A RangeError for a port or a token that cannot be part of the address. */
+function checkAddress(port: number, token: string): void {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new RangeError(`not a port: ${port}`);
+  }
+  if (!TOKEN.test(token)) {
+    throw new RangeError('not a launch token');
+  }
+}
+
 /**
- * S2 5.3: starts `window.edge` with edgeArgs for the window's profile folder (S2 5.4:
- * `window.profileDir`, or derived), as the installed app appToOpen finds or as the plain window.
- * `app` says whether an app was started; `note` is a line for the user. `{ ok: false, line }` when the folder cannot be derived or
+ * S2 5.3: starts browserProgram (`window.edge`, or a set `window.browser`) with edgeArgs for the
+ * window's profile folder (S2 5.4: `window.profileDir`, or derived), as the installed app appToOpen
+ * finds or as the plain window. `app` says whether an app was started; `note` is a line for the
+ * user. `{ ok: false, line }` when the folder cannot be derived or
  * cannot be passed to Edge, and when Edge cannot be started — S2 5.3's line when the program does
  * not exist. Edge's exit says nothing about the window, so it is not waited for. A RangeError for
  * a port or a token that cannot be part of the address (the caller's mistake, not the user's).
@@ -118,12 +136,7 @@ export async function startEdge(
   token: string,
   interop: string | null,
 ): Promise<{ ok: true; app: boolean; note: string | null } | { ok: false; line: string }> {
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new RangeError(`not a port: ${port}`);
-  }
-  if (!TOKEN.test(token)) {
-    throw new RangeError('not a launch token');
-  }
+  checkAddress(port, token);
   let profileDir = window.profileDir;
   if (profileDir === null) {
     // On the C: drive as driveC gives it: /mnt/c, or in a test sandbox its stand-in, so that a
@@ -147,11 +160,12 @@ export async function startEdge(
       line: `the Edge profile folder ${asJsonString(profileDir)} cannot be passed to Edge (a '"', a control character or a backslash at the end); set window.profileDir in ${configPath}`,
     };
   }
+  const program = browserProgram(window, platform.system);
   const app = appToOpen(platform, window, profileDir, port);
   try {
     await startWindowsProgram(
       platform,
-      window.edge,
+      program,
       edgeArgs(port, token, profileDir, app.id),
       interop,
     );
@@ -160,13 +174,94 @@ export async function startEdge(
     if (errorCode(error) === 'ENOENT') {
       return {
         ok: false,
-        line: `Edge was not found at ${window.edge}; set window.edge in ${configPath}, or open the window in any browser with skydeck window --print-url`,
+        line: `Edge was not found at ${program}; ${edgeKeyAdvice(window)} in ${configPath}, or open the window in any browser with skydeck window --print-url`,
       };
     }
     return {
       ok: false,
-      line: `Edge could not be started from ${window.edge} (${describeError(error)}); open the window in any browser with skydeck window --print-url`,
+      line: `Edge could not be started from ${program} (${describeError(error)}); open the window in any browser with skydeck window --print-url`,
     };
+  }
+}
+
+/** What to set when the program is not there: both keys in one file would be an error. */
+export function edgeKeyAdvice(window: Pick<WindowConfig, 'browser'>): string {
+  return window.browser === null
+    ? 'set window.edge'
+    : 'set window.browser (which names it now, in place of window.edge)';
+}
+
+/** What the lines on a Mac call the browser: its program's name (`Google Chrome`). */
+export function browserName(program: string): string {
+  return basename(program);
+}
+
+/** The name of the browser's profile folder in skydeck's state folder. */
+export const MAC_PROFILE = 'browser-profile';
+
+/** S2 5.4 on a Mac: `window.profileDir`, or a folder of skydeck's own. */
+export function macProfileDir(window: Pick<WindowConfig, 'profileDir'>, places: Places): string {
+  return window.profileDir ?? join(places.stateDir, MAC_PROFILE);
+}
+
+/**
+ * S2 5.3 on a Mac: starts browserProgram itself, not `open -a`, so that a missing one is seen, with
+ * edgeArgs and the home folder as its folder. As startEdge otherwise.
+ */
+export async function startMacBrowser(
+  platform: Platform,
+  window: WindowConfig,
+  places: Places,
+  port: number,
+  token: string,
+): Promise<{ ok: true; app: false; note: null } | { ok: false; line: string }> {
+  checkAddress(port, token);
+  const program = browserProgram(window, 'mac');
+  const name = browserName(program);
+  const profileDir = macProfileDir(window, places);
+  const otherwise = 'open the window in any browser with skydeck window --print-url';
+  try {
+    platform.files.mkdirp(profileDir, 0o700);
+  } catch (error) {
+    return {
+      ok: false,
+      line: `the browser's profile folder ${profileDir} cannot be made (${describeError(error)}); set window.profileDir in ${places.configPath}, or ${otherwise}`,
+    };
+  }
+  try {
+    await platform.processes.startDetached(program, edgeArgs(port, token, profileDir), {
+      cwd: platform.homeDir,
+      env: environment(platform.env),
+    });
+    return { ok: true, app: false, note: null };
+  } catch (error) {
+    const found = errorCode(error) !== 'ENOENT';
+    return {
+      ok: false,
+      line: found
+        ? `${name} could not be started from ${program} (${describeError(error)}); ${otherwise}`
+        : `${name} was not found at ${program}; set window.browser to a Chromium-family browser in ${places.configPath}, or ${otherwise}`,
+    };
+  }
+}
+
+/** A Mac's own opener: hands a link to the default browser, or starts an app. */
+const OPEN = '/usr/bin/open';
+
+/**
+ * S2 5.3 on a Mac: starts the installed app `app` (macApp) itself. Its browser then runs without an
+ * icon of its own in the Dock, which one that skydeck starts always has. No launch address can go
+ * with it: the page has skydeck's key from when it was installed. False when it cannot be started.
+ */
+export async function openMacApp(platform: Platform, app: string): Promise<boolean> {
+  try {
+    await platform.processes.startDetached(OPEN, [app], {
+      cwd: platform.homeDir,
+      env: environment(platform.env),
+    });
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -177,11 +272,12 @@ export async function startEdge(
  * percent-encodes the rest, and fails a host or a port that keeps one), so that it is one word of
  * the Windows command line. linkToOpen is applied here whatever the caller checked: it is what
  * keeps a link from starting a program, since FileProtocolHandler opens what it is given as the
- * Windows shell would (S2 15.5). "edge": the user's own Edge profile — `window.edge` with the
+ * Windows shell would (S2 15.5). "edge": the user's own Edge profile — browserProgram with the
  * re-serialised URL as its only argument, no profile folder. False, starting nothing, for a URL
  * linkToOpen refuses; false too when the program cannot be started from WSL. True once it was
  * started; it is not waited for, so what Windows does then (a refusal of its own, a browser that
- * opens nothing) is not seen.
+ * opens nothing) is not seen. On a Mac `/usr/bin/open` with the re-serialised URL, which starts
+ * with http, so never with a dash.
  */
 export async function openLink(
   platform: Platform,
@@ -194,8 +290,17 @@ export async function openLink(
     return false;
   }
   const [command, args] =
-    window.links === 'edge' ? [window.edge, [link]] : [RUNDLL32_EXE, [FILE_PROTOCOL_HANDLER, link]];
+    window.links === 'edge'
+      ? [browserProgram(window, platform.system), [link]]
+      : [RUNDLL32_EXE, [FILE_PROTOCOL_HANDLER, link]];
   try {
+    if (platform.system === 'mac') {
+      await platform.processes.startDetached(OPEN, [link], {
+        cwd: platform.homeDir,
+        env: environment(platform.env),
+      });
+      return true;
+    }
     await startWindowsProgram(platform, command, args, interop);
     return true;
   } catch {

@@ -6,6 +6,7 @@ import { chmodSync, existsSync, lstatSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { FIRST_RUN, firstRun } from './mac.ts';
 import type { Sandbox } from './sandbox.ts';
 
 const STANDIN = fileURLToPath(new URL('../fixtures/standin/standin.ts', import.meta.url));
@@ -81,8 +82,9 @@ export function standinCommand(s: Sandbox, options: { wrapper?: boolean } = {}):
   const run = `${shellWord(process.execPath)} ${shellWord(STANDIN)} "$@"`;
   const body = options.wrapper === true ? `${run}\nexit $?\n` : `exec ${run}\n`;
   const script = join(s.bin, 'claude-standin');
-  writeFileSync(script, `#!/bin/sh\n${body}`);
+  writeFileSync(script, `#!/bin/sh\n${FIRST_RUN}${body}`);
   chmodSync(script, 0o755);
+  firstRun(script);
   s.link(...PROGRAMS.filter((program) => !present(join(s.bin, program))));
   return script;
 }

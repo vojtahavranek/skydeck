@@ -19,6 +19,7 @@ import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
 import { procStartFromStat } from '../claude/procstat.ts';
+import type { WindowConfig } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { isoFromNs } from '../platform/time.ts';
 import type { HttpListener, Ns, Platform } from '../platform/types.ts';
@@ -37,8 +38,8 @@ import { isBusy } from './busy.ts';
 import { createButtons } from './buttons.ts';
 import { createCarryOver } from './carry-over.ts';
 import { controlHandler } from './control.ts';
-import { openLink } from './edge.ts';
-import { appPayload } from './edge-app.ts';
+import { macProfileDir, openLink } from './edge.ts';
+import { appPayload, macApp } from './edge-app.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
 import { digestEnvironment } from './env-compare.ts';
 import { createEnvHint } from './env-hint.ts';
@@ -691,11 +692,21 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     const settings = createSettings({
       deck,
       log,
-      app: (window) => appPayload(platform, window, boundPort),
-      shortcut: {
-        look: (window) => shortcutPayload(platform, window),
-        add: (window) => addShortcut(platform, window),
-      },
+      // A Mac has no Start menu.
+      ...(platform.system === 'mac'
+        ? {
+            app: (window: WindowConfig) => {
+              const profileDir = macProfileDir(window, deck.places);
+              return { installed: macApp(platform, profileDir, boundPort) !== null, off: false };
+            },
+          }
+        : {
+            app: (window: WindowConfig) => appPayload(platform, window, boundPort),
+            shortcut: {
+              look: (window: WindowConfig) => shortcutPayload(platform, window),
+              add: (window: WindowConfig) => addShortcut(platform, window),
+            },
+          }),
     });
     // F40 (design 7.1): the carry over after `/clear`. The mark of the first start is tried here,
     // before the first tick, so that a `/clear` typed while the server starts is from after it; a
@@ -1120,6 +1131,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         keepAlive: keepAlive.state(),
         shortcut,
         nowNs: String(clock.nowNs()),
+        ...(platform.system === 'mac' ? { system: 'mac' as const } : {}),
       }),
       listFor,
       log,

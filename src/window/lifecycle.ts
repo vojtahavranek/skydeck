@@ -19,6 +19,7 @@ import { join } from 'node:path';
 
 import { SkydeckError } from '../platform/errors.ts';
 import { MAX_TIMER_MS } from '../platform/time.ts';
+import { processSource } from '../platform/paths.ts';
 import type { Detached, Files, Platform } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { describeError } from '../sessions/problems.ts';
@@ -131,7 +132,7 @@ function judge(platform: Platform, line: PidLine): 'alive' | 'dead' {
   const state: PidLineState = pidLineState(line, platform.proc, currentBootId(platform));
   if (state === 'unknown') {
     throw new SkydeckError(
-      `cannot tell whether the window's server (pid ${line.pid}) still runs: the boot id or its /proc entry cannot be read`,
+      `cannot tell whether the window's server (pid ${line.pid}) still runs: the boot id or ${processSource(platform.system)} cannot be read`,
     );
   }
   return state;

@@ -1,11 +1,13 @@
 # Quick start
 
 This takes you from nothing to working in skydeck's window, in about ten minutes. Every command
-below runs inside WSL. The complete guide is [install.md](install.md).
+below runs inside WSL; on a Mac, in any terminal of yours. The complete guide is
+[install.md](install.md); on a Mac read [On a Mac](install.md#on-a-mac) there first.
 
 ## What you need
 
-- Windows with WSL2 (Ubuntu), and Microsoft Edge on the Windows side.
+- Windows with WSL2 (Ubuntu), and Microsoft Edge on the Windows side. On a Mac no WSL and no Edge,
+  but Google Chrome and Apple's developer tools (`xcode-select --install`).
 - Inside WSL: Node.js 24.12 or newer (`node --version`), `git`, and python3 3.9 or newer
   (`python3 --version`) for the window's terminals.
 - Claude Code, installed inside WSL and started once, so that `~/.claude` exists: skydeck sees
@@ -70,12 +72,12 @@ In a WSL terminal of your own (not with `!` inside Claude Code, where it refuses
 skydeck window
 ```
 
-It starts skydeck's server in the background and opens an Edge window. Run it from a plain shell:
-every session in the window gets the environment of the shell that started the server (a Python
-virtual environment, `direnv` or an `AWS_PROFILE` included). Change a startup file of your shell
-later (`~/.bashrc`, say) and a bar in the window says that new sessions there do not have the
-change yet, and how to bring it in: `skydeck window --restart` in a new terminal (install.md,
-"When a shell startup file changed"). You can close the terminal: the
+It starts skydeck's server in the background and opens an Edge window (on a Mac a Chrome window).
+Run it from a plain shell: every session in the window gets the environment of the shell that
+started the server (a Python virtual environment, `direnv` or an `AWS_PROFILE` included). Change a
+startup file of your shell later (`~/.bashrc`, say) and a bar in the window says that new sessions
+there do not have the change yet, and how to bring it in: `skydeck window --restart` in a new
+terminal (install.md, "When a shell startup file changed"). You can close the terminal: the
 server runs on its own. Closing the window ends nothing either: the sessions keep running, and
 `skydeck window` opens it again. Try it first with a new session in a scratch folder, before you
 resume real work into it.
@@ -246,7 +248,8 @@ restart … sessions were open"), with a check box each; the ones the restart cu
 **Not now** hides the offer; until the next restart, typing `>restore` in the quick switcher still
 offers it. Without the window, `skydeck restore` in a terminal resumes the first session there and
 prints a command for each of the others (with `terminal` set to `wezterm` in Settings or in
-`config.json`, it opens a WezTerm tab for each).
+`config.json`, it opens a WezTerm tab for each). On a Mac all of this holds after a restart of the
+Mac, in any terminal of yours.
 
 ![The offer after a restart: four sessions with check boxes, three of them ticked, and the buttons Restore 3 and Not now.](img/restore.png)
 
@@ -257,6 +260,9 @@ session in the window ends with it. While the window's server or a session in it
 keeps WSL running with a hidden `wsl.exe`, and `skydeck doctor` says whether it runs. WSL's own
 setting `instanceIdleTimeout=-1` does the same without skydeck: see the guide's
 [Keeping WSL running](install.md#keeping-wsl-running).
+
+A Mac needs none of this, but while it sleeps every session stands still until it wakes; the guide's
+[On a Mac](install.md#on-a-mac) says how to keep it awake.
 
 ## Updating
 

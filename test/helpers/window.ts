@@ -37,6 +37,7 @@ import type { RunningServer, ServerOptions } from '../../src/window/server.ts';
 import { keeperSandbox, stillRuns, until } from './keeper.ts';
 import type { KeeperBox } from './keeper.ts';
 import { killKeepersIn } from './kill.ts';
+import { IS_MAC } from './mac.ts';
 import { freshNonce, windowId } from './pages.ts';
 import type { Sandbox } from './sandbox.ts';
 import { standinCommand } from './standin.ts';
@@ -44,6 +45,9 @@ import { writeWindowConfig } from './window-config.ts';
 
 /** How long a test waits for something a real process does (this machine is shared and loaded). */
 export const WAIT_MS = 20_000;
+const REPORTED_MS = 5000;
+/** On a Mac: what the pages of a sandbox still wait for before its server is stopped. */
+const unreported = new WeakMap<Sandbox, Set<() => Promise<void>>>();
 
 /**
  * Whether `log` — a server's log text: `server.log`, or the stderr of `serve --foreground` — holds
@@ -166,7 +170,8 @@ export function serverSandbox(t: TestContext, options: ServerSandboxOptions = {}
     SKYDECK_TEST_LOGIN_SHELL: loginShell,
     ...options.env,
   });
-  const realProc = tp.platform.proc;
+  // A Mac keeps little memory free by its own count: the real number would stop a start at times.
+  const realProc = IS_MAC ? { ...tp.platform.proc, memAvailableMb: () => 8192 } : tp.platform.proc;
   const bootId = options.bootId;
   const platform: Platform = {
     ...tp.platform,
@@ -223,6 +228,13 @@ export function serverSandbox(t: TestContext, options: ServerSandboxOptions = {}
       interopFirst,
       ...serverOptions,
     });
+    if (IS_MAC) {
+      const stop = server.stop.bind(server);
+      server.stop = async (...why) => {
+        for (const wait of unreported.get(s) ?? []) await wait();
+        return stop(...why);
+      };
+    }
     server.hub.onChange(() => {
       // Issue #199: a session's shell is a program too, waited for at the end as a terminal's.
       for (const term of [...server.hub.list(), ...(server.hub.shells?.() ?? [])]) {
@@ -523,6 +535,33 @@ export async function connectTestPage(
       theme: options.theme ?? { fg: '#ffffff', bg: '#000000' },
     }),
   );
+  /** The sessions resumed on a Mac and not waited for yet, each with the messages before it. */
+  const resumed = new Map<string, number>();
+  /**
+   * A Mac's programs start so slowly that the session's own report (its start hook) comes long after
+   * the resume: waited for before the next action and before the server is stopped, as the tests
+   * count on it. Given up without an error: a test may resume a session that never reports.
+   */
+  const reports = async (): Promise<void> => {
+    const deadline = performance.now() + REPORTED_MS;
+    for (const [sessionId, from] of resumed) {
+      const shows = (item: Received): boolean =>
+        'text' in item &&
+        item.text.t === 'list' &&
+        item.text.terminals.some((term) => term.sessionId === sessionId);
+      while (!isClosed && performance.now() < deadline && !all.slice(from).some(shows)) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    }
+    resumed.clear();
+  };
+  let waiting: Promise<void> | null = null;
+  /** One wait for all who ask meanwhile: two actions sent at once keep their order. */
+  const reported = (): Promise<void> =>
+    (waiting ??= reports().finally(() => {
+      waiting = null;
+    }));
+  if (IS_MAC) unreported.set(d.s, (unreported.get(d.s) ?? new Set()).add(reported));
   const emptyView = { filter: '', unfolded: [], showDone: false, selected: null };
   const page: TestPage = {
     ws,
@@ -554,8 +593,10 @@ export async function connectTestPage(
     view: (view = {}) => ws.send(JSON.stringify({ t: 'view', ...emptyView, ...view })),
     async act(action, timeoutMs = WAIT_MS) {
       const actId = ++acts;
+      if (waiting !== null || (resumed.size > 0 && action.kind !== 'resume')) await reported();
+      const from = all.length;
       ws.send(JSON.stringify({ t: 'act', id: actId, ...action }));
-      return wait(
+      const result = await wait(
         () => {
           const index = pending.findIndex(
             (item) => 'text' in item && item.text.t === 'result' && item.text.id === actId,
@@ -567,6 +608,8 @@ export async function connectTestPage(
         `the result of act ${action.kind}`,
         timeoutMs,
       );
+      if (IS_MAC && result.ok && action.kind === 'resume') resumed.set(action.sessionId, from);
+      return result;
     },
     all,
     output: (channel) =>

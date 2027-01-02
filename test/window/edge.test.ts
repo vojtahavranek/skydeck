@@ -8,7 +8,13 @@ import { DEFAULT_CONFIG } from '../../src/platform/config.ts';
 import type { WindowConfig } from '../../src/platform/config.ts';
 import type { Detached, Files, Platform } from '../../src/platform/types.ts';
 import { edgeAppId } from '../../src/window/edge-app.ts';
-import { openLink, startEdge, startWindowsProgram } from '../../src/window/edge.ts';
+import {
+  openLink,
+  openMacApp,
+  startEdge,
+  startMacBrowser,
+  startWindowsProgram,
+} from '../../src/window/edge.ts';
 import { edgeArgs } from '../../src/window/windows.ts';
 import { fakeProcesses, testPlatform } from '../helpers/platform.ts';
 import type { DetachedCall, FakeProcesses } from '../helpers/platform.ts';
@@ -678,4 +684,160 @@ test('startWindowsProgram outside a test sandbox starts in /mnt/c (S2 5.3)', asy
   const { platform, processes } = setup(t, { env: { SKYDECK_TEST_NO_WINDOWS: undefined } });
   await startWindowsProgram(platform, '/mnt/c/x.exe', [], LINK);
   assert.equal(onlyCall(processes).options.cwd, '/mnt/c');
+});
+
+// ---------------------------------------------------------------------------------------------
+// window.browser in window.edge's place, on WSL
+
+const OTHER = '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
+
+test('startEdge starts a set window.browser as it starts Edge: the same arguments and folder', async (t) => {
+  const { platform, processes } = setup(t);
+  const window = windowConfig({ browser: OTHER });
+  const result = await startEdge(platform, window, CONFIG_PATH, 47613, TOKEN, LINK);
+  assert.deepEqual(result, { ok: true, app: false, note: null });
+  const call = onlyCall(processes);
+  assert.equal(call.command, OTHER);
+  assert.deepEqual(call.args, edgeArgs(47613, TOKEN, PROFILE));
+  assert.equal(call.options.cwd, C_DRIVE);
+  assert.equal(call.options.env?.WSL_INTEROP, LINK);
+});
+
+test('startEdge: a missing window.browser gives a line that names both keys, and which one is set', async (t) => {
+  const { platform } = setup(t, { handler: failWith('ENOENT') });
+  const window = windowConfig({ browser: OTHER });
+  assert.deepEqual(await startEdge(platform, window, CONFIG_PATH, 47613, TOKEN, LINK), {
+    ok: false,
+    line: `Edge was not found at ${OTHER}; set window.browser (which names it now, in place of window.edge) in ${CONFIG_PATH}, or open the window in any browser with skydeck window --print-url`,
+  });
+});
+
+test('openLink with window.links "edge" opens the link with a set window.browser', async (t) => {
+  const { platform, processes } = setup(t);
+  const window = windowConfig({ links: 'edge', browser: OTHER });
+  assert.equal(await openLink(platform, window, 'https://example.com/a', LINK), true);
+  const call = onlyCall(processes);
+  assert.equal(call.command, OTHER);
+  assert.deepEqual(call.args, ['https://example.com/a']);
+});
+
+// ---------------------------------------------------------------------------------------------
+// A Mac
+
+const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+
+function macSetup(t: TestContext, handler?: (call: DetachedCall) => Detached | Promise<Detached>) {
+  const tp = testPlatform(t);
+  const processes = fakeProcesses(handler);
+  const platform: Platform = { ...tp.platform, system: 'mac', processes };
+  const { places } = tp;
+  const window = { ...DEFAULT_CONFIG.window };
+  return { platform, processes, places, window };
+}
+
+test('startMacBrowser starts Google Chrome itself with the four arguments, in the home folder, and makes the profile folder', async (t) => {
+  const { platform, processes, places, window } = macSetup(t);
+  assert.deepEqual(await startMacBrowser(platform, window, places, 47613, TOKEN), {
+    ok: true,
+    app: false,
+    note: null,
+  });
+  const profile = join(places.stateDir, 'browser-profile');
+  const call = onlyCall(processes);
+  assert.equal(call.command, CHROME);
+  assert.deepEqual(call.args, [
+    `--app=http://127.0.0.1:47613/#t=${TOKEN}`,
+    `--user-data-dir=${profile}`,
+    '--no-first-run',
+    '--no-default-browser-check',
+  ]);
+  assert.deepEqual(Object.keys(call.options).sort(), ['cwd', 'env']);
+  assert.equal(call.options.cwd, platform.homeDir);
+  assert.equal(platform.files.stat(profile)?.kind, 'dir');
+});
+
+test('startMacBrowser takes window.browser and window.profileDir', async (t) => {
+  const { platform, processes, places, window } = macSetup(t);
+  const browser = '/Applications/Chromium.app/Contents/MacOS/Chromium';
+  const profileDir = join(places.stateDir, 'my profile');
+  const own = { ...window, browser, profileDir };
+  assert.deepEqual(await startMacBrowser(platform, own, places, 47613, TOKEN), {
+    ok: true,
+    app: false,
+    note: null,
+  });
+  const call = onlyCall(processes);
+  assert.equal(call.command, browser);
+  assert.ok(call.args.includes(`--user-data-dir=${profileDir}`));
+  assert.equal(platform.files.stat(profileDir)?.kind, 'dir');
+});
+
+test('startMacBrowser: a missing browser gives a line naming it, window.browser and --print-url', async (t) => {
+  const { platform, places, window } = macSetup(t, failWith('ENOENT'));
+  assert.deepEqual(await startMacBrowser(platform, window, places, 47613, TOKEN), {
+    ok: false,
+    line: `Google Chrome was not found at ${CHROME}; set window.browser to a Chromium-family browser in ${places.configPath}, or open the window in any browser with skydeck window --print-url`,
+  });
+});
+
+test('startMacBrowser: another start failure gives a line with the program and the reason', async (t) => {
+  const { platform, places, window } = macSetup(t, failWith('EACCES'));
+  const result = await startMacBrowser(platform, window, places, 47613, TOKEN);
+  assert.ok(!result.ok);
+  assert.match(
+    result.line,
+    /^Google Chrome could not be started from \/Applications\/.*EACCES.*; open the window in any browser with skydeck window --print-url$/,
+  );
+});
+
+test('startMacBrowser: a profile folder that cannot be made gives its line, and starts nothing', async (t) => {
+  const { platform, processes, places, window } = macSetup(t);
+  const file = join(places.stateDir, 'a-file');
+  mkdirSync(places.stateDir, { recursive: true });
+  writeFileSync(file, '');
+  const own = { ...window, profileDir: join(file, 'profile') };
+  const result = await startMacBrowser(platform, own, places, 47613, TOKEN);
+  assert.ok(!result.ok);
+  assert.match(
+    result.line,
+    /^the browser's profile folder .* cannot be made \(.*\); set window\.profileDir in /,
+  );
+  assert.equal(processes.calls.length, 0);
+});
+
+test('startMacBrowser throws a RangeError for a port or a token that cannot be part of the address', async (t) => {
+  const { platform, processes, places, window } = macSetup(t);
+  await assert.rejects(startMacBrowser(platform, window, places, 0, TOKEN), RangeError);
+  await assert.rejects(startMacBrowser(platform, window, places, 47613, 'a b'), RangeError);
+  assert.equal(processes.calls.length, 0);
+});
+
+test('openLink on a Mac hands the link to /usr/bin/open, alone, and starts nothing for one linkToOpen refuses', async (t) => {
+  const { platform, processes, window } = macSetup(t);
+  assert.equal(await openLink(platform, window, 'HTTPS://Example.com/a b', null), true);
+  const call = onlyCall(processes);
+  assert.equal(call.command, '/usr/bin/open');
+  assert.deepEqual(call.args, ['https://example.com/a%20b']);
+  assert.equal(call.options.cwd, platform.homeDir);
+  for (const refused of ['file:///etc/passwd', '-a Calculator', 'javascript:alert(1)']) {
+    assert.equal(await openLink(platform, window, refused, null), false);
+  }
+  assert.equal(processes.calls.length, 1);
+});
+
+test('openLink on a Mac answers false when open cannot be started', async (t) => {
+  const { platform, window } = macSetup(t, failWith('ENOENT'));
+  assert.equal(await openLink(platform, window, 'https://example.com/', null), false);
+});
+
+test('openMacApp starts the app with /usr/bin/open, in the home folder; false when that fails', async (t) => {
+  const { platform, processes } = macSetup(t);
+  const app = '/Applications/Chrome Apps.localized/skydeck.app';
+  assert.equal(await openMacApp(platform, app), true);
+  const call = onlyCall(processes);
+  assert.equal(call.command, '/usr/bin/open');
+  assert.deepEqual(call.args, [app]);
+  assert.equal(call.options.cwd, platform.homeDir);
+
+  assert.equal(await openMacApp(macSetup(t, failWith('ENOENT')).platform, app), false);
 });

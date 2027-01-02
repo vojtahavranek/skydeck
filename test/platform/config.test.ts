@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
-import { DEFAULT_CONFIG, loadConfig, parseConfig } from '../../src/platform/config.ts';
+import {
+  browserProgram,
+  configSystem,
+  DEFAULT_CONFIG,
+  loadConfig,
+  parseConfig,
+} from '../../src/platform/config.ts';
 import { ConfigError } from '../../src/platform/errors.ts';
 import { testPlatform } from '../helpers/platform.ts';
 
@@ -41,6 +47,7 @@ describe('loadConfig', () => {
   test('an empty object gives the window defaults of plan 2.2', (t) => {
     assert.deepEqual((load(t, '{}').run() as { window: unknown }).window, {
       port: 47613,
+      browser: null,
       edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
       profileDir: null,
       appId: null,
@@ -82,6 +89,7 @@ describe('loadConfig', () => {
 
     assert.deepEqual((load(t, text).run() as { window: unknown }).window, {
       port: 1,
+      browser: null,
       edge: '/opt/edge',
       profileDir: 'D:\\skydeck\\edge',
       appId: 'abcdefghijklmnopabcdefghijklmnop',
@@ -380,6 +388,7 @@ describe('parseConfig', () => {
       buttons: [],
       window: {
         port: 47613,
+        browser: null,
         edge: '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
         profileDir: null,
         appId: null,
@@ -545,5 +554,82 @@ describe('terminal "window" (S2 16.4, 11.4; plan C13, task 77)', () => {
     assert.equal(DEFAULT_CONFIG.terminal, 'here');
     assert.equal((load(t, '{}').run() as { terminal: unknown }).terminal, 'here');
     assert.equal((load(t, null).run() as { terminal: unknown }).terminal, 'here');
+  });
+});
+
+describe('window.browser, and the window keys on a Mac', () => {
+  const EDGE = '/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+  const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+  const window = (keys: Record<string, unknown>, system?: 'mac') =>
+    parseConfig(JSON.stringify({ window: keys }), '/c/config.json', system).window;
+
+  test('a path or null on every system', () => {
+    for (const system of ['mac', undefined] as const) {
+      assert.equal(window({}, system).browser, null);
+      assert.equal(window({ browser: null }, system).browser, null);
+      assert.equal(window({ browser: '/opt/chromium' }, system).browser, '/opt/chromium');
+      for (const browser of ['chromium', '', 3]) {
+        assert.throws(() => window({ browser }, system), {
+          message: '/c/config.json: "window.browser" must be an absolute path or null',
+        });
+      }
+    }
+  });
+
+  test('set beside window.edge, in either order: an error that names both', () => {
+    for (const keys of [
+      { browser: '/b', edge: EDGE },
+      { edge: '/e', browser: '/b' },
+    ]) {
+      assert.throws(() => window(keys), {
+        message:
+          '/c/config.json: "window.browser" and "window.edge" name the same program: set only one of them',
+      });
+    }
+    assert.equal(window({ browser: null, edge: '/e' }).edge, '/e', 'null sets nothing');
+  });
+
+  test('a Mac: no window.edge, no links in Edge, a profile folder of its own', () => {
+    assert.throws(() => window({ edge: EDGE }, 'mac'), {
+      message:
+        '/c/config.json: "window.edge" is a program of Windows; on a Mac set "window.browser"',
+    });
+    for (const links of ['edge', 'chrome']) {
+      assert.throws(() => window({ links }, 'mac'), {
+        message: '/c/config.json: "window.links" must be "default" on a Mac',
+      });
+    }
+    assert.equal(window({ links: 'default' }, 'mac').links, 'default');
+    assert.equal(window({ profileDir: null }, 'mac').profileDir, null);
+    assert.equal(window({ profileDir: '/Users/you/p' }, 'mac').profileDir, '/Users/you/p');
+    for (const profileDir of ['p', 'C:\\p', 3]) {
+      assert.throws(() => window({ profileDir }, 'mac'), {
+        message: '/c/config.json: "window.profileDir" must be an absolute path or null',
+      });
+    }
+  });
+
+  test('loadConfig judges the file by the system it is given', (t) => {
+    const path = load(t, JSON.stringify({ window: { edge: EDGE } })).path;
+    const { files } = testPlatform(t).platform;
+    assert.equal(loadConfig(files, path).window.edge, EDGE);
+    assert.throws(() => loadConfig(files, path, 'mac'), /"window\.edge" is a program of Windows/);
+  });
+
+  test('the suite’s word for the file’s system counts in a marked sandbox only', () => {
+    const of = (env: NodeJS.ProcessEnv) => configSystem({ env, system: 'mac' });
+    const word = { SKYDECK_TEST_CONFIG_SYSTEM: 'linux' };
+    assert.equal(of({ ...word, SKYDECK_TEST_NO_WINDOWS: '1' }), undefined);
+    assert.equal(of({ SKYDECK_TEST_NO_WINDOWS: '1' }), 'mac');
+    assert.equal(of(word), 'mac');
+  });
+
+  test('browserProgram: the key, else Chrome on a Mac and window.edge elsewhere', () => {
+    const set = { browser: '/b', edge: EDGE };
+    const unset = { browser: null, edge: EDGE };
+    assert.equal(browserProgram(set, 'mac'), '/b');
+    assert.equal(browserProgram(set, undefined), '/b');
+    assert.equal(browserProgram(unset, 'mac'), CHROME);
+    assert.equal(browserProgram(unset, undefined), EDGE);
   });
 });

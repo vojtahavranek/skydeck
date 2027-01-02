@@ -610,6 +610,23 @@ test('prepareRuntimeDir accepts a socket path of 107 bytes', (t) => {
   assert.equal(modeOf(files.termsDir), 0o700);
 });
 
+test('on a Mac prepareRuntimeDir refuses a socket path of 104 bytes and accepts one of 103', (t) => {
+  const d = testDeck(t);
+  const mac = { ...d.platform, system: 'mac' as const };
+  const long = runtimeFiles(dirForSocketPath(d.sandbox, 104));
+  assert.throws(
+    () => prepareRuntimeDir(mac, long),
+    (error: unknown) =>
+      error instanceof RuntimeDirError &&
+      /would be 104 bytes .* must be shorter than 104 bytes/.test(error.reason),
+  );
+  assert.equal(existsSync(join(d.sandbox.skydeckHome, 'é')), false);
+
+  const fits = runtimeFiles(dirForSocketPath(d.sandbox, 103));
+  prepareRuntimeDir(mac, fits);
+  assert.equal(modeOf(fits.termsDir), 0o700);
+});
+
 // ---------------------------------------------------------------------------------------------
 // writeKeeperFile (S2 16.5)
 

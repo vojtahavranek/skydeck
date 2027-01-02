@@ -51,7 +51,7 @@ export function reconcile(deck: Deck): { observed: number } {
   for (const file of readLiveFiles(platform.files, deck.places.claudeHome)) {
     try {
       if (isCandidate(platform, file, now)) {
-        const recorded = recordedCommand(platform, file);
+        const recorded = isSettled(deck, bootId, file) ? null : recordedCommand(platform, file);
         if (recordObserved(deck, bootId, file, storedCommand(platform, file, recorded))) {
           observed++;
         }
@@ -150,6 +150,23 @@ function recordCopy(deck: Deck, process: ProcessKey, copyOf: string): void {
   if (copyLinkTarget(store, process, copyOf) !== null) {
     store.transaction(() => linkCopy(store, process, copyOf));
   }
+}
+
+/**
+ * On a Mac, where a look at a command line starts a program: whether this process needs none,
+ * because the file names the session known to be its own and either an earlier reconcile stored the
+ * command, and with it the copy link, or that session has ended (an event after its end, for the
+ * command alone, would open it again while its program is still going).
+ */
+function isSettled(deck: Deck, bootId: string, file: LiveFile): boolean {
+  const { platform, store } = deck;
+  if (platform.system !== 'mac') return false;
+  const { pid, procStart } = file;
+  const latest = store.latestEventOfProcess(bootId, pid, procStart, null);
+  return (
+    latest?.sessionId === file.sessionId &&
+    (latest.kind === 'end' || store.processHasLaunch(bootId, pid, procStart))
+  );
 }
 
 /** The process's command line as recorded (/proc/<pid>/cmdline); null when unreadable or empty. */

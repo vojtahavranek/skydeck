@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 
-import type { Env } from './types.ts';
+import type { Env, Platform } from './types.ts';
 
 export interface Places {
   dataDir: string; // skydeck.db, the node and skydeck-hook links
@@ -148,4 +148,19 @@ export function runtimeDirCandidates(env: Env, stateDir: string, storeId: string
     ...(xdg === null ? [] : [join(xdg, `skydeck-${storeId}`)]),
     join(stateDir, `run-${storeId}`),
   ];
+}
+
+/** What the boot id is read from, for a message that names it. */
+export function bootIdSource(system: Platform['system']): string {
+  return system === 'mac' ? 'kern.bootsessionuuid' : '/proc/sys/kernel/random/boot_id';
+}
+
+/** A unix socket path must be shorter than this many bytes: the size of sun_path (S2 4.2). */
+export function socketPathLimit(system: Platform['system']): number {
+  return system === 'mac' ? 104 : 108;
+}
+
+/** What says that a process runs, for a message that could not read it ("the boot id or …"). */
+export function processSource(system: Platform['system']): string {
+  return system === 'mac' ? 'what ps says of it' : 'its /proc entry';
 }

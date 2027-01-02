@@ -74,9 +74,10 @@ export interface Places {
 
 /** Where the shortcut goes, for the Windows user of the window's profile. */
 export function shortcutPlaces(
-  platform: Pick<Platform, 'env' | 'files'>,
+  platform: Pick<Platform, 'env' | 'files' | 'system'>,
   window: WindowConfig,
 ): { ok: true; places: Places } | { ok: false; why: string } {
+  if (platform.system === 'mac') return { ok: false, why: 'a Mac has no Start menu' };
   const user = windowsUser(platform, window.profileDir);
   if (!user.ok) return user;
   const place = (...parts: string[]): Place => ({

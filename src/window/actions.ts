@@ -187,6 +187,7 @@ const LINK_FAILED = {
   default:
     'the link could not be opened: the default browser could not be started (window.links "edge" opens links in Edge)',
   edge: 'the link could not be opened: Edge could not be started',
+  mac: 'the link could not be opened: the default browser could not be started',
 } as const;
 const NOT_AN_ACTION = 'skydeck cannot do that action';
 /** Issue #234: the acts that start programs with the server's environment (S2 5.2). */
@@ -555,9 +556,9 @@ export function createActions(deps: ActionDeps): ActionHandler {
       case 'open-link': {
         const link = linkToOpen(action.url);
         if (link === null) return refusal(NOT_A_LINK);
-        return (await deps.openLink(link))
-          ? DONE
-          : refusal(LINK_FAILED[deps.deck.config.window.links]);
+        if (await deps.openLink(link)) return DONE;
+        const { config, platform } = deps.deck;
+        return refusal(LINK_FAILED[platform.system === 'mac' ? 'mac' : config.window.links]);
       }
       case 'label':
       case 'group':

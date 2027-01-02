@@ -15,12 +15,13 @@ The work is split. YOU check, clone, preview and explain. THE HUMAN answers inst
 of them agrees to hooks in Claude Code's own settings) and opens the window, in a terminal of their
 own. Never do the human's steps. When in doubt, stop and ask the human.
 
-**1. Where it works.** Linux, or Windows with WSL2 with Claude Code running INSIDE WSL; the window
-also needs Microsoft Edge on the Windows side. Run `uname -sr`:
+**1. Where it works.** Linux, a Mac, or Windows with WSL2 with Claude Code running INSIDE WSL; there
+the window also needs Microsoft Edge on the Windows side. Run `uname -sr`:
 
-- `Linux` with `WSL2` in the release: go on. `Linux` with no `microsoft` (upper or lower case):
-  plain Linux; go on, and tell the human that the commands work there, the window does not.
-- Any other `Linux` (WSL1): STOP, skydeck needs WSL2. `Darwin`: STOP, macOS is not supported yet.
+- `Linux` with `WSL2` in the release: go on. `Linux` with no `microsoft` (any case): plain Linux; go
+  on, and tell the human: the commands work there, the window does not. Other `Linux` (WSL1): STOP.
+- `Darwin`: a Mac; if `xcode-select -p` fails, STOP: `xcode-select --install` first. Go on, and tell
+  the human: the window needs Google Chrome (or `window.browser` in `config.json`, the guide's way).
 - Anything else, or no `uname` (PowerShell, Git Bash): you run on the Windows side, where skydeck
   would record nothing. STOP: both must run inside WSL; `skydeck install` refuses by itself there.
 
@@ -40,8 +41,9 @@ grep -c skydeck-hook "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
   nvm): take the highest version (`ls` puts v24.9 after v24.19). None: the human installs one.
 - `claude` missing: STOP; it must be installed and run once on this side (no folder in the `ls`:
   they run it once); any version goes on (the guide names 2.1.3xx). No `git`: theirs to install.
-- `python3` 3.9 or newer (only for the window's terminals) and `gh` (only for the status of pull
-  requests and GitHub issues) are optional: tell the human what is missing, and go on.
+- `python3` 3.9 or newer (only for the window's terminals, on a Mac also a session's flags) and `gh`
+  (only for the status of pull requests and GitHub issues) are optional: tell the human what is
+  missing, and go on.
 - Without skydeck: `skydeck: missing`, `No such file or directory` for the skydeck paths (nvm's
   folder too, without nvm), a count of 0 or no settings file. Installed (the link
   `~/.local/bin/skydeck`, whose `->` names its checkout, or a count above 0): STOP and run nothing
@@ -106,8 +108,8 @@ logged-out `gh`, `info` for the window's until it is used. Other problems are th
 
 **6. Tell the human, at the end:** what changed (above), and that `skydeck uninstall` undoes it
 (keeping the database, the backups and the ← setting); that `skydeck window` is theirs, in a
-terminal of their own, first with a new session in a scratch folder they can lose (without Edge:
-`skydeck window --print-url`); and that `docs/quick-start.md` is their first ten minutes.
+terminal of their own, first with a new session in a scratch folder they can lose (without Edge, or
+Chrome: `skydeck window --print-url`); and that `docs/quick-start.md` is their first ten minutes.
 
 **Never:**
 

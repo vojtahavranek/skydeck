@@ -3,7 +3,7 @@
 // one-time offer to mark old sessions as done (7.1, D20). Running it again changes nothing. It
 // writes nothing for the window (S2 16.1): it only says so when python3 3.9 or newer, which the
 // window's keepers need, is not found. Last, it offers to turn off Claude Code's ← shortcut
-// (follow-up F11, S2 7.9). On a system without a boot id (macOS, for now) it does none of this: it
+// (follow-up F11, S2 7.9). On a system without a boot id it does none of this: it
 // says that skydeck cannot work there and stops (follow-up F23).
 //
 // The settings file is the one place where skydeck changes Claude Code's configuration on its own
@@ -39,6 +39,7 @@ import {
 } from '../../claude/settings.ts';
 import type { HookEvent, RewriteReport, SettingsEdit } from '../../claude/settings.ts';
 import { SkydeckError } from '../../platform/errors.ts';
+import { bootIdSource } from '../../platform/paths.ts';
 import type { Places } from '../../platform/paths.ts';
 import { NS_PER_DAY } from '../../platform/time.ts';
 import type { Files, Platform } from '../../platform/types.ts';
@@ -190,7 +191,7 @@ export const command: Command = {
       return EXIT.ok;
     }
     if (!hasBootId(ctx.platform)) {
-      ctx.io.stderr(`${NO_BOOT_ID}\n`);
+      ctx.io.stderr(`${noBootId(ctx.platform)}\n`);
       return EXIT.failure;
     }
     const { places } = resolveDeckPlaces(ctx.platform);
@@ -281,17 +282,14 @@ function linksFor(platform: Platform, places: Places): Link[] {
   ];
 }
 
-/** Where the boot id is read (src/platform/real.ts). */
-const BOOT_ID_FILE = '/proc/sys/kernel/random/boot_id';
-
-const NO_BOOT_ID =
-  'skydeck works on Linux and on Windows with WSL2 (run inside WSL) only: this system has no ' +
-  `${BOOT_ID_FILE} (macOS is not supported yet); nothing was changed`;
+const noBootId = ({ system }: Platform): string =>
+  'skydeck works on Linux, on Windows with WSL2 (run inside WSL) and on a Mac only: this system ' +
+  `has no ${bootIdSource(system)}; nothing was changed`;
 
 /**
  * Follow-up F23: whether this system has a boot id. skydeck judges every process by it (design
- * 5.5) and ingest drops a hook event without one, so on a system that has none (macOS, for now)
- * skydeck would record nothing and never show a session as running. Install asks this first of
+ * 5.5) and ingest drops a hook event without one, so on a system that has none skydeck would
+ * record nothing and never show a session as running. Install asks this first of
  * all: before any question, before config.json is read, before anything is created. It is decided
  * by the boot id, not by the system's name. A boot id that cannot be read for another reason
  * (EACCES …) stops install too, naming the cause.
@@ -301,7 +299,7 @@ function hasBootId(platform: Platform): boolean {
     return platform.proc.bootId() !== null;
   } catch (error) {
     throw new SkydeckError(
-      `cannot read ${BOOT_ID_FILE} (${describeError(error)}), which skydeck needs to tell which ` +
+      `cannot read ${bootIdSource(platform.system)} (${describeError(error)}), which skydeck needs to tell which ` +
         'sessions are running; nothing was changed',
     );
   }

@@ -19,6 +19,7 @@ import type { Page } from 'playwright';
 
 import { controlClient } from '../src/window/client.ts';
 import { edgeAppId } from '../src/window/edge-app.ts';
+import { onMac } from '../test/helpers/mac.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { putShortcut, shortcutPath } from '../test/helpers/window-shortcut.ts';
 import { PALETTES } from '../web/theme-text.js';
@@ -410,7 +411,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await showsText(
         l.page,
         '#settings .settings-advanced-button',
-        /^Advanced \(16 more settings\)$/,
+        /^Advanced \(17 more settings\)$/,
       );
       const closedAt = await readPage(
         l.page,
@@ -433,7 +434,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         hidden: true,
         file: false,
         // F38: the group Updates' `Check now`, the short screen's one button.
-        buttons: ['Check now', 'Advanced (16 more settings)', 'Close'],
+        buttons: ['Check now', 'Advanced (17 more settings)', 'Close'],
       });
       await advanced(l.page);
       await showsText(
@@ -458,7 +459,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         'groupPattern',
         'firstRunDoneAfterDays',
       ]);
-      assert.equal(drawn.keys.length, 16);
+      assert.equal(drawn.keys.length, 17);
       for (const key of [
         'terminal',
         'ticketUrl',
@@ -565,6 +566,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
 
   await t.test(
     "the keyboard: the switcher's > settings opens it, the keyboard on Mode; Tab reaches Advanced's button, Enter and Space open and close it; Tab and Shift+Tab stay inside; Enter saves the field it is in; Esc closes and the keyboard goes back where it was",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium);
       l.d.resumable(S1);
@@ -641,6 +643,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
 
   await t.test(
     "a save (Enter, Space on Save), a refusal, Default and another window's change move neither the keyboard nor the dialog's scroll; typing goes on",
+    { skip: onMac('a Mac selects, copies and pastes with Cmd, not Ctrl') },
     async (t) => {
       const l = await launched(t, chromium, { config: { prRefreshMinutes: 7 } });
       await l.page.setViewportSize({ width: 1000, height: 600 });
@@ -1939,6 +1942,39 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
 
       const app = await inWindow(t, chromium, APP_MODE, DISTRO);
       putShortcut(app.d);
+      await app.page.locator('#settings-button').click();
+      await opened(app.page);
+      assert.equal(await appRow(app.page), null);
+    },
+  );
+
+  await t.test(
+    'skydeck as an app on a Mac: Install, and after it how the browser’s icon goes; in the app no row; no word of Edge or Windows',
+    async (t) => {
+      const l = await inWindow(t, chromium, 'standalone', {
+        server: { platform: (p) => ({ ...p, system: 'mac' }) },
+      });
+      const offered = {
+        control: 'button Install',
+        hint: 'A window of its own, with skydeck’s icon and name in the Dock and in Cmd+Tab.',
+      };
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await appRowIs(l.page, NOT_OFFERED);
+      await offerInstall(l.page);
+      await appRowIs(l.page, offered);
+      await l.page.locator(APP_BUTTON).click();
+      await answerInstall(l.page, 'accepted');
+      await l.page.evaluate(() => window.dispatchEvent(new Event('appinstalled')));
+      await appRowIs(l.page, {
+        control: 'Installed',
+        hint: 'The browser’s own icon stays until you quit it: go to it, press Cmd+Q, then run skydeck window.',
+      });
+      assert.deepEqual(l.problems, []);
+
+      const app = await inWindow(t, chromium, APP_MODE, {
+        server: { platform: (p) => ({ ...p, system: 'mac' }) },
+      });
       await app.page.locator('#settings-button').click();
       await opened(app.page);
       assert.equal(await appRow(app.page), null);

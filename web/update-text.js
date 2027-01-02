@@ -63,15 +63,16 @@ export function runningLine(name) {
  * command starts nothing until the checkout is set right, and the log says so.
  * @param {string} since the time the update started, as the page shows a time (HH:MM:SS)
  * @param {string} log the update's log
+ * @param {boolean} [mac] the server runs on a Mac
  * @returns {{ text: string; code?: boolean }[]}
  */
-export function awayParts(since, log) {
+export function awayParts(since, log, mac = false) {
   return [
     {
       text: `skydeck is being updated (since ${since}): the server restarts by itself and this window comes back; sessions keep running. If it is not back within two minutes, the update's log says why: `,
     },
     { text: log, code: true },
-    { text: ' — read it first; then, in a WSL terminal: ' },
+    { text: ` — read it first; then, in a ${mac ? '' : 'WSL '}terminal: ` },
     { text: 'skydeck window', code: true },
   ];
 }
@@ -155,8 +156,8 @@ export function lineModel(text) {
 }
 
 /** The line that gives the command once what stands in the way is set right. */
-const SET_RIGHT_RUNS = [
-  plain('Once that is set right, in a WSL terminal of your own: '),
+const setRightRuns = (/** @type {boolean} */ mac) => [
+  plain(`Once that is set right, in a ${mac ? '' : 'WSL '}terminal of your own: `),
   code('skydeck update'),
 ];
 
@@ -172,9 +173,10 @@ const SET_RIGHT_RUNS = [
  * once that is set right; none yet: that no check was made.
  * @param {UpdateCheckPayload | null} check
  * @param {string | null} [refusal] why `Update now` was refused, drawn under the answer
+ * @param {boolean} [mac] the server runs on a Mac
  * @returns {DialogModel}
  */
-export function dialogModel(check, refusal = null) {
+export function dialogModel(check, refusal = null, mac = false) {
   /** @type {DialogBlock[]} */
   const refused = refusal === null ? [] : [{ kind: 'line', runs: [plain(refusal)] }];
   if (check === null) {
@@ -190,7 +192,7 @@ export function dialogModel(check, refusal = null) {
           kind: 'line',
           runs: [plain(`skydeck cannot tell here whether there is an update: ${check.summary}`)],
         },
-        { kind: 'line', runs: SET_RIGHT_RUNS },
+        { kind: 'line', runs: setRightRuns(mac) },
       ],
       fold: null,
       after: refused,
@@ -238,7 +240,7 @@ export function dialogModel(check, refusal = null) {
         kind: 'line',
         runs: [plain(`This checkout cannot be updated as it is: ${check.blocked}`)],
       },
-      { kind: 'line', runs: SET_RIGHT_RUNS },
+      { kind: 'line', runs: setRightRuns(mac) },
     );
   }
   const to = check.to.slice(0, 7);
