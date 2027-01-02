@@ -137,6 +137,22 @@ const PATCHES: Patch[] = [
       ],
     ],
   },
+  /**
+   * @xterm/addon-unicode-graphemes 0.4.0 decodes its width table with `Buffer.from(…, 'base64')`
+   * (in Node; a browser takes `atob`), and Node may give it a view into the middle of a shared
+   * pool. The table's header is then read with `new DataView(e.buffer)`, which starts at the
+   * pool's first byte: the import throws "Data error", or could read wrong values, depending on
+   * what was allocated before. Fixed on xterm.js's master on 2026-10-29 by the same change
+   * (xtermjs/xterm.js#6080), in no stable release on 2026-12-29 (only the 0.5.0 betas have it).
+   */
+  {
+    path: 'vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs',
+    package: '@xterm/addon-unicode-graphemes',
+    version: UNICODE_GRAPHEMES_CHECKED,
+    upstreamSha256: '8844a07489b9f23a4aa80b7e1667efe799088bfe17ec2d8d7050ba8679efbaa5',
+    note: 'skydeck: the header of the width table was read with a DataView of the whole ArrayBuffer under the decoded table, not of the table: Node may decode it into the middle of a shared pool, and the import then threw "Data error" (or could read wrong values). Patched: the DataView starts where the table does and has its length. Fixed upstream on 2026-10-29 (xtermjs/xterm.js#6080), in no stable release on 2026-12-29; drop the patch when a release has the fix.',
+    replacements: [['new DataView(e.buffer)', 'new DataView(e.buffer,e.byteOffset,e.byteLength)']],
+  },
 ];
 
 /** `text` with each replacement made; throws unless each old text occurs exactly once. */
@@ -177,6 +193,10 @@ const NOTICES = [
   'is cited at 2.0.0, the line that decompresses with tiny-inflate as the copy does; every',
   'published version of unicode-trie has the same LICENSE. tiny-inflate says in its readme that',
   "it is a port of Joergen Ibsen's tinf.",
+  '',
+  'The same file is modified by skydeck (scripts/vendor.ts): it read the header of its width table',
+  'from the start of the ArrayBuffer under the decoded bytes, and now reads it where the table',
+  'is. Everything else in the file is as the package ships it.',
   '',
   'Written by scripts/vendor.ts.',
   '',
@@ -281,6 +301,13 @@ function collect(from: string): Array<{ entry: ManifestEntry; bytes: Uint8Array 
     return entry;
   };
 
+  // Before the copy, whose own version check (the patch's) would hide this one.
+  const graphemes = packageJson('@xterm/addon-unicode-graphemes').version;
+  if (graphemes !== UNICODE_GRAPHEMES_CHECKED) {
+    throw new Error(
+      `@xterm/addon-unicode-graphemes ${graphemes} is not the version whose bundle ${NOTICES_PATH} was written for (${UNICODE_GRAPHEMES_CHECKED}): check the third-party code it bundles and update the notices in scripts/vendor.ts`,
+    );
+  }
   for (const { dir, files } of PACKAGES) {
     const name = `@xterm/${dir}`;
     const { version, license, repository } = packageJson(name);
@@ -332,12 +359,6 @@ function collect(from: string): Array<{ entry: ManifestEntry; bytes: Uint8Array 
     const entry = add(`${base}/LICENSE`, needed(LICENSE_SOURCE, 'LICENSE'), name, version);
     entry.licenseFrom = LICENSE_SOURCE;
     entry.licenseReason = LICENSE_REASON;
-  }
-  const graphemes = packageJson('@xterm/addon-unicode-graphemes').version;
-  if (graphemes !== UNICODE_GRAPHEMES_CHECKED) {
-    throw new Error(
-      `@xterm/addon-unicode-graphemes ${graphemes} is not the version whose bundle ${NOTICES_PATH} was written for (${UNICODE_GRAPHEMES_CHECKED}): check the third-party code it bundles and update the notices in scripts/vendor.ts`,
-    );
   }
   add(NOTICES_PATH, Buffer.from(NOTICES, 'utf8'), 'skydeck', '-');
   return out.sort((a, b) =>

@@ -20,6 +20,10 @@ is cited at 2.0.0, the line that decompresses with tiny-inflate as the copy does
 published version of unicode-trie has the same LICENSE. tiny-inflate says in its readme that
 it is a port of Joergen Ibsen's tinf.
 
+The same file is modified by skydeck (scripts/vendor.ts): it read the header of its width table
+from the start of the ArrayBuffer under the decoded bytes, and now reads it where the table
+is. Everything else in the file is as the package ships it.
+
 Written by scripts/vendor.ts.
 
 ======== tiny-inflate 1.0.3 (npm), its LICENSE file ========

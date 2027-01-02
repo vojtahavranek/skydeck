@@ -16,7 +16,7 @@ import {
 import { join, relative } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import pkg from '../../package.json' with { type: 'json' };
 import { applyPatch, vendor } from '../../scripts/vendor.ts';
@@ -391,6 +391,7 @@ describe('the licence check', () => {
 
 const SERIALIZE = 'vendor/xterm/addon-serialize/lib/addon-serialize.mjs';
 const XTERM = 'vendor/xterm/xterm/lib/xterm.mjs';
+const GRAPHEMES = 'vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs';
 
 /**
  * The patch of addon-serialize 0.14.0, restated as the specification: the vendored bundle must be
@@ -441,7 +442,7 @@ describe("the patch of addon-serialize's bundle (ruled on #48)", () => {
         .filter((e) => e.upstreamSha256 !== undefined || e.patch !== undefined)
         .map((e) => e.path)
         .sort(),
-      [SERIALIZE, XTERM].sort(),
+      [SERIALIZE, XTERM, GRAPHEMES].sort(),
     );
   });
 
@@ -548,6 +549,108 @@ describe("the patch of xterm.js's bundle (the Linkifier after the pointer left)"
   });
 });
 
+/**
+ * The patch of addon-unicode-graphemes 0.4.0, restated as the specification: the header of the
+ * width table is read from where the table is in its ArrayBuffer, not from the buffer's start.
+ */
+const GRAPHEMES_REPLACEMENTS: Array<[string, string]> = [
+  ['new DataView(e.buffer)', 'new DataView(e.buffer,e.byteOffset,e.byteLength)'],
+];
+
+/**
+ * Run in a child process (the table is decoded at import): `Buffer.from(…, 'base64')` gives its
+ * bytes at `offset` inside a larger ArrayBuffer of zeros, then the vendored width addon is imported
+ * and measures a letter and a ZWJ emoji in the vendored headless terminal.
+ */
+const MEASURE = `
+const [root, offset] = process.argv.slice(1);
+const at = Number(offset);
+const real = Buffer.from;
+const decoded = [];
+Buffer.from = function (...args) {
+  const bytes = Reflect.apply(real, Buffer, args);
+  if (args[1] !== 'base64') return bytes;
+  const around = new ArrayBuffer(at + bytes.length + at);
+  const view = real.call(Buffer, around, at, bytes.length);
+  bytes.copy(view);
+  decoded.push({ offset: view.byteOffset, length: view.length });
+  return view;
+};
+const load = (path) => import(new URL(path, root).href);
+const { Terminal } = await load('vendor/xterm/headless/lib-headless/xterm-headless.mjs');
+const { UnicodeGraphemesAddon } = await load('${GRAPHEMES}');
+const term = new Terminal({ allowProposedApi: true, cols: 20, rows: 2 });
+term.loadAddon(new UnicodeGraphemesAddon());
+term.unicode.activeVersion = '15-graphemes';
+const widths = [];
+for (const text of ['a', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}']) {
+  await new Promise((done) => term.write('\\r\\x1b[2K' + text, done));
+  widths.push(term.buffer.active.cursorX);
+}
+console.log(JSON.stringify({ decoded, widths }));
+`;
+
+describe("the patch of addon-unicode-graphemes' bundle (the table away from its buffer's start)", () => {
+  const installed = readFileSync(join(checkout, 'node_modules/@xterm', GRAPHEMES.slice(13)));
+  const vendored = readFileSync(join(checkout, GRAPHEMES));
+  const entry = committed.find((e) => e.path === GRAPHEMES);
+
+  test('the manifest keeps the upstream hash and pins the patched one', () => {
+    assert.equal(entry?.upstreamSha256, sha256Of(installed));
+    assert.equal(entry?.sha256, sha256Of(vendored));
+    assert.notEqual(entry?.sha256, entry?.upstreamSha256);
+    assert.match(entry?.patch ?? '', /DataView/);
+  });
+
+  test('the bundle is the installed one with exactly the replacement of the patch', () => {
+    const before = installed.toString('utf8');
+    const after = vendored.toString('utf8');
+
+    for (const [old] of GRAPHEMES_REPLACEMENTS) {
+      assert.equal(before.split(old).length, 2, `not once in the installed bundle: ${old}`);
+      assert.equal(after.includes(old), false, `still in the vendored bundle: ${old}`);
+    }
+    assert.equal(after, applyPatch(before, GRAPHEMES_REPLACEMENTS));
+  });
+
+  test('refuses a bundle that is not the one the patch was written for, and leaves vendor/', (t) => {
+    const root = fixtureModules(t);
+    cpSync(join(checkout, 'vendor'), join(root, 'vendor'), { recursive: true });
+    appendFileSync(join(root, 'from/node_modules/@xterm', GRAPHEMES.slice(13)), '\n');
+
+    assert.throws(
+      () => vendor({ from: join(root, 'from'), to: root }),
+      /addon-unicode-graphemes.*not the file/,
+    );
+    assertCommittedVendor(root);
+  });
+
+  test('loads, with the same widths, when Node decodes the table into the middle of a buffer', (t) => {
+    const s = sandbox(t);
+    const measure = (offset: number): { decoded: object[]; widths: number[] } => {
+      const run = spawnSync(
+        process.execPath,
+        ['--input-type=module', '-e', MEASURE, pathToFileURL(`${checkout}/`).href, String(offset)],
+        { encoding: 'utf8', env: s.env() },
+      );
+      assert.equal(run.status, 0, run.stderr);
+      const measured = JSON.parse(run.stdout) as { decoded: Array<{ offset: number }>; widths: number[] };
+      // The stub was used for the table, and put it where this run asked.
+      assert.deepEqual(
+        measured.decoded.map((d) => d.offset),
+        [offset],
+      );
+      return measured;
+    };
+
+    const atStart = measure(0);
+    const inside = measure(64);
+
+    assert.deepEqual(atStart.widths, [1, 2]);
+    assert.deepEqual(inside.widths, atStart.widths);
+  });
+});
+
 describe('the third-party notices', () => {
   const text = readFileSync(join(checkout, NOTICES), 'utf8');
 
@@ -555,6 +658,10 @@ describe('the third-party notices', () => {
     assert.ok(text.includes(SERIALIZE), text);
     assert.match(text, /modified/);
     assert.match(text, /SGR 22/);
+  });
+
+  test("say that addon-unicode-graphemes' bundle is modified, and how", () => {
+    assert.match(text, /The same file is modified by skydeck[^\n]*header of its width table/);
   });
 
   test('name the bundle that contains the code, and its package and version', () => {

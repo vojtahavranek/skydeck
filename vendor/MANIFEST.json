@@ -4,7 +4,7 @@
       "path": "vendor/xterm/THIRD-PARTY-NOTICES",
       "package": "skydeck",
       "version": "-",
-      "sha256": "f7c1ce1469ed6003409fae1e002ef102496bc206cb0f725571ff4b37356c84a0"
+      "sha256": "b0053862eefac578af8fa66381253843f16247728edf75dc4b2f3e36fcd4e0ac"
     },
     {
       "path": "vendor/xterm/addon-fit/LICENSE",
@@ -98,7 +98,9 @@
       "path": "vendor/xterm/addon-unicode-graphemes/lib/addon-unicode-graphemes.mjs",
       "package": "@xterm/addon-unicode-graphemes",
       "version": "0.4.0",
-      "sha256": "8844a07489b9f23a4aa80b7e1667efe799088bfe17ec2d8d7050ba8679efbaa5"
+      "sha256": "d4aa552ca6d0ee5cadd7fcb7fa110ce11b6beb049659bbcaf1991cd1e26da67b",
+      "upstreamSha256": "8844a07489b9f23a4aa80b7e1667efe799088bfe17ec2d8d7050ba8679efbaa5",
+      "patch": "skydeck: the header of the width table was read with a DataView of the whole ArrayBuffer under the decoded table, not of the table: Node may decode it into the middle of a shared pool, and the import then threw \"Data error\" (or could read wrong values). Patched: the DataView starts where the table does and has its length. Fixed upstream on 2026-10-29 (xtermjs/xterm.js#6080), in no stable release on 2026-12-29; drop the patch when a release has the fix."
     },
     {
       "path": "vendor/xterm/addon-unicode-graphemes/typings/addon-unicode-graphemes.d.ts",
